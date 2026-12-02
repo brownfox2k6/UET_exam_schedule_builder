@@ -1,4 +1,4 @@
-"""End-to-end solve_timetable pipeline and cross-stage integration contracts."""
+"""End-to-end Python solve_timetable pipeline and cross-stage integration contracts."""
 
 from math import inf
 
@@ -20,8 +20,25 @@ from tests.solvers.helpers import (
 )
 
 
+def _run_aco_pipeline(problem, params, *, budget=None, base_seed=42, callback=None):
+    return solvers.solve_timetable(
+        problem,
+        solvers.solve_slots_aco,
+        params.aco,
+        params.eval,
+        ls_params=params.ls,
+        room_params=params.room_assignment,
+        budget=budget,
+        base_seed=base_seed,
+        callback=callback,
+    )
+
+
 @pytest.mark.parametrize("whole_timetable", [False, True])
-def test_slot_search_reports_not_found_and_progress_without_a_schedule(whole_timetable):
+def test_slot_search_reports_not_found_and_progress_without_a_schedule(
+    whole_timetable, large_problem_data
+):
+    _, _, _, params = large_problem_data
     sec1 = solvers.ExamSection("MIL001_1", ["24000001", "24000002"], ["EDGE-R001"])
     sec2 = solvers.ExamSection("PE1002_1", ["24000002", "24000003"], ["EDGE-R001"])
     exams = [
@@ -29,20 +46,21 @@ def test_slot_search_reports_not_found_and_progress_without_a_schedule(whole_tim
         solvers.Exam("PE1002", 1, [sec2], [0]),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("EDGE-R001", 30)])
-    params = solvers.Hyperparams()
     params.aco.num_iters = 2
     params.aco.num_ants = 2
     progress = []
 
-    def callback(iteration, penalty):
+    def callback(iteration, _elapsed, penalty):
         progress.append((iteration, penalty))
 
     if whole_timetable:
-        timetable = solvers.solve_timetable(problem, params, callback=callback)
+        timetable = _run_aco_pipeline(problem, params, callback=callback)
         assert timetable.rooms is None
         result = timetable.slots
     else:
-        result = solvers.solve_slots_aco(problem, params.aco, params.eval, callback=callback)
+        result = solvers.solve_slots_aco(
+            problem, params.aco, params.eval, callback=callback
+        )
 
     assert progress == [(1, inf), (2, inf)]
     assert not result.found
@@ -50,24 +68,113 @@ def test_slot_search_reports_not_found_and_progress_without_a_schedule(whole_tim
     assert result.penalty == inf
 
 
-def test_pipeline_callback_exception_propagates_and_problem_stays_reusable():
+def test_pipeline_callback_exception_propagates_and_problem_stays_reusable(
+    large_problem_data,
+):
+    _, _, _, params = large_problem_data
     exam = solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0])
     problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
-    params = solvers.Hyperparams()
     params.aco.num_ants = 2
     params.aco.num_iters = 2
 
-    def failing_callback(iteration, penalty):
+    def failing_callback(iteration, elapsed, penalty):
         raise RuntimeError("pipeline callback failed")
 
     with pytest.raises(RuntimeError, match="pipeline callback failed"):
-        solvers.solve_timetable(problem, params, base_seed=42, callback=failing_callback)
+        _run_aco_pipeline(problem, params, base_seed=42, callback=failing_callback)
 
-    recovered = solvers.solve_timetable(problem, params, base_seed=42)
+    recovered = _run_aco_pipeline(problem, params, base_seed=42)
     assert recovered.slots.found
     assert recovered.slots.schedule == [0]
     assert recovered.rooms is not None
     assert recovered.rooms.status == Status.OPTIMAL
+
+
+def test_pipeline_cancellation_skips_local_search_and_returns_partial_best(
+    large_problem_data,
+):
+    exams, _, rooms, params = large_problem_data
+    params.aco.num_ants = 10
+    params.aco.num_iters = 5
+    params.ls.max_improvements = 100
+    problem = solvers.ProblemData(exams, rooms)
+
+    seen_iters = []
+
+    def cancel_after_one(iteration, _elapsed, _penalty):
+        seen_iters.append(iteration)
+        return False
+
+    timetable = _run_aco_pipeline(
+        problem, params, base_seed=42, callback=cancel_after_one
+    )
+    assert seen_iters == [1]
+    assert timetable.slots.found
+    assert timetable.slots.stopped_early
+    assert timetable.slots.iterations == 1
+    assert timetable.rooms is not None
+    assert timetable.rooms.found
+
+
+def test_pipeline_cancellation_during_local_search_stops_early_and_assigns_rooms(
+    large_problem_data,
+):
+    exams, _, rooms, helper_params = large_problem_data
+    helper_params.aco.num_ants = 6
+    helper_params.aco.num_iters = 2
+    helper_params.ls.max_improvements = 100_000
+    helper_params.ls.patience = 100_000
+    problem = solvers.ProblemData(exams, rooms)
+
+    seen_iterations = []
+
+    def cancel_inside_local_search(iteration, _elapsed, _penalty):
+        seen_iterations.append(iteration)
+        return iteration <= 2
+
+    timetable = _run_aco_pipeline(
+        problem, helper_params, base_seed=42, callback=cancel_inside_local_search
+    )
+    assert len(seen_iterations) == 3
+    assert seen_iterations[:2] == [1, 2]
+    assert seen_iterations[2] > 2
+    assert timetable.slots.found
+    assert timetable.slots.stopped_early
+    assert timetable.slots.iterations > 2
+    assert_valid_schedule(problem, exams, timetable.slots.schedule)
+    assert timetable.slots.penalty == pytest.approx(
+        compute_exact_penalty(
+            problem, exams, timetable.slots.schedule, helper_params.eval.penalty_decay_base
+        )
+    )
+    assert timetable.rooms is not None
+    assert timetable.rooms.found
+
+
+def test_pipeline_respects_separate_ls_budget(large_problem_data):
+    exams, _, rooms, helper_params = large_problem_data
+    helper_params.aco.num_ants = 6
+    helper_params.aco.num_iters = 2
+    helper_params.ls.max_improvements = 100_000
+    helper_params.ls.patience = 100_000
+    problem = solvers.ProblemData(exams, rooms)
+
+    timetable = solvers.solve_timetable(
+        problem,
+        solvers.solve_slots_aco,
+        helper_params.aco,
+        helper_params.eval,
+        ls_params=helper_params.ls,
+        room_params=helper_params.room_assignment,
+        ls_budget=solvers.SearchBudget(time_limit=1e-4),
+        base_seed=42,
+    )
+    assert timetable.slots.found
+    assert timetable.slots.stopped_early
+    assert timetable.slots.iterations < 2 + 100_000
+    assert_valid_schedule(problem, exams, timetable.slots.schedule)
+    assert timetable.rooms is not None
+    assert timetable.rooms.found
 
 
 def test_pipeline_determinism_with_same_seed(large_problem_data):
@@ -78,8 +185,8 @@ def test_pipeline_determinism_with_same_seed(large_problem_data):
     hp.ls.patience = 50
     problem = solvers.ProblemData(exams, rooms)
 
-    first = solvers.solve_timetable(problem, hp, base_seed=321)
-    second = solvers.solve_timetable(problem, hp, base_seed=321)
+    first = _run_aco_pipeline(problem, hp, base_seed=321)
+    second = _run_aco_pipeline(problem, hp, base_seed=321)
 
     assert first.slots.found and second.slots.found
     assert first.slots.schedule == second.slots.schedule
@@ -91,10 +198,10 @@ def test_pipeline_determinism_with_same_seed(large_problem_data):
     )
 
 
-def test_standalone_slot_algorithms_match_full_pipeline():
-    exams = [make_exam(0, 5, ["R0"]), make_exam(1, 5, ["R1"])]
+def test_standalone_slot_algorithms_match_full_pipeline(large_problem_data):
+    _, _, _, params = large_problem_data
+    exams = [make_exam(0, 5, ["R0", "R1"]), make_exam(1, 5, ["R0", "R1"])]
     capacities = [10, 10]
-    params = solvers.Hyperparams()
     params.aco.num_ants = 2
     params.aco.num_iters = 1
     problem = make_problem(exams, capacities)
@@ -105,28 +212,31 @@ def test_standalone_slot_algorithms_match_full_pipeline():
     assert improved.found
 
     for result in (slots, improved):
-        assignment = solvers.assign_rooms(problem, result.schedule, params.room_assignment)
+        assignment = solvers.assign_rooms(
+            problem, result.schedule, params.room_assignment
+        )
         assert assignment.status == Status.OPTIMAL
         assert_allocation(assignment, result.schedule, exams, capacities)
 
-    timetable = solvers.solve_timetable(problem, params)
+    timetable = _run_aco_pipeline(problem, params)
     assert timetable.slots.schedule == improved.schedule
     assert timetable.slots.penalty == improved.penalty
 
 
-def test_pipeline_uses_an_immutable_problem_and_returns_independent_results():
+def test_pipeline_uses_an_immutable_problem_and_returns_independent_results(
+    large_problem_data,
+):
+    _, _, _, params = large_problem_data
     exams = [make_exam(0, 5, ["R0"]), make_exam(1, 5, ["R1"])]
     rooms = make_rooms([10, 10])
-    params = solvers.Hyperparams()
     params.aco.num_ants = 2
     params.aco.num_iters = 1
     problem = solvers.ProblemData(exams, rooms)
 
-    # ProblemData holds an immutable snapshot independent of the source objects.
-    rooms[0].capacity = 1
+    rooms[0]  # immutable Room cannot be mutated after ProblemData construction
     rooms.clear()
     exams.clear()
-    timetable = solvers.solve_timetable(problem, params)
+    timetable = _run_aco_pipeline(problem, params)
     slots, assignment = timetable.slots, timetable.rooms
     del timetable, problem, exams, rooms
 
@@ -141,58 +251,66 @@ def test_pipeline_uses_an_immutable_problem_and_returns_independent_results():
     assert (assignment.room_count, assignment.unused_capacity) == (2, 10)
 
 
-def test_pipeline_snapshots_hyperparameters_for_every_stage():
+def test_pipeline_snapshots_hyperparameters_for_every_stage(large_problem_data):
+    _, _, _, params = large_problem_data
     exams = [
-        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [TIMESTAMPS[0]]),
-        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [TIMESTAMPS[1]]),
+        solvers.Exam(
+            "E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [TIMESTAMPS[0]]
+        ),
+        solvers.Exam(
+            "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [TIMESTAMPS[1]]
+        ),
     ]
-    params = solvers.Hyperparams()
     params.aco.num_ants = 2
     params.aco.num_iters = 1
     params.eval.penalty_decay_base = 8.0
     problem = make_problem(exams, [10])
     progress = []
 
-    def callback(iteration, penalty):
+    def callback(iteration, _elapsed, penalty):
         progress.append((iteration, penalty))
         params.aco.num_iters = 2
         params.eval.penalty_decay_base = 2.0
         params.room_assignment.slot_time_limit = 1e-300
 
-    timetable = solvers.solve_timetable(problem, params, callback=callback)
+    timetable = _run_aco_pipeline(problem, params, callback=callback)
     assert timetable.slots.schedule == [0, 1]
-    # One shared student, 3 + 3 credits, eight hours apart at decay base 8.
     assert timetable.slots.penalty == pytest.approx(3.0)
     assert progress == [(1, timetable.slots.penalty)]
     assert timetable.rooms.status == Status.OPTIMAL
 
-    repeated = solvers.solve_timetable(problem, params)
+    repeated = _run_aco_pipeline(problem, params)
     assert repeated.slots.schedule == timetable.slots.schedule
     assert repeated.slots.penalty == pytest.approx(6.0 * 2.0 ** (-1.0 / 3.0))
     assert_empty_assignment(repeated.rooms, Status.UNKNOWN)
 
 
-def test_pipeline_reports_room_infeasibility_without_repairing_the_final_slots():
+def test_pipeline_reports_bin_packing_room_infeasibility_without_repairing_slots(
+    large_problem_data,
+):
+    # Two 6-student sections in rooms [10, 5] pass Stage-1 capacity (15 seats >= 12, 2 rooms >= 2),
+    # yet cannot be packed into separate rooms by OR-Tools because R1 only seats 5 < 6.
+    _, _, _, params = large_problem_data
     exams = [
-        make_exam(0, 5, ["R0"], [TIMESTAMPS[0]]),
-        make_exam(1, 5, ["R0"], [TIMESTAMPS[0]]),
+        make_exam(0, 6, ["R0", "R1"], [TIMESTAMPS[0]]),
+        make_exam(1, 6, ["R0", "R1"], [TIMESTAMPS[0]]),
     ]
-    rooms = make_rooms([10])
-    params = solvers.Hyperparams()
+    rooms = make_rooms([10, 5])
     params.aco.num_ants = 2
     params.aco.num_iters = 1
     problem = solvers.ProblemData(exams, rooms)
-    timetable = solvers.solve_timetable(problem, params)
+    timetable = _run_aco_pipeline(problem, params)
 
-    # The two sections cannot share their only room, even though it has ten seats.
     assert timetable.slots.schedule == [0, 0]
     assert timetable.slots.penalty == 0.0
     assert_empty_assignment(timetable.rooms, Status.INFEASIBLE)
 
 
 @pytest.mark.parametrize("probability", [0.0, 1.0])
-def test_valid_parameter_boundaries_work_through_the_pipeline(probability):
-    params = solvers.Hyperparams()
+def test_valid_parameter_boundaries_work_through_the_pipeline(
+    probability, large_problem_data
+):
+    _, _, _, params = large_problem_data
     params.aco.num_ants = 2
     params.aco.num_iters = 1
     params.aco.alpha = 0.0
@@ -204,29 +322,34 @@ def test_valid_parameter_boundaries_work_through_the_pipeline(probability):
     params.ls.patience = 0
     exam = solvers.Exam("E", 3, [solvers.ExamSection("S", ["student"], ["R0"])], [0])
     problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
-    timetable = solvers.solve_timetable(problem, params)
+    timetable = _run_aco_pipeline(problem, params)
     assert timetable.slots.schedule == [0]
     assert timetable.rooms is not None
     assert timetable.rooms.status == Status.OPTIMAL
     assert timetable.rooms.rooms_for_section(0) == [0]
 
 
-def test_multi_section_exam_conflicts_and_sorted_section_room_mapping():
-    # Pass E0's sections in reverse code order; Exam sorts them to [E0_S1, E0_S2].
+def test_multi_section_exam_conflicts_and_sorted_section_room_mapping(
+    large_problem_data,
+):
+    _, _, _, params = large_problem_data
     sec_big = solvers.ExamSection("E0_S2", [f"big_{i}" for i in range(30)], ["R_BIG"])
-    sec_small = solvers.ExamSection("E0_S1", ["shared"] + [f"s_{i}" for i in range(9)], ["R_SMALL"])
+    sec_small = solvers.ExamSection(
+        "E0_S1", ["shared"] + [f"s_{i}" for i in range(9)], ["R_SMALL"]
+    )
     e0 = solvers.Exam("E0", 3, [sec_big, sec_small], [0, DAY])
-    e1 = solvers.Exam("E1", 3, [solvers.ExamSection("E1_S1", ["shared"], ["R_SMALL"])], [0, DAY])
+    e1 = solvers.Exam(
+        "E1", 3, [solvers.ExamSection("E1_S1", ["shared"], ["R_SMALL"])], [0, DAY]
+    )
 
     rooms = [solvers.Room("R_BIG", 30), solvers.Room("R_SMALL", 10)]
     problem = solvers.ProblemData([e0, e1], rooms)
     assert problem.section_codes == ["E0_S1", "E0_S2", "E1_S1"]
     assert problem.room_codes == ["R_BIG", "R_SMALL"]
 
-    params = solvers.Hyperparams()
     params.aco.num_ants = 4
     params.aco.num_iters = 2
-    timetable = solvers.solve_timetable(problem, params, base_seed=7)
+    timetable = _run_aco_pipeline(problem, params, base_seed=7)
 
     assert timetable.slots.found
     assert_valid_schedule(problem, [e0, e1], timetable.slots.schedule)
@@ -237,22 +360,34 @@ def test_multi_section_exam_conflicts_and_sorted_section_room_mapping():
     )
     assert timetable.rooms is not None
     assert timetable.rooms.status == Status.OPTIMAL
-    assert [problem.room_codes[r] for r in timetable.rooms.rooms_for_section(0)] == ["R_SMALL"]
-    assert [problem.room_codes[r] for r in timetable.rooms.rooms_for_section(1)] == ["R_BIG"]
-    assert [problem.room_codes[r] for r in timetable.rooms.rooms_for_section(2)] == ["R_SMALL"]
+    assert [problem.room_codes[r] for r in timetable.rooms.rooms_for_section(0)] == [
+        "R_SMALL"
+    ]
+    assert [problem.room_codes[r] for r in timetable.rooms.rooms_for_section(1)] == [
+        "R_BIG"
+    ]
+    assert [problem.room_codes[r] for r in timetable.rooms.rooms_for_section(2)] == [
+        "R_SMALL"
+    ]
 
 
-def test_sparse_and_negative_timestamps_solve_optimally_through_pipeline():
-    e0 = solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["shared"], ["R0"])], [2 * DAY, -DAY])
-    e1 = solvers.Exam("E1", 4, [solvers.ExamSection("S1", ["shared"], ["R0"])], [2 * DAY, 0])
+def test_sparse_and_negative_timestamps_solve_optimally_through_pipeline(
+    large_problem_data,
+):
+    _, _, _, params = large_problem_data
+    e0 = solvers.Exam(
+        "E0", 2, [solvers.ExamSection("S0", ["shared"], ["R0"])], [2 * DAY, -DAY]
+    )
+    e1 = solvers.Exam(
+        "E1", 4, [solvers.ExamSection("S1", ["shared"], ["R0"])], [2 * DAY, 0]
+    )
     problem = solvers.ProblemData([e0, e1], [solvers.Room("R0", 10)])
 
-    params = solvers.Hyperparams()
     params.aco.num_ants = 10
     params.aco.num_iters = 5
     params.ls.max_improvements = 50
     params.ls.patience = 100
-    timetable = solvers.solve_timetable(problem, params, base_seed=19)
+    timetable = _run_aco_pipeline(problem, params, base_seed=19)
 
     assert timetable.slots.found
     assert_valid_schedule(problem, [e0, e1], timetable.slots.schedule)
@@ -261,12 +396,91 @@ def test_sparse_and_negative_timestamps_solve_optimally_through_pipeline():
             problem, [e0, e1], timetable.slots.schedule, params.eval.penalty_decay_base
         )
     )
-    # Optimal separation is 3 days: E0 at -DAY (slot 0) and E1 at +2*DAY (slot 2).
     assert timetable.slots.schedule == [0, 2]
 
 
+def test_pipeline_merges_primary_and_local_search_telemetry(large_problem_data):
+    exams, _, rooms, hp = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    hp.aco.num_ants = 15
+    hp.aco.num_iters = 4
+    hp.ls.max_improvements = 150
+    hp.ls.patience = 400
+
+    aco_only = solvers.solve_slots_aco(problem, hp.aco, hp.eval, base_seed=77)
+    ls_only = solvers.improve_slots(
+        problem, aco_only.schedule, hp.ls, hp.eval, base_seed=77
+    )
+
+    events = []
+
+    def track(iteration, elapsed, penalty):
+        events.append((iteration, elapsed, penalty))
+
+    merged = solvers.solve_timetable(
+        problem,
+        solvers.solve_slots_aco,
+        hp.aco,
+        hp.eval,
+        ls_params=hp.ls,
+        room_params=hp.room_assignment,
+        base_seed=77,
+        callback=track,
+    )
+
+    assert merged.slots.found
+    assert merged.slots.schedule == ls_only.schedule
+    assert merged.slots.penalty == ls_only.penalty
+    assert merged.slots.iterations == aco_only.iterations + ls_only.iterations
+    assert merged.slots.elapsed_seconds >= aco_only.elapsed_seconds
+
+    history_times = [point.elapsed_seconds for point in merged.slots.history]
+    history_penalties = [point.penalty for point in merged.slots.history]
+    assert history_times == sorted(history_times)
+    assert all(a > b for a, b in zip(history_penalties, history_penalties[1:]))
+    assert history_penalties[0] == aco_only.history[0].penalty
+    assert history_penalties[-1] == ls_only.penalty
+
+    assert len(events) >= aco_only.iterations
+    callback_iterations, callback_times, callback_penalties = zip(*events)
+    assert callback_iterations[: aco_only.iterations] == tuple(
+        range(1, aco_only.iterations + 1)
+    )
+    assert callback_times == tuple(sorted(callback_times))
+    assert callback_penalties == tuple(sorted(callback_penalties, reverse=True))
+    assert callback_penalties[-1] == ls_only.penalty
+
+
+def test_pipeline_snapshots_slot_params_inside_callback():
+    exams = [
+        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
+        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]),
+    ]
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
+    aco = solvers.AcoParams(num_iters=1, num_ants=2)
+
+    seen_iters = []
+
+    def mutate_slot_params(iteration, _elapsed, _penalty):
+        seen_iters.append(iteration)
+        aco.num_iters = 5
+
+    result = solvers.solve_timetable(
+        problem,
+        solvers.solve_slots_aco,
+        aco,
+        solvers.EvalParams(),
+        callback=mutate_slot_params,
+    )
+    assert not result.slots.found
+    assert result.rooms is None
+    assert seen_iters == [1]
+
+
 def test_validate_schedule_accepts_valid_and_rejects_invalid_schedules():
-    e0 = solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, DAY])
+    e0 = solvers.Exam(
+        "E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, DAY]
+    )
     e1 = solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0])
     problem = solvers.ProblemData([e0, e1], [solvers.Room("R0", 10)])
 
@@ -280,117 +494,144 @@ def test_validate_schedule_accepts_valid_and_rejects_invalid_schedules():
         solvers.validate_schedule(problem, [0, 0])
 
 
-def test_complete_timetable_handles_found_and_not_found_slot_results():
+def test_pipeline_handles_not_found_slots_and_room_failures(large_problem_data):
+    _, _, _, params = large_problem_data
     e0 = solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0])
     e1 = solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0])
     infeasible_problem = solvers.ProblemData([e0, e1], [solvers.Room("R0", 10)])
-    params = solvers.Hyperparams()
     params.aco.num_ants = 2
     params.aco.num_iters = 1
 
-    unfound_slots = solvers.solve_slots_aco(infeasible_problem, params.aco, params.eval)
-    unfound_tt = solvers.complete_timetable(
-        infeasible_problem, unfound_slots, params.room_assignment
-    )
-    assert not unfound_tt.slots.found
-    assert unfound_tt.rooms is None
+    unfound_timetable = _run_aco_pipeline(infeasible_problem, params)
+    assert not unfound_timetable.slots.found
+    assert unfound_timetable.rooms is None
 
     feasible_problem = solvers.ProblemData([e0], [solvers.Room("R0", 10)])
-    found_slots = solvers.solve_slots_aco(feasible_problem, params.aco, params.eval, base_seed=77)
-    found_tt = solvers.complete_timetable(
-        feasible_problem, found_slots, params.room_assignment, base_seed=77
-    )
-    assert found_tt.slots.found
-    assert found_tt.slots.schedule == [0]
-    assert found_tt.rooms is not None
-    assert found_tt.rooms.status == Status.OPTIMAL
-    assert found_tt.rooms.rooms_for_section(0) == [0]
+    found_timetable = _run_aco_pipeline(feasible_problem, params, base_seed=77)
+    assert found_timetable.slots.found
+    assert found_timetable.slots.schedule == [0]
+    assert found_timetable.rooms is not None
+    assert found_timetable.rooms.status == Status.OPTIMAL
+    assert found_timetable.rooms.rooms_for_section(0) == [0]
 
 
-def test_solve_timetable_propagates_unified_base_seed_to_room_assignment():
-    # Give enough rooms so every valid schedule is room-feasible with symmetric room choices,
-    # ensuring solve_timetable and the manual 3-stage pipeline produce identical room allocations.
+def test_solve_timetable_propagates_unified_base_seed_to_room_assignment(
+    large_problem_data,
+):
+    _, _, _, hp = large_problem_data
     rooms = [solvers.Room(f"R{i:02d}", 40) for i in range(12)]
     room_codes = [room.code for room in rooms]
     exams = [
         solvers.Exam(
             f"E{i}",
             3,
-            [solvers.ExamSection(f"E{i}_S0", [f"S{i}_{k}" for k in range(20)], room_codes)],
+            [
+                solvers.ExamSection(
+                    f"E{i}_S0", [f"S{i}_{k}" for k in range(20)], room_codes
+                )
+            ],
             TIMESTAMPS,
         )
         for i in range(8)
     ]
     problem = solvers.ProblemData(exams, rooms)
-    hp = solvers.Hyperparams()
     hp.aco.num_ants = 6
     hp.aco.num_iters = 2
     hp.ls.max_improvements = 10
     hp.ls.patience = 20
 
     seed = 2026
-    full = solvers.solve_timetable(problem, hp, base_seed=seed)
+    full = _run_aco_pipeline(problem, hp, base_seed=seed)
     slots = solvers.solve_slots_aco(problem, hp.aco, hp.eval, base_seed=seed)
-    improved = solvers.improve_slots(problem, slots.schedule, hp.ls, hp.eval, base_seed=seed)
-    completed = solvers.complete_timetable(problem, improved, hp.room_assignment, base_seed=seed)
+    improved = solvers.improve_slots(
+        problem, slots.schedule, hp.ls, hp.eval, base_seed=seed
+    )
+    rooms_only = solvers.assign_rooms(
+        problem, improved.schedule, hp.room_assignment, base_seed=seed
+    )
 
-    assert full.slots.found and completed.slots.found
-    assert full.slots.schedule == completed.slots.schedule
-    assert full.rooms is not None and completed.rooms is not None
-    assert full.rooms.found and completed.rooms.found
-    assert full.rooms.status == completed.rooms.status
+    assert full.slots.found
+    assert full.slots.schedule == improved.schedule
+    assert full.rooms is not None and rooms_only.found
+    assert full.rooms.status == rooms_only.status
     assert [full.rooms.rooms_for_section(i) for i in range(problem.num_sections)] == [
-        completed.rooms.rooms_for_section(i) for i in range(problem.num_sections)
+        rooms_only.rooms_for_section(i) for i in range(problem.num_sections)
     ]
 
 
-def test_complete_timetable_preserves_found_slots_when_rooms_fail_or_time_out():
-    e0 = solvers.Exam("E0", 3, [solvers.ExamSection("S0", [f"a{i}" for i in range(15)], ["R0"])], [0])
-    problem = solvers.ProblemData([e0], [solvers.Room("R0", 10)])
-    params = solvers.Hyperparams()
+def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(large_problem_data):
+    _, _, _, params = large_problem_data
+    infeasible_exams = [
+        make_exam(0, 6, ["R0", "R1"], [0]),
+        make_exam(1, 6, ["R0", "R1"], [0]),
+    ]
+    problem = solvers.ProblemData(
+        infeasible_exams, [solvers.Room("R0", 10), solvers.Room("R1", 5)]
+    )
     params.aco.num_ants = 2
     params.aco.num_iters = 1
 
-    slots = solvers.solve_slots_aco(problem, params.aco, params.eval, base_seed=42)
-    assert slots.found and slots.schedule == [0]
+    infeasible_timetable = solvers.solve_timetable(
+        problem,
+        solvers.solve_slots_aco,
+        params.aco,
+        params.eval,
+        room_params=params.room_assignment,
+        base_seed=42,
+    )
+    assert infeasible_timetable.slots.found and infeasible_timetable.slots.schedule == [
+        0,
+        0,
+    ]
+    assert infeasible_timetable.rooms is not None
+    assert_empty_assignment(infeasible_timetable.rooms, Status.INFEASIBLE)
 
-    infeasible_tt = solvers.complete_timetable(problem, slots, params.room_assignment)
-    assert infeasible_tt.slots.found and infeasible_tt.slots.schedule == [0]
-    assert infeasible_tt.rooms is not None
-    assert_empty_assignment(infeasible_tt.rooms, Status.INFEASIBLE)
-
+    e0 = solvers.Exam(
+        "E0", 3, [solvers.ExamSection("S0", [f"a{i}" for i in range(15)], ["R0"])], [0]
+    )
     ok_problem = solvers.ProblemData([e0], [solvers.Room("R0", 20)])
-    ok_slots = solvers.solve_slots_aco(ok_problem, params.aco, params.eval, base_seed=42)
-    tiny_rooms = solvers.RoomAssignmentParams()
-    tiny_rooms.slot_time_limit = 1e-300
-    timeout_tt = solvers.complete_timetable(ok_problem, ok_slots, tiny_rooms)
-    assert timeout_tt.slots.found and timeout_tt.slots.schedule == [0]
-    assert timeout_tt.rooms is not None
-    assert_empty_assignment(timeout_tt.rooms, Status.UNKNOWN)
+    tiny_rooms = solvers.RoomAssignmentParams(slot_time_limit=1e-300)
+    timeout_timetable = solvers.solve_timetable(
+        ok_problem,
+        solvers.solve_slots_aco,
+        params.aco,
+        params.eval,
+        room_params=tiny_rooms,
+        base_seed=42,
+    )
+    assert timeout_timetable.slots.found and timeout_timetable.slots.schedule == [0]
+    assert timeout_timetable.rooms is not None
+    assert_empty_assignment(timeout_timetable.rooms, Status.UNKNOWN)
 
 
 @pytest.mark.parametrize("base_seed", [0, 2**64 - 1])
-def test_solve_timetable_is_deterministic_at_64bit_seed_boundaries(base_seed):
+def test_solve_timetable_is_deterministic_at_64bit_seed_boundaries(
+    base_seed, large_problem_data
+):
+    _, _, _, hp = large_problem_data
     rooms = [solvers.Room(f"R{i:02d}", 30, "TTT" if i < 2 else "KM") for i in range(4)]
     codes = [room.code for room in rooms]
     exams = [
         solvers.Exam(
             f"E{i}",
             2 + (i % 3),
-            [solvers.ExamSection(f"E{i}_S0", [f"u_{i}_{k}" for k in range(10)] + ["shared"], codes)],
+            [
+                solvers.ExamSection(
+                    f"E{i}_S0", [f"u_{i}_{k}" for k in range(10)] + ["shared"], codes
+                )
+            ],
             [0, DAY, 2 * DAY, 3 * DAY],
         )
         for i in range(4)
     ]
     problem = solvers.ProblemData(exams, rooms)
-    hp = solvers.Hyperparams()
     hp.aco.num_ants = 6
     hp.aco.num_iters = 3
     hp.ls.max_improvements = 20
     hp.ls.patience = 40
 
-    first = solvers.solve_timetable(problem, hp, base_seed=base_seed)
-    second = solvers.solve_timetable(problem, hp, base_seed=base_seed)
+    first = _run_aco_pipeline(problem, hp, base_seed=base_seed)
+    second = _run_aco_pipeline(problem, hp, base_seed=base_seed)
 
     assert first.slots.found and second.slots.found
     assert first.slots.schedule == second.slots.schedule

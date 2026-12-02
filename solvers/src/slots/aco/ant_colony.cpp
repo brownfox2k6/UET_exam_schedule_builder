@@ -4,15 +4,16 @@
 #include <cmath>
 #include <cstdint>
 #include <random>
-#include <utility>
 
 #include "evaluation/params.hpp"
-#include "evaluation/scoring.hpp"
+#include "evaluation/slot_evaluator.hpp"
 #include "problem_data.hpp"
 #include "slots/aco/params.hpp"
-#include "slots/exam_priority.hpp"
-#include "slots/slot_assignment.hpp"
+#include "slots/construction.hpp"
+#include "slots/search_budget.hpp"
+#include "slots/search_run.hpp"
 #include "slots/slot_result.hpp"
+#include "slots/slot_state.hpp"
 #include "utils/matrix.hpp"
 #include "utils/random.hpp"
 #include "utils/span.hpp"
@@ -22,20 +23,24 @@ namespace cetp::slots::aco {
 namespace {
 
 // Per-ant mutable state and reusable scratch buffers so OpenMP threads never share or reallocate
-// per-slot weight arrays across iterations.
+// per-slot arrays across iterations.
 class AntWorker {
 public:
   // NOLINTBEGIN(*-non-private-*)
-  SlotAssignment assignment;
+  SlotState state;
   Vector<double> slot_weights;
   Vector<double> slot_delta_penalties;
+  Vector<int> feasible_slots;
+  bool feasible = false;
   // NOLINTEND(*-non-private-*)
 
-  AntWorker(const ProblemData& problem, uint64_t base_seed, int ant)
-      : assignment(problem),
-        slot_weights(problem.num_slots, 0.0),
-        slot_delta_penalties(problem.num_slots, 0.0),
-        random_engine_(make_random_engine(base_seed, ant)) {}
+  AntWorker(const evaluation::SlotEvaluator& evaluator, uint64_t base_seed, int ant)
+      : state(evaluator),
+        slot_weights(evaluator.problem().num_slots, 0.0),
+        slot_delta_penalties(evaluator.problem().num_slots, 0.0),
+        random_engine_(make_random_engine(base_seed, ant)) {
+    feasible_slots.reserve(evaluator.problem().num_slots);
+  }
 
   // Selects an available slot in proportion to its normalized weight in `slot_weights`.
   [[nodiscard]] auto sample_slot(Span<const int> available_slots, double total_weight) -> int {
@@ -56,43 +61,37 @@ private:
 
 class AntColony {
 public:
-  AntColony(
-      const ProblemData& problem,
-      const Params& params,
-      const Matrix<double>& proximity_penalties,
-      uint64_t base_seed
-  )
-      : problem_(problem),
-        proximity_penalties_(proximity_penalties),
+  AntColony(const evaluation::SlotEvaluator& evaluator, const Params& params, uint64_t base_seed)
+      : problem_(evaluator.problem()),
         params_(params),
-        pheromone_(problem.num_exams, problem.num_slots, params_.tau_max()) {
+        pheromone_(problem_.num_exams, problem_.num_slots, params_.tau_max()) {
     const int num_ants = params_.num_ants();
     workers_.reserve(num_ants);
     for (int ant = 0; ant < num_ants; ++ant) {
-      workers_.emplace_back(problem_, base_seed, ant);
+      workers_.emplace_back(evaluator, base_seed, ant);
     }
   }
 
-  [[nodiscard]] auto run(const SlotProgressCallback& callback) -> SlotResult {
+  [[nodiscard]] auto run(SearchRun& run) -> SlotResult {
     for (int iteration = 0; iteration < params_.num_iters(); ++iteration) {
-      run_one_iteration();
-      if (callback) {
-        callback(iteration + 1, best_penalty_);
+      if (run.check_budget()) {
+        break;
+      }
+      const bool improved = run_one_iteration(run);
+      if (!run.step_iteration(improved)) {
+        break;
       }
     }
-    return {.schedule = std::move(best_schedule_), .penalty = best_penalty_};
+    return run.finalize();
   }
 
 private:
   // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
   const ProblemData& problem_;
-  const Matrix<double>& proximity_penalties_;
   // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
   Params params_;
   Matrix<double> pheromone_;
   Vector<AntWorker> workers_;
-  Vector<int> best_schedule_;
-  double best_penalty_ = INFINITY;
 
   // Scores each available slot in log-space (`alpha * log(tau) + beta * log(eta)`) and applies the
   // log-sum-exp shift before `exp()` to preserve exact probabilities without overflow or underflow.
@@ -103,13 +102,7 @@ private:
   ) const -> double {
     auto max_log_weight = double(-INFINITY);
     for (int slot : available_slots) {
-      const double delta = evaluation::calculate_delta_penalty(
-          {.problem = problem_,
-           .proximity_penalties = proximity_penalties_,
-           .schedule = worker.assignment.assigned_slots,
-           .exam = exam,
-           .new_slot = slot}
-      );
+      const double delta = worker.state.delta_penalty(exam, slot);
       worker.slot_delta_penalties[slot] = delta;
 
       const double eta = 1.0 / (1.0 + delta);     // heuristic
@@ -129,19 +122,16 @@ private:
   }
 
   [[nodiscard]] auto construct_ant(AntWorker& worker) const -> bool {
-    worker.assignment.reset();
+    worker.state.reset();
     for (int step = 0; step < problem_.num_exams; ++step) {
-      const int exam = select_next_exam(problem_, worker.assignment);
-      const Span<const int> available_slots = worker.assignment.available_slots_by_exam[exam];
-      if (available_slots.empty()) {
-        worker.assignment.penalty = INFINITY;
+      const int exam = select_next_exam(worker.state);
+      worker.state.collect_feasible_slots(exam, worker.feasible_slots);
+      if (worker.feasible_slots.empty()) {
         return false;
       }
-
-      const double total_weight = score_available_slots(worker, exam, available_slots);
-      const int slot = worker.sample_slot(available_slots, total_weight);
-      worker.assignment.assign_exam(exam, slot, problem_.conflicts_csr);
-      worker.assignment.penalty += worker.slot_delta_penalties[slot];
+      const double total_weight = score_available_slots(worker, exam, worker.feasible_slots);
+      const int slot = worker.sample_slot(worker.feasible_slots, total_weight);
+      worker.state.assign(exam, slot, worker.slot_delta_penalties[slot]);
     }
     return true;
   }
@@ -158,27 +148,33 @@ private:
     }
   }
 
-  void run_one_iteration() {
+  [[nodiscard]] auto run_one_iteration(SearchRun& run) -> bool {
 #pragma omp parallel for schedule(dynamic)
     for (int ant = 0; ant < params_.num_ants(); ++ant) {
       bool is_feasible = false;
       for (int retry = 0; !is_feasible && retry < params_.max_retries(); ++retry) {
         is_feasible = construct_ant(workers_[ant]);
       }
+      workers_[ant].feasible = is_feasible;
     }
 
-    const AntWorker& best_worker =
-        *std::ranges::min_element(workers_, {}, [](const AntWorker& worker) -> double {
-          return worker.assignment.penalty;
-        });
-    if (!std::isfinite(best_worker.assignment.penalty)) {
-      return;
+    const AntWorker* best_worker = nullptr;
+    for (const AntWorker& worker : workers_) {
+      if (!worker.feasible) {
+        continue;
+      }
+      if (best_worker == nullptr || worker.state.penalty() < best_worker->state.penalty()) {
+        best_worker = &worker;
+      }
     }
-    if (best_worker.assignment.penalty < best_penalty_) {
-      best_penalty_ = best_worker.assignment.penalty;
-      best_schedule_ = best_worker.assignment.assigned_slots;
+    if (best_worker == nullptr) {
+      return false;
     }
-    update_pheromone(best_worker.assignment.assigned_slots);
+
+    const bool improved =
+        run.record_candidate(best_worker->state.assigned_slots(), best_worker->state.penalty());
+    update_pheromone(best_worker->state.assigned_slots());
+    return improved;
   }
 };
 
@@ -188,11 +184,13 @@ auto solve(
     const ProblemData& problem,
     Params params,
     evaluation::Params eval_params,
+    SearchBudget budget,
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  const auto proximity_penalties = evaluation::build_proximity_penalties(problem, eval_params);
-  return AntColony(problem, params, proximity_penalties, base_seed).run(callback);
+  const evaluation::SlotEvaluator evaluator(problem, eval_params);
+  SearchRun run(budget, &callback, &evaluator);
+  return AntColony(evaluator, params, base_seed).run(run);
 }
 
 }  // namespace cetp::slots::aco

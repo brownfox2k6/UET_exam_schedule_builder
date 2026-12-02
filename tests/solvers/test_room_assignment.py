@@ -44,7 +44,9 @@ def test_single_large_section_splits_across_three_rooms_optimally():
     capacities = [40, 40, 25, 20]
     params = solvers.RoomAssignmentParams()
     params.num_workers = 2
-    assignment = solvers.assign_rooms(make_problem(exams, capacities), [0], params, base_seed=0)
+    assignment = solvers.assign_rooms(
+        make_problem(exams, capacities), [0], params, base_seed=0
+    )
 
     assert assignment.status == Status.OPTIMAL
     assert assignment.rooms_for_section(0) == [0, 1, 3]
@@ -159,13 +161,15 @@ def test_room_allocation_preserves_a_nonzero_timetable_penalty():
         for i in range(2)
     ]
     problem = make_problem(exams, [10])
-    params = solvers.Hyperparams()
-    params.ls.max_improvements = 0
-    slots = solvers.improve_slots(problem, [0, 1], params.ls, params.eval)
+    ls_params = solvers.LsParams()
+    ls_params.max_improvements = 0
+    eval_params = solvers.EvalParams()
+    room_params = solvers.RoomAssignmentParams()
+    slots = solvers.improve_slots(problem, [0, 1], ls_params, eval_params)
     original_penalty = slots.penalty
     assert original_penalty > 0
 
-    assignment = solvers.assign_rooms(problem, slots.schedule, params.room_assignment)
+    assignment = solvers.assign_rooms(problem, slots.schedule, room_params)
     assert assignment.status == Status.OPTIMAL
     assert slots.schedule == [0, 1]
     assert slots.penalty == original_penalty
@@ -224,7 +228,11 @@ def test_uet_scale_73_rooms_slot_solves_optimally_within_per_slot_budget():
 
     assignment = solvers.assign_rooms(problem, [0, 0, 0], params, base_seed=42)
     assert assignment.status == Status.OPTIMAL
-    assert (assignment.room_count, assignment.extra_locations, assignment.unused_capacity) == (
+    assert (
+        assignment.room_count,
+        assignment.extra_locations,
+        assignment.unused_capacity,
+    ) == (
         5,
         0,
         0,
@@ -314,7 +322,9 @@ def test_section_cannot_split_rooms_across_different_locations():
         solvers.Room("101-T", 40, "Ton That Thuyet"),
         solvers.Room("103-A", 40, "Kieu Mai"),
     ]
-    section = solvers.ExamSection("S0", [f"SV{i}" for i in range(65)], ["101-T", "103-A"])
+    section = solvers.ExamSection(
+        "S0", [f"SV{i}" for i in range(65)], ["101-T", "103-A"]
+    )
     exam = solvers.Exam("E0", 3, [section], [TIMESTAMPS[0]])
     problem = solvers.ProblemData([exam], rooms)
 
@@ -328,14 +338,23 @@ def test_section_picks_same_location_rooms_when_splitting():
         solvers.Room("102-T", 30, "Ton That Thuyet"),
         solvers.Room("103-A", 50, "Kieu Mai"),
     ]
-    section = solvers.ExamSection("S0", [f"SV{i}" for i in range(65)], ["101-T", "102-T", "103-A"])
+    section = solvers.ExamSection(
+        "S0", [f"SV{i}" for i in range(65)], ["101-T", "102-T", "103-A"]
+    )
     exam = solvers.Exam("E0", 3, [section], [TIMESTAMPS[0]])
     problem = solvers.ProblemData([exam], rooms)
 
     assignment = solvers.assign_rooms(problem, [0], solvers.RoomAssignmentParams())
     assert assignment.status == Status.OPTIMAL
-    assert [problem.room_codes[r] for r in assignment.rooms_for_section(0)] == ["101-T", "102-T"]
-    assert (assignment.room_count, assignment.extra_locations, assignment.unused_capacity) == (
+    assert [problem.room_codes[r] for r in assignment.rooms_for_section(0)] == [
+        "101-T",
+        "102-T",
+    ]
+    assert (
+        assignment.room_count,
+        assignment.extra_locations,
+        assignment.unused_capacity,
+    ) == (
         2,
         0,
         5,
@@ -356,11 +375,17 @@ def test_room_count_has_priority_over_exam_location_spread():
         solvers.ExamSection("S0", [f"A{i}" for i in range(60)], all_codes),
         solvers.ExamSection("S1", [f"B{i}" for i in range(60)], all_codes),
     ]
-    problem = solvers.ProblemData([solvers.Exam("E0", 3, sections, [TIMESTAMPS[0]])], rooms)
+    problem = solvers.ProblemData(
+        [solvers.Exam("E0", 3, sections, [TIMESTAMPS[0]])], rooms
+    )
 
     assignment = solvers.assign_rooms(problem, [0], solvers.RoomAssignmentParams())
     assert assignment.status == Status.OPTIMAL
-    assert (assignment.room_count, assignment.extra_locations, assignment.unused_capacity) == (
+    assert (
+        assignment.room_count,
+        assignment.extra_locations,
+        assignment.unused_capacity,
+    ) == (
         2,
         1,
         0,
@@ -380,11 +405,17 @@ def test_exam_location_consolidation_has_priority_over_unused_seats():
         solvers.ExamSection("S0", [f"A{i}" for i in range(30)], all_codes),
         solvers.ExamSection("S1", [f"B{i}" for i in range(30)], all_codes),
     ]
-    problem = solvers.ProblemData([solvers.Exam("E0", 3, sections, [TIMESTAMPS[0]])], rooms)
+    problem = solvers.ProblemData(
+        [solvers.Exam("E0", 3, sections, [TIMESTAMPS[0]])], rooms
+    )
 
     assignment = solvers.assign_rooms(problem, [0], solvers.RoomAssignmentParams())
     assert assignment.status == Status.OPTIMAL
-    assert (assignment.room_count, assignment.extra_locations, assignment.unused_capacity) == (
+    assert (
+        assignment.room_count,
+        assignment.extra_locations,
+        assignment.unused_capacity,
+    ) == (
         2,
         0,
         40,
@@ -403,12 +434,18 @@ def test_flexible_section_joins_fixed_location_sibling_in_same_exam():
         solvers.ExamSection("S0", [f"A{i}" for i in range(30)], ["101-T"]),
         solvers.ExamSection("S1", [f"B{i}" for i in range(30)], ["102-T", "201-A"]),
     ]
-    problem = solvers.ProblemData([solvers.Exam("E0", 3, sections, [TIMESTAMPS[0]])], rooms)
+    problem = solvers.ProblemData(
+        [solvers.Exam("E0", 3, sections, [TIMESTAMPS[0]])], rooms
+    )
 
     assignment = solvers.assign_rooms(problem, [0], solvers.RoomAssignmentParams())
     assert assignment.status == Status.OPTIMAL
     assert [problem.room_codes[r] for r in assignment.rooms_for_section(1)] == ["102-T"]
-    assert (assignment.room_count, assignment.extra_locations, assignment.unused_capacity) == (
+    assert (
+        assignment.room_count,
+        assignment.extra_locations,
+        assignment.unused_capacity,
+    ) == (
         2,
         0,
         20,
@@ -431,7 +468,11 @@ def test_single_exam_spanning_three_campuses_reports_two_extra_locations():
 
     assignment = solvers.assign_rooms(problem, [0], solvers.RoomAssignmentParams())
     assert assignment.status == Status.OPTIMAL
-    assert (assignment.room_count, assignment.extra_locations, assignment.unused_capacity) == (
+    assert (
+        assignment.room_count,
+        assignment.extra_locations,
+        assignment.unused_capacity,
+    ) == (
         3,
         2,
         20,
@@ -475,7 +516,12 @@ def test_saving_one_room_beats_two_extra_locations_and_one_extra_beats_two():
     assert res_a.status == Status.OPTIMAL
     assert (res_a.room_count, res_a.extra_locations, res_a.unused_capacity) == (3, 2, 0)
     assert_allocation(
-        res_a, [0], exams_a, [r.capacity for r in rooms_a], [r.location for r in rooms_a], codes_a
+        res_a,
+        [0],
+        exams_a,
+        [r.capacity for r in rooms_a],
+        [r.location for r in rooms_a],
+        codes_a,
     )
 
     # Case 2: 3 sections of 30 students, room_count=3 tied.
@@ -503,9 +549,18 @@ def test_saving_one_room_beats_two_extra_locations_and_one_extra_beats_two():
         solvers.ProblemData(exams_b, rooms_b), [0], solvers.RoomAssignmentParams()
     )
     assert res_b.status == Status.OPTIMAL
-    assert (res_b.room_count, res_b.extra_locations, res_b.unused_capacity) == (3, 1, 60)
+    assert (res_b.room_count, res_b.extra_locations, res_b.unused_capacity) == (
+        3,
+        1,
+        60,
+    )
     assert_allocation(
-        res_b, [0], exams_b, [r.capacity for r in rooms_b], [r.location for r in rooms_b], codes_b
+        res_b,
+        [0],
+        exams_b,
+        [r.capacity for r in rooms_b],
+        [r.location for r in rooms_b],
+        codes_b,
     )
 
 
@@ -525,7 +580,9 @@ def test_two_multi_section_exams_in_same_slot_consolidate_to_separate_campuses()
             f"E{e}",
             3,
             [
-                solvers.ExamSection(f"E{e}_S{s}", [f"U{e}_{s}_{i}" for i in range(30)], codes)
+                solvers.ExamSection(
+                    f"E{e}_S{s}", [f"U{e}_{s}_{i}" for i in range(30)], codes
+                )
                 for s in range(2)
             ],
             [TIMESTAMPS[0]],
@@ -536,13 +593,22 @@ def test_two_multi_section_exams_in_same_slot_consolidate_to_separate_campuses()
 
     assignment = solvers.assign_rooms(problem, [0, 0], solvers.RoomAssignmentParams())
     assert assignment.status == Status.OPTIMAL
-    assert (assignment.room_count, assignment.extra_locations, assignment.unused_capacity) == (
+    assert (
+        assignment.room_count,
+        assignment.extra_locations,
+        assignment.unused_capacity,
+    ) == (
         4,
         0,
         0,
     )
     assert_allocation(
-        assignment, [0, 0], exams, [r.capacity for r in rooms], [r.location for r in rooms], codes
+        assignment,
+        [0, 0],
+        exams,
+        [r.capacity for r in rooms],
+        [r.location for r in rooms],
+        codes,
     )
 
 
@@ -558,7 +624,11 @@ def test_room_count_boundaries_around_room_capacity_multiples(
     assignment = assign_rooms_for(exams, capacities, [0])
 
     assert assignment.status == Status.OPTIMAL
-    assert (assignment.room_count, assignment.extra_locations, assignment.unused_capacity) == (
+    assert (
+        assignment.room_count,
+        assignment.extra_locations,
+        assignment.unused_capacity,
+    ) == (
         expected_rooms,
         0,
         expected_unused,
@@ -568,7 +638,9 @@ def test_room_count_boundaries_around_room_capacity_multiples(
 
 def test_room_assignment_surface_omits_slot_statuses_and_model_invalid():
     assert not hasattr(Status, "MODEL_INVALID")
-    assert {Status.OPTIMAL, Status.FEASIBLE, Status.UNKNOWN, Status.INFEASIBLE} == set(Status)
+    assert {Status.OPTIMAL, Status.FEASIBLE, Status.UNKNOWN, Status.INFEASIBLE} == set(
+        Status
+    )
 
     assignment = assign_rooms_for([make_exam(0, 5, ["R0"])], [10], [0])
     assert assignment.status == Status.OPTIMAL
@@ -580,8 +652,12 @@ def test_any_infeasible_slot_fails_overall_assignment_even_with_feasible_and_emp
     ts = [1000, 2000, 3000, 4000]
     exams = [
         make_exam(0, 5, ["R0"], ts),
-        make_exam(1, 20, ["R0"], ts),  # Too large for R0 (10 seats) -> slot 2 infeasible.
-        make_exam(2, 20, ["R0"], ts),  # Too large for R0 (10 seats) -> slot 3 infeasible.
+        make_exam(
+            1, 20, ["R0"], ts
+        ),  # Too large for R0 (10 seats) -> slot 2 infeasible.
+        make_exam(
+            2, 20, ["R0"], ts
+        ),  # Too large for R0 (10 seats) -> slot 3 infeasible.
     ]
     problem = make_problem(exams, [10])
     params = solvers.RoomAssignmentParams()
@@ -611,7 +687,9 @@ def test_infeasible_and_timed_out_slots_always_report_infeasible(num_workers, sc
 
 
 @pytest.mark.parametrize("num_workers", [1, 4])
-def test_interleaved_multi_section_slots_and_empty_slots_scatter_rooms_correctly(num_workers):
+def test_interleaved_multi_section_slots_and_empty_slots_scatter_rooms_correctly(
+    num_workers,
+):
     # 5 slots (slots 1 and 3 are empty), exams assigned out-of-order across slots:
     # E0 (3 sections) -> slot 4, E1 (2 sections) -> slot 0, E2 (2 sections) -> slot 2.
     ts = [0, 1000, 2000, 3000, 4000]
@@ -710,7 +788,9 @@ def test_feasible_timeout_and_optimal_unknown_mix_preserve_exact_contracts():
     # FEASIBLE solution in ~40ms, while parity + capacity symmetry prevents proving OPTIMAL in >5s.
     # Slot 1: trivial 1-section exam that proves OPTIMAL in <1ms.
     caps = [27, 29, 31, 33, 35, 37, 39, 41, 43]
-    rooms = [solvers.Room(f"R{i:02d}", caps[i % len(caps)], f"L{i % 3}") for i in range(33)]
+    rooms = [
+        solvers.Room(f"R{i:02d}", caps[i % len(caps)], f"L{i % 3}") for i in range(33)
+    ]
     codes = [room.code for room in rooms]
     exams = [
         solvers.Exam(
@@ -728,7 +808,11 @@ def test_feasible_timeout_and_optimal_unknown_mix_preserve_exact_contracts():
         )
         for e in range(7)
     ]
-    exams.append(solvers.Exam("EASY", 3, [solvers.ExamSection("EASY_S0", ["x"], ["R00"])], TIMESTAMPS))
+    exams.append(
+        solvers.Exam(
+            "EASY", 3, [solvers.ExamSection("EASY_S0", ["x"], ["R00"])], TIMESTAMPS
+        )
+    )
     problem = solvers.ProblemData(exams, rooms)
     schedule = [0] * 7 + [1]
 
@@ -759,7 +843,9 @@ def test_feasible_timeout_and_optimal_unknown_mix_preserve_exact_contracts():
     )
 
 
-def exhaustive_3level_optimum(exam_section_specs, room_capacities, room_locations, schedule):
+def exhaustive_3level_optimum(
+    exam_section_specs, room_capacities, room_locations, schedule
+):
     """Brute-force oracle for (room_count, extra_locations, unused_capacity) with hard section loc."""
     section_alternatives = []
     for exam_id, sections in enumerate(exam_section_specs):
@@ -799,7 +885,10 @@ def test_matches_exhaustive_3level_location_optimum_and_parallel_determinism(see
     num_rooms = 4
     capacities = [rng.randint(3, 8) for _ in range(num_rooms)]
     locations = [rng.choice(["TTT", "KM", "XT"]) for _ in range(num_rooms)]
-    rooms = [solvers.Room(room_code(i), capacities[i], locations[i]) for i in range(num_rooms)]
+    rooms = [
+        solvers.Room(room_code(i), capacities[i], locations[i])
+        for i in range(num_rooms)
+    ]
 
     # 2 exams, each with 1 or 2 sections, placed across 2 slots.
     exam_section_specs = []
@@ -823,7 +912,9 @@ def test_matches_exhaustive_3level_location_optimum_and_parallel_determinism(see
         exams.append(solvers.Exam(f"E{exam_id}", 3, sections, TIMESTAMPS))
 
     schedule = [rng.randrange(2) for _ in exams]
-    expected = exhaustive_3level_optimum(exam_section_specs, capacities, locations, schedule)
+    expected = exhaustive_3level_optimum(
+        exam_section_specs, capacities, locations, schedule
+    )
     problem = solvers.ProblemData(exams, rooms)
 
     params_seq = solvers.RoomAssignmentParams()
@@ -840,8 +931,16 @@ def test_matches_exhaustive_3level_location_optimum_and_parallel_determinism(see
     else:
         assert res_seq.status == Status.OPTIMAL
         assert res_par.status == Status.OPTIMAL
-        assert (res_seq.room_count, res_seq.extra_locations, res_seq.unused_capacity) == expected
-        assert (res_par.room_count, res_par.extra_locations, res_par.unused_capacity) == expected
+        assert (
+            res_seq.room_count,
+            res_seq.extra_locations,
+            res_seq.unused_capacity,
+        ) == expected
+        assert (
+            res_par.room_count,
+            res_par.extra_locations,
+            res_par.unused_capacity,
+        ) == expected
         # Verify hard single-location rule per section and exact determinism across 1 vs 2 workers.
         for sec_id in range(problem.num_sections):
             chosen = res_seq.rooms_for_section(sec_id)

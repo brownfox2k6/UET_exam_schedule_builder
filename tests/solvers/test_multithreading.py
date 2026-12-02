@@ -17,7 +17,7 @@ _SINGLE_THREAD_ENV = os.environ.get("OMP_NUM_THREADS") == "1"
 def _build_problem(num_exams: int = 80, num_slots: int = 16, num_rooms: int = 20):
     timestamps = [DAY * (slot + 1) for slot in range(num_slots)]
     rooms = [
-        solvers.Room(f"R{index:02d}", 40 + index * 2, f"Building{index % 4}", "lecture")
+        solvers.Room(f"R{index:02d}", 40 + index * 2, f"Building{index % 4}")
         for index in range(num_rooms)
     ]
     room_codes = [room.code for room in rooms]
@@ -27,9 +27,15 @@ def _build_problem(num_exams: int = 80, num_slots: int = 16, num_rooms: int = 20
     student_pool = num_exams * 3
     exams = []
     for exam_index in range(num_exams):
-        students = [f"S{(exam_index * 3 + offset) % student_pool:04d}" for offset in range(20)]
+        students = [
+            f"S{(exam_index * 3 + offset) % student_pool:04d}" for offset in range(20)
+        ]
         section = solvers.ExamSection(f"E{exam_index:03d}_S0", students, room_codes)
-        exams.append(solvers.Exam(f"E{exam_index:03d}", 1 + (exam_index % 4), [section], timestamps))
+        exams.append(
+            solvers.Exam(
+                f"E{exam_index:03d}", 1 + (exam_index % 4), [section], timestamps
+            )
+        )
 
     return solvers.ProblemData(exams, rooms)
 
@@ -38,7 +44,9 @@ def _build_problem(num_exams: int = 80, num_slots: int = 16, num_rooms: int = 20
 def shared_problem_and_schedule():
     problem = _build_problem()
     # Balanced conflict-free schedule (5 exams per slot, clique size <= 7 << 16 slots).
-    schedule = [exam_index % problem.num_slots for exam_index in range(problem.num_exams)]
+    schedule = [
+        exam_index % problem.num_slots for exam_index in range(problem.num_exams)
+    ]
     return problem, schedule
 
 
@@ -112,7 +120,9 @@ def test_assign_rooms_executes_across_multiple_cpu_threads():
     # identical CP-SAT work, proving OPTIMAL quickly while keeping CPU time well above OS timer
     # granularity (including 15.6ms GetProcessTimes ticks on Windows).
     num_exams, num_slots, num_rooms = 384, 48, 24
-    problem = _build_problem(num_exams=num_exams, num_slots=num_slots, num_rooms=num_rooms)
+    problem = _build_problem(
+        num_exams=num_exams, num_slots=num_slots, num_rooms=num_rooms
+    )
     schedule = [exam_index % num_slots for exam_index in range(num_exams)]
 
     seq_params = solvers.RoomAssignmentParams()
@@ -140,18 +150,48 @@ def test_assign_rooms_executes_across_multiple_cpu_threads():
 
 @pytest.mark.parametrize(
     "binding_name",
-    ["solve_slots_aco", "improve_slots", "assign_rooms", "complete_timetable", "solve_timetable"],
+    [
+        "construct_slots",
+        "solve_slots_aco",
+        "improve_slots",
+        "assign_rooms",
+        "evaluate_schedule",
+        "solve_timetable",
+    ],
 )
 def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
     problem, schedule = shared_problem_and_schedule
     eval_params = solvers.EvalParams()
 
-    if binding_name == "solve_slots_aco":
+    if binding_name == "construct_slots":
+        # Heavy conflict-free greedy retries only hit the infeasible path long enough to measure ticks,
+        # so build a small infeasible instance with many retries.
+        infeasible = solvers.ProblemData(
+            [
+                solvers.Exam(
+                    "E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]
+                ),
+                solvers.Exam(
+                    "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]
+                ),
+            ],
+            [solvers.Room("R0", 10)],
+        )
+        construction_params = solvers.ConstructionParams(max_retries=50_000)
+        result, ticks = _measure_background_ticks_during(
+            lambda: solvers.construct_slots(
+                infeasible, construction_params, eval_params, base_seed=42
+            )
+        )
+        assert not result.found
+    elif binding_name == "solve_slots_aco":
         aco_params = solvers.AcoParams()
         aco_params.num_iters = 80
         aco_params.num_ants = 32
         result, ticks = _measure_background_ticks_during(
-            lambda: solvers.solve_slots_aco(problem, aco_params, eval_params, base_seed=42)
+            lambda: solvers.solve_slots_aco(
+                problem, aco_params, eval_params, base_seed=42
+            )
         )
         assert result.found
     elif binding_name == "improve_slots":
@@ -159,7 +199,9 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         ls_params.max_improvements = 50_000
         ls_params.patience = 100_000
         result, ticks = _measure_background_ticks_during(
-            lambda: solvers.improve_slots(problem, schedule, ls_params, eval_params, base_seed=42)
+            lambda: solvers.improve_slots(
+                problem, schedule, ls_params, eval_params, base_seed=42
+            )
         )
         assert result.found
     elif binding_name == "assign_rooms":
@@ -169,26 +211,36 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
             lambda: solvers.assign_rooms(problem, schedule, room_params)
         )
         assert result.found
-    elif binding_name == "complete_timetable":
-        ls_params = solvers.LsParams()
-        ls_params.max_improvements = 0
-        slot_result = solvers.improve_slots(problem, schedule, ls_params, eval_params, base_seed=42)
-        room_params = solvers.RoomAssignmentParams()
-        room_params.num_workers = 1
-        result, ticks = _measure_background_ticks_during(
-            lambda: solvers.complete_timetable(problem, slot_result, room_params, base_seed=42)
-        )
-        assert result.rooms is not None and result.rooms.found
+    elif binding_name == "evaluate_schedule":
+
+        def evaluate_many():
+            total = 0.0
+            for _ in range(250):
+                total += solvers.evaluate_schedule(problem, schedule, eval_params)
+            return total
+
+        result, ticks = _measure_background_ticks_during(evaluate_many)
+        assert result > 0.0
     else:
-        hp = solvers.Hyperparams()
-        hp.aco.num_iters = 40
-        hp.aco.num_ants = 24
-        hp.ls.max_improvements = 200
-        hp.ls.patience = 500
-        hp.room_assignment.slot_time_limit = 0.5
-        hp.room_assignment.num_workers = min(2, _CPU_COUNT)
+        aco_params = solvers.AcoParams()
+        aco_params.num_iters = 40
+        aco_params.num_ants = 24
+        ls_params = solvers.LsParams()
+        ls_params.max_improvements = 200
+        ls_params.patience = 500
+        room_params = solvers.RoomAssignmentParams()
+        room_params.slot_time_limit = 0.5
+        room_params.num_workers = min(2, _CPU_COUNT)
         result, ticks = _measure_background_ticks_during(
-            lambda: solvers.solve_timetable(problem, hp, base_seed=42)
+            lambda: solvers.solve_timetable(
+                problem,
+                solvers.solve_slots_aco,
+                aco_params,
+                eval_params,
+                ls_params=ls_params,
+                room_params=room_params,
+                base_seed=42,
+            )
         )
         assert result.slots.found
         assert result.rooms is not None
@@ -225,7 +277,7 @@ def test_concurrent_python_threads_share_problem_data_deterministically(
             aco_params,
             eval_params,
             base_seed=seed,
-            callback=lambda iteration, best: events.append((iteration, best)),
+            callback=lambda iteration, _elapsed, best: events.append((iteration, best)),
         )
         ls_res = solvers.improve_slots(
             problem, base_schedule, ls_params, eval_params, base_seed=seed

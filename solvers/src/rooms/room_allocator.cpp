@@ -9,7 +9,7 @@
 #include "rooms/params.hpp"
 #include "rooms/room_assignment.hpp"
 #include "rooms/slot_solver.hpp"
-#include "timetable.hpp"
+#include "schedule_validation.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
@@ -95,7 +95,7 @@ auto assign_rooms(
     Params params,
     uint64_t base_seed
 ) -> RoomAssignment {
-  validate_schedule(problem, schedule);
+  validate_slot_conflicts(problem, schedule);
 
   // Exams in different time slots never share rooms, so each non-empty slot is solved separately.
   const JaggedArray<int> exams_by_slot = group_exams_by_slot(problem, schedule);

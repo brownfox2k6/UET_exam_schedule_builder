@@ -1,0 +1,324 @@
+#include "slots/slot_state.hpp"
+
+#include <algorithm>
+#include <cassert>
+#include <memory>
+#include <optional>
+
+#include "evaluation/slot_evaluator.hpp"
+#include "problem_data.hpp"
+#include "utils/matrix.hpp"
+#include "utils/span.hpp"
+#include "utils/vector.hpp"
+
+namespace cetp::slots {
+
+SlotState::KempeScratch::KempeScratch(const ProblemData& problem)
+    : in_chain(problem.num_exams, 0),
+      pool_deltas(problem.num_room_pools, SlotLoad{}),
+      pool_touched(problem.num_room_pools, 0) {
+  exams.reserve(problem.num_exams);
+  destination_slots.reserve(problem.num_exams);
+  touched_pools.reserve(problem.num_room_pools);
+}
+
+SlotState::SlotState(const evaluation::SlotEvaluator& evaluator)
+    : problem_(&evaluator.problem()),
+      evaluator_(&evaluator),
+      conflicting_exams_count_(problem_->num_exams, problem_->num_slots, 0),
+      assigned_slots_(problem_->num_exams, -1),
+      available_slots_by_exam_(problem_->feasible_slots_by_exam, problem_->num_slots),
+      slot_loads_(problem_->num_slots, problem_->num_room_pools, SlotLoad{}) {}
+
+SlotState::~SlotState() = default;
+SlotState::SlotState(SlotState&&) noexcept = default;
+auto SlotState::operator=(SlotState&&) noexcept -> SlotState& = default;
+
+void SlotState::reset() {
+  conflicting_exams_count_.fill(0);
+  std::ranges::fill(assigned_slots_, -1);
+  available_slots_by_exam_.reset();
+  slot_loads_.fill(SlotLoad{});
+  penalty_ = 0.0;
+}
+
+void SlotState::load(const Vector<int>& schedule) {
+  assert(schedule.size() == problem_->num_exams);
+  reset();
+  for (int exam : problem_->exams()) {
+    place_exam(exam, schedule[exam]);
+  }
+  penalty_ = evaluator_->evaluate_schedule(assigned_slots_);
+}
+
+auto SlotState::recompute_penalty() -> double {
+  penalty_ = evaluator_->evaluate_schedule(assigned_slots_);
+  return penalty_;
+}
+
+void SlotState::assign(int exam, int slot) { assign(exam, slot, delta_penalty(exam, slot)); }
+
+void SlotState::assign(int exam, int slot, double precomputed_delta) {
+  place_exam(exam, slot);
+  penalty_ += precomputed_delta;
+}
+
+void SlotState::unassign(int exam) {
+  assert(exam >= 0 && exam < problem_->num_exams);
+  assert(assigned_slots_[exam] >= 0);
+  penalty_ -= evaluator_->exam_penalty(assigned_slots_, exam);
+  remove_exam(exam);
+}
+
+auto SlotState::can_fit_capacity(int exam, int slot) const -> bool {
+  return std::ranges::all_of(
+      problem_->exam_pool_demands[exam],
+      [&](const PoolDemand& demand) -> bool {
+        return fits_load_delta(slot, demand.pool, demand.load);
+      }
+  );
+}
+
+auto SlotState::can_assign(int exam, int slot) const -> bool {
+  return available_slots_by_exam_.is_available(exam, slot) && can_fit_capacity(exam, slot);
+}
+
+auto SlotState::count_feasible_slots(int exam) const -> int {
+  return int(std::ranges::count_if(available_slots_by_exam_[exam], [&](int slot) -> bool {
+    return can_fit_capacity(exam, slot);
+  }));
+}
+
+void SlotState::collect_feasible_slots(int exam, Vector<int>& feasible_slots) const {
+  feasible_slots.clear();
+  for (int slot : conflict_free_slots(exam)) {
+    if (can_fit_capacity(exam, slot)) {
+      feasible_slots.push_back(slot);
+    }
+  }
+}
+
+auto SlotState::delta_penalty(int exam, int new_slot) const -> double {
+  return evaluator_->delta_move(assigned_slots_, exam, new_slot);
+}
+
+auto SlotState::can_move(int exam, int new_slot) const -> bool {
+  const int current_slot = assigned_slots_[exam];
+  if (current_slot == -1 || new_slot == current_slot) {
+    return false;
+  }
+  return can_assign(exam, new_slot);
+}
+
+void SlotState::apply_move(int exam, int new_slot, double precomputed_delta) {
+  assert(can_move(exam, new_slot));
+  remove_exam(exam);
+  place_exam(exam, new_slot);
+  penalty_ += precomputed_delta;
+}
+
+void SlotState::apply_move(int exam, int new_slot) {
+  apply_move(exam, new_slot, delta_penalty(exam, new_slot));
+}
+
+auto SlotState::can_swap_capacity(int exam_1, int exam_2) const -> bool {
+  const ProblemData& problem = *problem_;
+  const int slot_1 = assigned_slots_[exam_1];
+  const int slot_2 = assigned_slots_[exam_2];
+  const Span<const PoolDemand> demands_1 = problem.exam_pool_demands[exam_1];
+  const Span<const PoolDemand> demands_2 = problem.exam_pool_demands[exam_2];
+  int index_1 = 0;
+  int index_2 = 0;
+
+  while (index_1 < demands_1.size() || index_2 < demands_2.size()) {
+    const int pool_1 =
+        index_1 < demands_1.size() ? demands_1[index_1].pool : problem.num_room_pools;
+    const int pool_2 =
+        index_2 < demands_2.size() ? demands_2[index_2].pool : problem.num_room_pools;
+    const int pool = std::min(pool_1, pool_2);
+    const SlotLoad outgoing_load = pool_1 == pool ? demands_1[index_1++].load : SlotLoad{};
+    const SlotLoad incoming_load = pool_2 == pool ? demands_2[index_2++].load : SlotLoad{};
+    const SlotLoad delta = incoming_load - outgoing_load;
+    if (!fits_load_delta(slot_1, pool, delta) || !fits_load_delta(slot_2, pool, -delta)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+auto SlotState::can_swap(int exam_1, int exam_2) const -> bool {
+  const ProblemData& problem = *problem_;
+  const int slot_1 = assigned_slots_[exam_1];
+  const int slot_2 = assigned_slots_[exam_2];
+  if (slot_1 == -1 || slot_2 == -1 || slot_1 == slot_2) {
+    return false;
+  }
+  if (!available_slots_by_exam_.has_option(exam_1, slot_2)
+      || !available_slots_by_exam_.has_option(exam_2, slot_1)) {
+    return false;
+  }
+
+  // Both exams vacate their current slots simultaneously, so a direct conflict between them does
+  // not block the swap.
+  const int mutual_conflict = problem.conflicts_matrix[exam_1, exam_2] > 0 ? 1 : 0;
+  const int conflicts_in_slot_1 = conflicting_exams_count_[exam_2, slot_1] - mutual_conflict;
+  const int conflicts_in_slot_2 = conflicting_exams_count_[exam_1, slot_2] - mutual_conflict;
+  if (conflicts_in_slot_1 != 0 || conflicts_in_slot_2 != 0) {
+    return false;
+  }
+
+  return can_swap_capacity(exam_1, exam_2);
+}
+
+auto SlotState::delta_swap(int exam_1, int exam_2) const -> double {
+  return evaluator_->delta_swap(assigned_slots_, exam_1, exam_2);
+}
+
+void SlotState::apply_swap(int exam_1, int exam_2, double precomputed_delta) {
+  assert(can_swap(exam_1, exam_2));
+  const int slot_1 = assigned_slots_[exam_1];
+  const int slot_2 = assigned_slots_[exam_2];
+  remove_exam(exam_1);
+  remove_exam(exam_2);
+  place_exam(exam_1, slot_2);
+  place_exam(exam_2, slot_1);
+  penalty_ += precomputed_delta;
+}
+
+void SlotState::apply_swap(int exam_1, int exam_2) {
+  apply_swap(exam_1, exam_2, delta_swap(exam_1, exam_2));
+}
+
+auto SlotState::build_kempe_chain(int seed_exam, int target_slot) -> bool {
+  const ProblemData& problem = *problem_;
+  const int source_slot = assigned_slots_[seed_exam];
+  KempeScratch& scratch = *kempe_scratch_;
+
+  scratch.exams.clear();
+  scratch.destination_slots.clear();
+  scratch.touched_pools.clear();
+
+  scratch.in_chain[seed_exam] = 1;
+  scratch.exams.push_back(seed_exam);
+  scratch.destination_slots.push_back(target_slot);
+
+  for (int head = 0; head < scratch.exams.size(); ++head) {
+    const int exam = scratch.exams[head];
+    const int current_slot = assigned_slots_[exam];
+    const int destination_slot = scratch.destination_slots[head];
+
+    if (!available_slots_by_exam_.has_option(exam, destination_slot)) {
+      return false;
+    }
+
+    const bool moves_to_target = current_slot == source_slot;
+    for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
+      const int pool = demand.pool;
+      if (scratch.pool_touched[pool] == 0) {
+        scratch.pool_touched[pool] = 1;
+        scratch.touched_pools.push_back(pool);
+      }
+      scratch.pool_deltas[pool] += moves_to_target ? demand.load : -demand.load;
+    }
+
+    for (int neighbor : problem.conflicts_csr[exam].indices) {
+      if (scratch.in_chain[neighbor] == 0 && assigned_slots_[neighbor] == destination_slot) {
+        scratch.in_chain[neighbor] = 1;
+        scratch.exams.push_back(neighbor);
+        scratch.destination_slots.push_back(current_slot);
+      }
+    }
+  }
+
+  return std::ranges::all_of(scratch.touched_pools, [&](int pool) -> bool {
+    const SlotLoad delta = scratch.pool_deltas[pool];
+    return fits_load_delta(target_slot, pool, delta) && fits_load_delta(source_slot, pool, -delta);
+  });
+}
+
+auto SlotState::prepare_kempe_chain(int seed_exam, int target_slot) -> std::optional<double> {
+  if (seed_exam < 0 || seed_exam >= problem_->num_exams || target_slot < 0
+      || target_slot >= problem_->num_slots) {
+    return std::nullopt;
+  }
+  const int source_slot = assigned_slots_[seed_exam];
+  if (source_slot == -1 || target_slot == source_slot) {
+    return std::nullopt;
+  }
+
+  if (!kempe_scratch_) {
+    kempe_scratch_ = std::make_unique<KempeScratch>(*problem_);
+  }
+  KempeScratch& scratch = *kempe_scratch_;
+
+  const bool feasible = build_kempe_chain(seed_exam, target_slot);
+  const std::optional<double> delta =
+      feasible ? std::optional<double>(evaluator_->delta_symmetric_reassignments(
+                     assigned_slots_,
+                     {.exams = scratch.exams,
+                      .new_slots = scratch.destination_slots,
+                      .in_subset = scratch.in_chain}
+                 ))
+               : std::nullopt;
+
+  for (int exam : scratch.exams) {
+    scratch.in_chain[exam] = 0;
+  }
+  for (int pool : scratch.touched_pools) {
+    scratch.pool_deltas[pool] = SlotLoad{};
+    scratch.pool_touched[pool] = 0;
+  }
+  return delta;
+}
+
+void SlotState::commit_kempe_chain(double delta) {
+  assert(kempe_scratch_ != nullptr);
+  const KempeScratch& scratch = *kempe_scratch_;
+  for (int exam : scratch.exams) {
+    remove_exam(exam);
+  }
+  for (int index = 0; index < scratch.exams.size(); ++index) {
+    place_exam(scratch.exams[index], scratch.destination_slots[index]);
+  }
+  penalty_ += delta;
+}
+
+void SlotState::place_exam(int exam, int slot) {
+  const ProblemData& problem = *problem_;
+  assert(exam >= 0 && exam < problem.num_exams);
+  assert(slot >= 0 && slot < problem.num_slots);
+  assert(assigned_slots_[exam] == -1 && "Exam must be unassigned");
+  assert(can_assign(exam, slot));
+
+  for (int conflict_exam : problem.conflicts_csr[exam].indices) {
+    int& count = conflicting_exams_count_[conflict_exam, slot];
+    if (count++ == 0 && available_slots_by_exam_.has_option(conflict_exam, slot)) {
+      available_slots_by_exam_.remove(conflict_exam, slot);
+    }
+  }
+  for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
+    slot_loads_[slot, demand.pool] += demand.load;
+  }
+  assigned_slots_[exam] = slot;
+}
+
+void SlotState::remove_exam(int exam) {
+  const ProblemData& problem = *problem_;
+  assert(exam >= 0 && exam < problem.num_exams);
+  const int current_slot = assigned_slots_[exam];
+  assert(current_slot >= 0 && current_slot < problem.num_slots);
+
+  for (int conflict_exam : problem.conflicts_csr[exam].indices) {
+    int& count = conflicting_exams_count_[conflict_exam, current_slot];
+    assert(count > 0);
+    if (--count == 0 && available_slots_by_exam_.has_option(conflict_exam, current_slot)) {
+      available_slots_by_exam_.restore(conflict_exam, current_slot);
+    }
+  }
+  for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
+    slot_loads_[current_slot, demand.pool] -= demand.load;
+  }
+  assigned_slots_[exam] = -1;
+}
+
+}  // namespace cetp::slots

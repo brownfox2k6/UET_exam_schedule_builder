@@ -23,7 +23,7 @@ def room_code(index: int) -> str:
 
 def make_rooms(capacities):
     return [
-        solvers.Room(room_code(i), seats, "campus", "lecture")
+        solvers.Room(room_code(i), seats, "campus")
         for i, seats in enumerate(capacities)
     ]
 
@@ -62,6 +62,7 @@ def assert_valid_schedule(problem, exams, schedule):
         for j in range(i + 1, len(exams)):
             if rosters[i] & rosters[j]:
                 assert schedule[i] != schedule[j]
+    solvers.validate_schedule(problem, schedule)
 
 
 def compute_exact_penalty(problem, exams, schedule, decay_base):
@@ -91,7 +92,9 @@ def assert_empty_assignment(assignment, status):
         assignment.rooms_for_section(0)
 
 
-def assert_allocation(assignment, schedule, exams, capacities, locations=None, room_codes=None):
+def assert_allocation(
+    assignment, schedule, exams, capacities, locations=None, room_codes=None
+):
     assert assignment.found
     codes = (
         room_codes

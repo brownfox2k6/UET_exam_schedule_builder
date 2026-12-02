@@ -7,14 +7,29 @@
 
 namespace cetp::slots {
 
-/** Reports a one-based iteration index and the best penalty so far (initially +INFINITY). */
-using SlotProgressCallback = std::function<void(int, double)>;
+/** Snapshot recorded whenever a search finds a new best penalty. */
+struct ProgressPoint {
+  // NOLINTBEGIN(*-non-private-*)
+  double elapsed_seconds = 0.0;
+  double penalty = INFINITY;
+  // NOLINTEND(*-non-private-*)
+};
 
-/** Output of a slot-scheduling search or local-search improvement run. */
+/**
+ * Reports `(iteration, elapsed_seconds, best_penalty)`.
+ * Returning `false` requests early cancellation.
+ */
+using SlotProgressCallback = std::function<bool(int, double, double)>;
+
+/** Output and benchmark telemetry of a slot-scheduling search or local-search run. */
 struct SlotResult {
   // NOLINTBEGIN(*-non-private-*)
   Vector<int> schedule;
   double penalty = INFINITY;
+  double elapsed_seconds = 0.0;
+  int iterations = 0;
+  bool stopped_early = false;
+  Vector<ProgressPoint> history;
   // NOLINTEND(*-non-private-*)
 
   /** Returns true if a valid schedule was found. */

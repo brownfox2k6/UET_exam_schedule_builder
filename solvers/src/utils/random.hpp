@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <random>
 
+inline constexpr uint64_t DEFAULT_BASE_SEED = 42;
+
 /** Creates a deterministic MT19937 engine seeded from a 64-bit base seed. */
 [[nodiscard]] inline auto make_random_engine(uint64_t base_seed) -> std::mt19937 {
   std::seed_seq seed_sequence{
@@ -33,6 +35,6 @@
 /** Returns a uniform random double in the half-open interval [min_value, max_value). */
 [[nodiscard]] inline auto random_double(std::mt19937& engine, double min_value, double max_value)
     -> double {
-  assert(min_value <= max_value);
+  assert(min_value < max_value);
   return std::uniform_real_distribution<double>(min_value, max_value)(engine);
 }

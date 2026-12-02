@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <ranges>
 #include <string>
-#include <string_view>
 
 #include "exam.hpp"
 #include "room.hpp"
@@ -13,6 +12,62 @@
 #include "utils/vector.hpp"
 
 namespace cetp {
+
+/** Aggregate student and minimum-room demand or usage for one slot and room pool. */
+struct SlotLoad {
+  // NOLINTBEGIN(*-non-private-*)
+  int students = 0;
+  int min_rooms = 0;
+  // NOLINTEND(*-non-private-*)
+
+  constexpr auto operator+=(SlotLoad other) noexcept -> SlotLoad& {
+    students += other.students;
+    min_rooms += other.min_rooms;
+    return *this;
+  }
+
+  constexpr auto operator-=(SlotLoad other) noexcept -> SlotLoad& {
+    students -= other.students;
+    min_rooms -= other.min_rooms;
+    return *this;
+  }
+
+  [[nodiscard]] friend constexpr auto operator-(SlotLoad load) noexcept -> SlotLoad {
+    return {.students = -load.students, .min_rooms = -load.min_rooms};
+  }
+
+  [[nodiscard]] friend constexpr auto operator+(SlotLoad lhs, SlotLoad rhs) noexcept -> SlotLoad {
+    lhs += rhs;
+    return lhs;
+  }
+
+  [[nodiscard]] friend constexpr auto operator-(SlotLoad lhs, SlotLoad rhs) noexcept -> SlotLoad {
+    lhs -= rhs;
+    return lhs;
+  }
+
+  friend constexpr auto operator==(SlotLoad, SlotLoad) -> bool = default;
+};
+
+/** Stage-1 upper bound for a room pool (pool 0 represents all rooms globally). */
+struct CapacityLimit {
+  // NOLINTBEGIN(*-non-private-*)
+  int64_t seats = 0;
+  int rooms = 0;
+  // NOLINTEND(*-non-private-*)
+
+  [[nodiscard]] constexpr auto accepts(SlotLoad load) const noexcept -> bool {
+    return int64_t(load.students) <= seats && load.min_rooms <= rooms;
+  }
+};
+
+/** Demand placed by an exam on one room pool (`pool == 0` is always the global pool). */
+struct PoolDemand {
+  // NOLINTBEGIN(*-non-private-*)
+  int pool = 0;
+  SlotLoad load;
+  // NOLINTEND(*-non-private-*)
+};
 
 /**
  * Stores the immutable, preprocessed data of an exam timetabling problem.
@@ -28,9 +83,11 @@ struct ProblemData {
   int num_slots = 0;
   int num_rooms = 0;
   int num_locations = 0;
+  int num_room_pools = 0;
   int num_sections = 0;
   int num_students = 0;
   int num_enrollments = 0;
+  int64_t total_room_capacity = 0;
 
   // --- Student ID string <-> int mapping ---
   Vector<std::string> student_codes;
@@ -49,7 +106,6 @@ struct ProblemData {
 
   // --- Sections metadata ---
   Vector<std::string> section_codes;
-  JaggedArray<int> section_students;
   Vector<int> section_student_counts;
 
   // --- Time slots metadata ---
@@ -58,10 +114,13 @@ struct ProblemData {
   // --- Rooms metadata ---
   Vector<std::string> room_codes;
   Vector<int> room_capacities;
-  Vector<std::string> room_locations;
   Vector<std::string> location_names;
   Vector<int> room_location_ids;
-  Vector<std::string> room_types;
+
+  // --- Stage-1 capacity pools (pool 0 = global, pools 1+ = restricted room subsets) ---
+  Vector<CapacityLimit> pool_limits;
+  Vector<int> section_min_rooms;
+  JaggedArray<PoolDemand> exam_pool_demands;
 
   // --- Conflict graph ---
 
@@ -112,10 +171,6 @@ struct ProblemData {
 
   // Returns section indices belonging to the given `exam`
   [[nodiscard]] auto sections_of_exam(int exam) const noexcept -> std::ranges::iota_view<int, int>;
-
-  // Binary search on sorted `student_codes` in O(log(num_students)) time.
-  // Returns -1 if not found.
-  [[nodiscard]] auto find_student_id(std::string_view student) const noexcept -> int;
 };  // struct ProblemData
 
 }  // namespace cetp

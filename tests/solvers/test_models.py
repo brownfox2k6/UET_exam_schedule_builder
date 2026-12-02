@@ -1,4 +1,6 @@
-"""Domain objects, hyperparameters, and ProblemData preprocessing contracts."""
+"""Domain objects, solver parameters, and ProblemData preprocessing contracts."""
+
+import copy
 
 import solvers
 
@@ -31,75 +33,102 @@ def test_room_initialization_and_properties():
     assert default_room.code == "201-G2"
     assert default_room.capacity == 40
     assert default_room.location == "default"
-    assert default_room.type == "default"
+    assert not hasattr(default_room, "type")
 
-    room = solvers.Room("101-T", 80, "Ton That Thuyet", "lecture_hall")
+    room = solvers.Room("101-T", 80, "Ton That Thuyet")
     assert room.code == "101-T"
     assert room.location == "Ton That Thuyet"
-    assert room.type == "lecture_hall"
     assert room.capacity == 80
 
-    room.code = "102-T"
-    room.capacity = 100
-    room.location = "Xuan Thuy"
-    room.type = "computer_lab"
-    assert (room.code, room.capacity, room.location, room.type) == (
-        "102-T",
-        100,
-        "Xuan Thuy",
-        "computer_lab",
+
+def test_solver_param_defaults_kwargs_and_copying():
+    eval_params = solvers.EvalParams()
+    construction_params = solvers.ConstructionParams()
+    aco_params = solvers.AcoParams()
+    ls_params = solvers.LsParams()
+    room_params = solvers.RoomAssignmentParams()
+    budget = solvers.SearchBudget()
+
+    assert eval_params.penalty_decay_base == 2.0
+    assert (
+        construction_params.candidate_list_size,
+        construction_params.max_retries,
+    ) == (1, 100)
+    assert (
+        aco_params.num_iters,
+        aco_params.num_ants,
+        aco_params.alpha,
+        aco_params.beta,
+        aco_params.rho,
+        aco_params.tau_min,
+        aco_params.tau_max,
+        aco_params.max_retries,
+    ) == (100, 10, 1.0, 2.0, 0.1, 0.01, 1.0, 100)
+    assert (
+        ls_params.prob_1_move,
+        ls_params.prob_kempe,
+        ls_params.max_improvements,
+        ls_params.patience,
+    ) == (0.5, 0.0, 10, 100)
+    assert (room_params.slot_time_limit, room_params.num_workers) == (5.0, 1)
+    assert budget.time_limit is None
+    assert not hasattr(solvers, "Hyperparams")
+    assert set(solvers.__all__) >= {
+        "ConstructionParams",
+        "TimetableResult",
+        "construct_slots",
+        "evaluate_schedule",
+        "solve_timetable",
+    }
+
+    timed_budget = solvers.SearchBudget(1.5)
+    assert timed_budget.time_limit == 1.5
+    timed_budget.time_limit = None
+    assert timed_budget.time_limit is None
+
+    # Kwargs initialization and copy isolation.
+    aco_custom = solvers.AcoParams(num_iters=12, tau_min=2.0, tau_max=3.0)
+    aco_copy = copy.copy(aco_custom)
+    aco_custom.num_iters = 99
+    assert (aco_copy.num_iters, aco_copy.tau_min, aco_copy.tau_max) == (12, 2.0, 3.0)
+
+    ls_custom = solvers.LsParams(
+        prob_1_move=0.2, prob_kempe=0.8, max_improvements=5, patience=20
+    )
+    ls_copy = copy.deepcopy(ls_custom)
+    ls_custom.set_move_probs(1.0, 0.0)
+    assert (
+        ls_copy.prob_1_move,
+        ls_copy.prob_kempe,
+        ls_copy.max_improvements,
+        ls_copy.patience,
+    ) == (
+        0.2,
+        0.8,
+        5,
+        20,
     )
 
-
-def test_hyperparams_default_values():
-    eval_p = solvers.EvalParams()
-    aco_p = solvers.AcoParams()
-    ls_p = solvers.LsParams()
-    room_p = solvers.RoomAssignmentParams()
-
-    assert eval_p.penalty_decay_base == 2.0
+    custom_construction = solvers.ConstructionParams(
+        candidate_list_size=3, max_retries=7
+    )
+    copied_construction = copy.copy(custom_construction)
+    custom_construction.candidate_list_size = 1
     assert (
-        aco_p.num_iters,
-        aco_p.num_ants,
-        aco_p.alpha,
-        aco_p.beta,
-        aco_p.rho,
-        aco_p.tau_min,
-        aco_p.tau_max,
-        aco_p.max_retries,
-    ) == (100, 10, 1.0, 2.0, 0.1, 0.01, 1.0, 100)
-    assert (ls_p.prob_1_move, ls_p.max_improvements, ls_p.patience) == (0.5, 10, 100)
-    assert (room_p.slot_time_limit, room_p.num_workers) == (5.0, 1)
-    assert not hasattr(room_p, "max_time_seconds")
-    assert not hasattr(room_p, "max_time_per_slot_seconds")
-    assert not hasattr(room_p, "random_seed")
+        copied_construction.candidate_list_size,
+        copied_construction.max_retries,
+    ) == (3, 7)
 
+    eval_copy = copy.copy(solvers.EvalParams(penalty_decay_base=3.5))
+    assert eval_copy.penalty_decay_base == 3.5
 
-def test_hyperparams_nested_and_constructor_updates():
-    eval_p = solvers.EvalParams()
-    eval_p.penalty_decay_base = 2.5
-    aco_p = solvers.AcoParams()
-    aco_p.alpha = 1.2
-    aco_p.beta = 1.8
-    aco_p.set_tau_bounds(2.0, 3.0)
-    aco_p.set_tau_bounds(0.001, 0.005)
-    ls_p = solvers.LsParams()
-    ls_p.patience = 50
-    room_p = solvers.RoomAssignmentParams()
-    room_p.slot_time_limit = 2.5
-    room_p.num_workers = 2
+    room_copy = copy.copy(
+        solvers.RoomAssignmentParams(slot_time_limit=1.25, num_workers=2)
+    )
+    assert (room_copy.slot_time_limit, room_copy.num_workers) == (1.25, 2)
 
-    hp = solvers.Hyperparams(eval_p, aco_p, ls_p, room_p)
-
-    assert hp.eval.penalty_decay_base == 2.5
-    assert hp.aco.alpha == 1.2
-    assert hp.aco.beta == 1.8
-    assert (hp.aco.tau_min, hp.aco.tau_max) == (0.001, 0.005)
-    assert hp.ls.patience == 50
-    assert (
-        hp.room_assignment.slot_time_limit,
-        hp.room_assignment.num_workers,
-    ) == (2.5, 2)
+    budget_copy = copy.copy(solvers.SearchBudget(time_limit=2.5))
+    assert budget_copy.time_limit == 2.5
 
 
 def test_returned_collections_are_defensive_copies():
@@ -115,7 +144,9 @@ def test_returned_collections_are_defensive_copies():
     assert len(exam.sections) == 1
     assert exam.feasible_timestamps == [0, DAY]
 
-    problem = solvers.ProblemData([exam], [solvers.Room("R0", 10), solvers.Room("R1", 10)])
+    problem = solvers.ProblemData(
+        [exam], [solvers.Room("R0", 10), solvers.Room("R1", 10)]
+    )
     problem.exam_codes.clear()
     problem.section_codes.clear()
     problem.room_codes.clear()
@@ -132,7 +163,7 @@ def test_returned_collections_are_defensive_copies():
     assert problem.section_to_exam == [0]
 
 
-def test_problem_dimensions_and_reverse_mappings(large_problem_data):
+def test_problem_dimensions_and_capacity_pool_metadata(large_problem_data):
     exams, timestamps, rooms, _ = large_problem_data
 
     problem = solvers.ProblemData(exams, rooms)
@@ -141,6 +172,8 @@ def test_problem_dimensions_and_reverse_mappings(large_problem_data):
     assert problem.num_sections == 120
     assert problem.num_rooms == 8
     assert problem.num_locations == 2
+    assert problem.num_room_pools == 1
+    assert problem.total_room_capacity == sum(room.capacity for room in rooms)
     assert problem.num_slots == 20
     assert problem.num_students == 12 * 15
     assert problem.num_enrollments == 120 * 15
@@ -152,6 +185,25 @@ def test_problem_dimensions_and_reverse_mappings(large_problem_data):
     assert problem.student_codes == sorted(problem.student_codes)
     assert problem.slot_timestamps == timestamps
     assert problem.section_to_exam == list(range(120))
+
+
+def test_problem_groups_restricted_feasible_rooms_into_distinct_pools():
+    rooms = [
+        solvers.Room("R0", 20, "C0"),
+        solvers.Room("R1", 30, "C0"),
+        solvers.Room("R2", 40, "C1"),
+    ]
+    exams = [
+        solvers.Exam(
+            "E0", 2, [solvers.ExamSection("S0", ["a"], ["R0", "R1", "R2"])], [0]
+        ),
+        solvers.Exam("E1", 2, [solvers.ExamSection("S1", ["b"], ["R0", "R1"])], [0]),
+        solvers.Exam("E2", 2, [solvers.ExamSection("S2", ["c"], ["R1", "R0"])], [0]),
+        solvers.Exam("E3", 2, [solvers.ExamSection("S3", ["d"], ["R2"])], [0]),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    assert problem.total_room_capacity == 90
+    assert problem.num_room_pools == 3
 
 
 def test_sparse_and_negative_timestamps_build_sorted_union_slots():

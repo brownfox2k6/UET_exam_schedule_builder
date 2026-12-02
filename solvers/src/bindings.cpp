@@ -1,5 +1,8 @@
+#include <cmath>
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <utility>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/nb_defs.h>
@@ -9,19 +12,22 @@
 #include <nanobind/stl/string.h>
 
 #include "evaluation/params.hpp"
+#include "evaluation/slot_evaluator.hpp"
 #include "exam.hpp"
-#include "hyperparameters.hpp"
 #include "problem_data.hpp"
 #include "room.hpp"
 #include "rooms/params.hpp"
 #include "rooms/room_allocator.hpp"
 #include "rooms/room_assignment.hpp"
+#include "schedule_validation.hpp"
 #include "slots/aco/ant_colony.hpp"
 #include "slots/aco/params.hpp"
+#include "slots/construction.hpp"
 #include "slots/local_search/local_search.hpp"
 #include "slots/local_search/params.hpp"
+#include "slots/search_budget.hpp"
 #include "slots/slot_result.hpp"
-#include "timetable.hpp"
+#include "utils/random.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
 
@@ -51,7 +57,58 @@ namespace slots = cetp::slots;
 namespace aco = slots::aco;
 namespace local_search = slots::local_search;
 
-constexpr uint64_t DEFAULT_BASE_SEED = 42;
+auto make_progress_callback(const nb::object& python_callback) -> slots::SlotProgressCallback {
+  if (python_callback.is_none()) {
+    return {};
+  }
+  return [python_callback](int iteration, double elapsed_seconds, double best_penalty) -> bool {
+    const nb::gil_scoped_acquire acquire;
+    const nb::object result = python_callback(iteration, elapsed_seconds, best_penalty);
+    return result.is_none() || nb::cast<bool>(result);
+  };
+}
+
+template <typename Params, typename SolveFn>
+void bind_slot_solver(
+    nb::module_& module,
+    const char* name,
+    SolveFn solve_fn,
+    const char* params_argument_name
+) {
+  module.def(
+      name,
+      [solve_fn](
+          const cetp::ProblemData& problem,
+          Params params,
+          evaluation::Params eval_params,
+          slots::SearchBudget budget,
+          uint64_t base_seed,
+          const nb::object& python_callback
+      ) -> slots::SlotResult {
+        // Construct callback while GIL is held so `release` re-acquires GIL before destruction.
+        slots::SlotProgressCallback callback = make_progress_callback(python_callback);
+        nb::gil_scoped_release release;
+        return solve_fn(problem, params, eval_params, budget, base_seed, callback);
+      },
+      "problem"_a,
+      nb::arg(params_argument_name),
+      "eval_params"_a = evaluation::Params{},
+      nb::kw_only(),
+      "budget"_a = slots::SearchBudget(),
+      "base_seed"_a = DEFAULT_BASE_SEED,
+      "callback"_a = nb::none()
+  );
+}
+
+template <typename TargetClass>
+void bind_copy_methods(nb::class_<TargetClass>& bound_class) {
+  bound_class.def(
+                 "__copy__",
+                 [](const TargetClass& self) -> TargetClass { return self; }
+  ).def("__deepcopy__", [](const TargetClass& self, const nb::object&) -> TargetClass {
+    return self;
+  });
+}
 
 void bind_models(nb::module_& module) {
   nb::class_<cetp::ExamSection>(module, "ExamSection")
@@ -81,16 +138,14 @@ void bind_models(nb::module_& module) {
 
   nb::class_<cetp::Room>(module, "Room")
       .def(
-          nb::init<std::string, int, std::string, std::string>(),
+          nb::init<std::string, int, std::string>(),
           "code"_a,
           "capacity"_a,
-          "location"_a = "default",
-          "type"_a = "default"
+          "location"_a = "default"
       )
-      .def_prop_rw("code", &cetp::Room::code, &cetp::Room::set_code)
-      .def_prop_rw("capacity", &cetp::Room::capacity, &cetp::Room::set_capacity)
-      .def_prop_rw("location", &cetp::Room::location, &cetp::Room::set_location)
-      .def_prop_rw("type", &cetp::Room::type, &cetp::Room::set_type);
+      .def_prop_ro("code", &cetp::Room::code)
+      .def_prop_ro("capacity", &cetp::Room::capacity)
+      .def_prop_ro("location", &cetp::Room::location);
 
   nb::class_<cetp::ProblemData>(module, "ProblemData")
       .def(nb::init<const Vector<cetp::Exam>&, const Vector<cetp::Room>&>(), "exams"_a, "rooms"_a)
@@ -98,9 +153,11 @@ void bind_models(nb::module_& module) {
       .def_ro("num_slots", &cetp::ProblemData::num_slots)
       .def_ro("num_rooms", &cetp::ProblemData::num_rooms)
       .def_ro("num_locations", &cetp::ProblemData::num_locations)
+      .def_ro("num_room_pools", &cetp::ProblemData::num_room_pools)
       .def_ro("num_sections", &cetp::ProblemData::num_sections)
       .def_ro("num_students", &cetp::ProblemData::num_students)
       .def_ro("num_enrollments", &cetp::ProblemData::num_enrollments)
+      .def_ro("total_room_capacity", &cetp::ProblemData::total_room_capacity)
       .def_ro("exam_codes", &cetp::ProblemData::exam_codes)
       .def_ro("section_codes", &cetp::ProblemData::section_codes)
       .def_ro("room_codes", &cetp::ProblemData::room_codes)
@@ -111,72 +168,221 @@ void bind_models(nb::module_& module) {
 }
 
 void bind_params(nb::module_& module) {
-  nb::class_<evaluation::Params>(module, "EvalParams")
-      .def(nb::init<>())
-      .def_prop_rw(
-          "penalty_decay_base",
-          &evaluation::Params::penalty_decay_base,
-          &evaluation::Params::set_penalty_decay_base
-      );
+  const evaluation::Params default_eval_params;
+  auto eval_params = nb::class_<evaluation::Params>(module, "EvalParams")
+                         .def(
+                             "__init__",
+                             [](evaluation::Params* self, double penalty_decay_base) {
+                               new (self) evaluation::Params();
+                               self->set_penalty_decay_base(penalty_decay_base);
+                             },
+                             "penalty_decay_base"_a = default_eval_params.penalty_decay_base()
+                         )
+                         .def_prop_rw(
+                             "penalty_decay_base",
+                             &evaluation::Params::penalty_decay_base,
+                             &evaluation::Params::set_penalty_decay_base
+                         );
+  bind_copy_methods(eval_params);
 
-  nb::class_<aco::Params>(module, "AcoParams")
-      .def(nb::init<>())
-      .def_prop_rw("num_iters", &aco::Params::num_iters, &aco::Params::set_num_iters)
-      .def_prop_rw("num_ants", &aco::Params::num_ants, &aco::Params::set_num_ants)
-      .def_prop_rw("alpha", &aco::Params::alpha, &aco::Params::set_alpha)
-      .def_prop_rw("beta", &aco::Params::beta, &aco::Params::set_beta)
-      .def_prop_rw("rho", &aco::Params::rho, &aco::Params::set_rho)
-      .def_prop_rw("tau_min", &aco::Params::tau_min, &aco::Params::set_tau_min)
-      .def_prop_rw("tau_max", &aco::Params::tau_max, &aco::Params::set_tau_max)
-      .def_prop_rw("max_retries", &aco::Params::max_retries, &aco::Params::set_max_retries)
-      .def("set_tau_bounds", &aco::Params::set_tau_bounds, "tau_min"_a, "tau_max"_a);
+  auto search_budget = nb::class_<slots::SearchBudget>(module, "SearchBudget")
+                           .def(nb::init<std::optional<double>>(), "time_limit"_a = std::nullopt)
+                           .def_prop_rw(
+                               "time_limit",
+                               &slots::SearchBudget::time_limit,
+                               &slots::SearchBudget::set_time_limit
+                           );
+  bind_copy_methods(search_budget);
 
-  nb::class_<local_search::Params>(module, "LsParams")
-      .def(nb::init<>())
-      .def_prop_rw(
-          "prob_1_move",
-          &local_search::Params::prob_1_move,
-          &local_search::Params::set_prob_1_move
-      )
-      .def_prop_rw(
-          "max_improvements",
-          &local_search::Params::max_improvements,
-          &local_search::Params::set_max_improvements
-      )
-      .def_prop_rw(
-          "patience",
-          &local_search::Params::patience,
-          &local_search::Params::set_patience
-      );
+  const slots::ConstructionParams default_construction_params;
+  auto construction_params =
+      nb::class_<slots::ConstructionParams>(module, "ConstructionParams")
+          .def(
+              "__init__",
+              [](slots::ConstructionParams* self,
+                 int candidate_list_size,
+                 int max_retries) -> void {
+                new (self) slots::ConstructionParams();
+                self->set_candidate_list_size(candidate_list_size);
+                self->set_max_retries(max_retries);
+              },
+              "candidate_list_size"_a = default_construction_params.candidate_list_size(),
+              "max_retries"_a = default_construction_params.max_retries()
+          )
+          .def_prop_rw(
+              "candidate_list_size",
+              &slots::ConstructionParams::candidate_list_size,
+              &slots::ConstructionParams::set_candidate_list_size
+          )
+          .def_prop_rw(
+              "max_retries",
+              &slots::ConstructionParams::max_retries,
+              &slots::ConstructionParams::set_max_retries
+          );
+  bind_copy_methods(construction_params);
 
-  nb::class_<rooms::Params>(module, "RoomAssignmentParams")
-      .def(nb::init<>())
-      .def_prop_rw(
-          "slot_time_limit",
-          &rooms::Params::slot_time_limit,
-          &rooms::Params::set_slot_time_limit
-      )
-      .def_prop_rw("num_workers", &rooms::Params::num_workers, &rooms::Params::set_num_workers);
+  const aco::Params default_aco_params;
+  auto aco_params =
+      nb::class_<aco::Params>(module, "AcoParams")
+          .def(
+              "__init__",
+              // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+              [](aco::Params* self,
+                 int num_iters,
+                 int num_ants,
+                 double alpha,
+                 double beta,
+                 double rho,
+                 double tau_min,
+                 double tau_max,
+                 int max_retries) -> void {
+                // NOLINTEND(bugprone-easily-swappable-parameters)
+                new (self) aco::Params();
+                self->set_num_iters(num_iters);
+                self->set_num_ants(num_ants);
+                self->set_alpha(alpha);
+                self->set_beta(beta);
+                self->set_rho(rho);
+                self->set_tau_bounds(tau_min, tau_max);
+                self->set_max_retries(max_retries);
+              },
+              "num_iters"_a = default_aco_params.num_iters(),
+              "num_ants"_a = default_aco_params.num_ants(),
+              "alpha"_a = default_aco_params.alpha(),
+              "beta"_a = default_aco_params.beta(),
+              "rho"_a = default_aco_params.rho(),
+              "tau_min"_a = default_aco_params.tau_min(),
+              "tau_max"_a = default_aco_params.tau_max(),
+              "max_retries"_a = default_aco_params.max_retries()
+          )
+          .def_prop_rw("num_iters", &aco::Params::num_iters, &aco::Params::set_num_iters)
+          .def_prop_rw("num_ants", &aco::Params::num_ants, &aco::Params::set_num_ants)
+          .def_prop_rw("alpha", &aco::Params::alpha, &aco::Params::set_alpha)
+          .def_prop_rw("beta", &aco::Params::beta, &aco::Params::set_beta)
+          .def_prop_rw("rho", &aco::Params::rho, &aco::Params::set_rho)
+          .def_prop_rw("tau_min", &aco::Params::tau_min, &aco::Params::set_tau_min)
+          .def_prop_rw("tau_max", &aco::Params::tau_max, &aco::Params::set_tau_max)
+          .def_prop_rw("max_retries", &aco::Params::max_retries, &aco::Params::set_max_retries)
+          .def("set_tau_bounds", &aco::Params::set_tau_bounds, "tau_min"_a, "tau_max"_a);
+  bind_copy_methods(aco_params);
 
-  nb::class_<cetp::Hyperparams>(module, "Hyperparams")
-      .def(
-          nb::init<evaluation::Params, aco::Params, local_search::Params, rooms::Params>(),
-          "eval"_a = evaluation::Params(),
-          "aco"_a = aco::Params(),
-          "ls"_a = local_search::Params(),
-          "room_assignment"_a = rooms::Params()
-      )
-      .def_rw("eval", &cetp::Hyperparams::eval)
-      .def_rw("aco", &cetp::Hyperparams::aco)
-      .def_rw("ls", &cetp::Hyperparams::ls)
-      .def_rw("room_assignment", &cetp::Hyperparams::room_assignment);
+  const local_search::Params default_local_search_params;
+  auto ls_params = nb::class_<local_search::Params>(module, "LsParams")
+                       .def(
+                           "__init__",
+                           // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+                           [](local_search::Params* self,
+                              double prob_1_move,
+                              double prob_kempe,
+                              int max_improvements,
+                              int patience) -> void {
+                             // NOLINTEND(bugprone-easily-swappable-parameters)
+                             new (self) local_search::Params();
+                             self->set_move_probs(prob_1_move, prob_kempe);
+                             self->set_max_improvements(max_improvements);
+                             self->set_patience(patience);
+                           },
+                           "prob_1_move"_a = default_local_search_params.prob_1_move(),
+                           "prob_kempe"_a = default_local_search_params.prob_kempe(),
+                           "max_improvements"_a = default_local_search_params.max_improvements(),
+                           "patience"_a = default_local_search_params.patience()
+                       )
+                       .def_prop_rw(
+                           "prob_1_move",
+                           &local_search::Params::prob_1_move,
+                           &local_search::Params::set_prob_1_move
+                       )
+                       .def_prop_rw(
+                           "prob_kempe",
+                           &local_search::Params::prob_kempe,
+                           &local_search::Params::set_prob_kempe
+                       )
+                       .def_prop_rw(
+                           "max_improvements",
+                           &local_search::Params::max_improvements,
+                           &local_search::Params::set_max_improvements
+                       )
+                       .def_prop_rw(
+                           "patience",
+                           &local_search::Params::patience,
+                           &local_search::Params::set_patience
+                       )
+                       .def(
+                           "set_move_probs",
+                           &local_search::Params::set_move_probs,
+                           "prob_1_move"_a,
+                           "prob_kempe"_a
+                       );
+  bind_copy_methods(ls_params);
+
+  const rooms::Params default_room_params;
+  auto room_params =
+      nb::class_<rooms::Params>(module, "RoomAssignmentParams")
+          .def(
+              "__init__",
+              [](rooms::Params* self, double slot_time_limit, int num_workers) -> void {
+                new (self) rooms::Params();
+                self->set_slot_time_limit(slot_time_limit);
+                self->set_num_workers(num_workers);
+              },
+              "slot_time_limit"_a = default_room_params.slot_time_limit(),
+              "num_workers"_a = default_room_params.num_workers()
+          )
+          .def_prop_rw(
+              "slot_time_limit",
+              &rooms::Params::slot_time_limit,
+              &rooms::Params::set_slot_time_limit
+          )
+          .def_prop_rw("num_workers", &rooms::Params::num_workers, &rooms::Params::set_num_workers);
+  bind_copy_methods(room_params);
 }
 
 void bind_results(nb::module_& module) {
+  nb::class_<slots::ProgressPoint>(module, "ProgressPoint")
+      .def(
+          "__init__",
+          [](slots::ProgressPoint* self, double elapsed_seconds, double penalty) -> void {
+            new (self) slots::ProgressPoint{.elapsed_seconds = elapsed_seconds, .penalty = penalty};
+          },
+          "elapsed_seconds"_a = 0.0,
+          "penalty"_a = INFINITY
+      )
+      .def_ro("elapsed_seconds", &slots::ProgressPoint::elapsed_seconds)
+      .def_ro("penalty", &slots::ProgressPoint::penalty);
+
   nb::class_<slots::SlotResult>(module, "SlotResult")
+      .def(
+          "__init__",
+          [](slots::SlotResult* self,
+             Vector<int> schedule,
+             double penalty,
+             double elapsed_seconds,
+             int iterations,
+             bool stopped_early,
+             Vector<slots::ProgressPoint> history) -> void {
+            new (self) slots::SlotResult{
+                .schedule = std::move(schedule),
+                .penalty = penalty,
+                .elapsed_seconds = elapsed_seconds,
+                .iterations = iterations,
+                .stopped_early = stopped_early,
+                .history = std::move(history),
+            };
+          },
+          "schedule"_a = Vector<int>{},
+          "penalty"_a = INFINITY,
+          "elapsed_seconds"_a = 0.0,
+          "iterations"_a = 0,
+          "stopped_early"_a = false,
+          "history"_a = Vector<slots::ProgressPoint>{}
+      )
       .def_prop_ro("found", &slots::SlotResult::found)
       .def_ro("schedule", &slots::SlotResult::schedule)
-      .def_ro("penalty", &slots::SlotResult::penalty);
+      .def_ro("penalty", &slots::SlotResult::penalty)
+      .def_ro("elapsed_seconds", &slots::SlotResult::elapsed_seconds)
+      .def_ro("iterations", &slots::SlotResult::iterations)
+      .def_ro("stopped_early", &slots::SlotResult::stopped_early)
+      .def_ro("history", &slots::SlotResult::history);
 
   nb::enum_<rooms::RoomAssignmentStatus>(module, "RoomAssignmentStatus")
       .value("OPTIMAL", rooms::RoomAssignmentStatus::OPTIMAL)
@@ -191,35 +397,46 @@ void bind_results(nb::module_& module) {
       .def_ro("extra_locations", &rooms::RoomAssignment::extra_locations)
       .def_ro("unused_capacity", &rooms::RoomAssignment::unused_capacity)
       .def("rooms_for_section", &rooms::RoomAssignment::rooms_for_section, "section_id"_a);
-
-  nb::class_<cetp::TimetableResult>(module, "TimetableResult")
-      .def_ro("slots", &cetp::TimetableResult::slots)
-      .def_ro("rooms", &cetp::TimetableResult::rooms);
 }
 
 void bind_solvers(nb::module_& module) {
-  module.def(
-      "solve_slots_aco",
-      &aco::solve,
-      "problem"_a,
-      "aco_params"_a,
-      "eval_params"_a,
-      nb::kw_only(),
-      "base_seed"_a = DEFAULT_BASE_SEED,
-      "callback"_a = nb::none(),
-      nb::call_guard<nb::gil_scoped_release>()
+  bind_slot_solver<slots::ConstructionParams>(
+      module,
+      "construct_slots",
+      &slots::construct_slots,
+      "construction_params"
   );
+  bind_slot_solver<aco::Params>(module, "solve_slots_aco", &aco::solve, "aco_params");
 
   module.def(
       "improve_slots",
-      &local_search::improve,
+      [](const cetp::ProblemData& problem,
+         const Vector<int>& schedule,
+         local_search::Params ls_params,
+         evaluation::Params eval_params,
+         slots::SearchBudget budget,
+         uint64_t base_seed,
+         const nb::object& python_callback) -> slots::SlotResult {
+        slots::SlotProgressCallback callback = make_progress_callback(python_callback);
+        nb::gil_scoped_release release;
+        return local_search::improve(
+            problem,
+            schedule,
+            ls_params,
+            eval_params,
+            budget,
+            base_seed,
+            callback
+        );
+      },
       "problem"_a,
       "schedule"_a,
-      "ls_params"_a,
-      "eval_params"_a,
+      "ls_params"_a = local_search::Params{},
+      "eval_params"_a = evaluation::Params{},
       nb::kw_only(),
+      "budget"_a = slots::SearchBudget(),
       "base_seed"_a = DEFAULT_BASE_SEED,
-      nb::call_guard<nb::gil_scoped_release>()
+      "callback"_a = nb::none()
   );
 
   module.def(
@@ -227,31 +444,9 @@ void bind_solvers(nb::module_& module) {
       &rooms::assign_rooms,
       "problem"_a,
       "schedule"_a,
-      "room_params"_a,
+      "room_params"_a = rooms::Params{},
       nb::kw_only(),
       "base_seed"_a = DEFAULT_BASE_SEED,
-      nb::call_guard<nb::gil_scoped_release>()
-  );
-
-  module.def(
-      "complete_timetable",
-      &cetp::complete_timetable,
-      "problem"_a,
-      "slot_result"_a,
-      "room_params"_a,
-      nb::kw_only(),
-      "base_seed"_a = DEFAULT_BASE_SEED,
-      nb::call_guard<nb::gil_scoped_release>()
-  );
-
-  module.def(
-      "solve_timetable",
-      &cetp::solve_timetable,
-      "problem"_a,
-      "hyperparams"_a,
-      nb::kw_only(),
-      "base_seed"_a = DEFAULT_BASE_SEED,
-      "callback"_a = nb::none(),
       nb::call_guard<nb::gil_scoped_release>()
   );
 
@@ -260,6 +455,15 @@ void bind_solvers(nb::module_& module) {
       &cetp::validate_schedule,
       "problem"_a,
       "schedule"_a,
+      nb::call_guard<nb::gil_scoped_release>()
+  );
+
+  module.def(
+      "evaluate_schedule",
+      &evaluation::evaluate_schedule,
+      "problem"_a,
+      "schedule"_a,
+      "eval_params"_a = evaluation::Params{},
       nb::call_guard<nb::gil_scoped_release>()
   );
 }

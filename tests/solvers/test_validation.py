@@ -4,8 +4,12 @@ import pytest
 
 import solvers
 
-from tests.solvers.helpers import TIMESTAMPS, assert_native_rejects, assign_rooms_for, make_exam
-
+from tests.solvers.helpers import (
+    TIMESTAMPS,
+    assert_native_rejects,
+    assign_rooms_for,
+    make_exam,
+)
 
 # --- Hyperparameter validation ---
 
@@ -22,7 +26,11 @@ def test_aco_rejects_nonpositive_counts_without_mutating(field, value):
 
 @pytest.mark.parametrize(
     "field,value",
-    [(field, value) for field in ("alpha", "beta") for value in (-1.0, float("nan"), float("inf"))]
+    [
+        (field, value)
+        for field in ("alpha", "beta")
+        for value in (-1.0, float("nan"), float("inf"))
+    ]
     + [("rho", value) for value in (-0.1, 1.1, float("nan"), float("inf"))]
     + [("tau_min", value) for value in (0.0, -1.0, 1.0, float("nan"), float("inf"))]
     + [("tau_max", value) for value in (0.0, 0.01, float("nan"), float("inf"))],
@@ -55,9 +63,31 @@ def test_invalid_decay_base_preserves_previous_value(value):
     assert params.penalty_decay_base == 2.0
 
 
+@pytest.mark.parametrize("value", [0.0, -1.0, float("nan"), float("inf")])
+def test_search_budget_rejects_invalid_time_limit_without_mutating(value):
+    with pytest.raises(ValueError, match="time_limit"):
+        solvers.SearchBudget(value)
+
+    budget = solvers.SearchBudget(2.5)
+    with pytest.raises(ValueError, match="time_limit"):
+        budget.time_limit = value
+    assert budget.time_limit == 2.5
+
+
+@pytest.mark.parametrize("field", ["candidate_list_size", "max_retries"])
+@pytest.mark.parametrize("value", [0, -1])
+def test_construction_rejects_nonpositive_counts_without_mutating(field, value):
+    params = solvers.ConstructionParams()
+    previous = getattr(params, field)
+    with pytest.raises(ValueError, match=field):
+        setattr(params, field, value)
+    assert getattr(params, field) == previous
+
+
 @pytest.mark.parametrize(
     "field,value",
     [("prob_1_move", value) for value in (-0.1, 1.1, float("nan"), float("inf"))]
+    + [("prob_kempe", value) for value in (-0.1, 0.6, 1.1, float("nan"), float("inf"))]
     + [("max_improvements", -1), ("patience", -1)],
 )
 def test_local_search_rejects_invalid_parameters_without_mutating(field, value):
@@ -66,6 +96,14 @@ def test_local_search_rejects_invalid_parameters_without_mutating(field, value):
     with pytest.raises(ValueError, match=field):
         setattr(params, field, value)
     assert getattr(params, field) == previous
+
+
+def test_local_search_set_move_probs_rejects_sum_above_one_without_mutating():
+    params = solvers.LsParams()
+    params.set_move_probs(0.25, 0.5)
+    with pytest.raises(ValueError, match="sum to <= 1.0"):
+        params.set_move_probs(0.6, 0.5)
+    assert (params.prob_1_move, params.prob_kempe) == (0.25, 0.5)
 
 
 @pytest.mark.parametrize(
@@ -85,30 +123,27 @@ def test_room_assignment_rejects_invalid_parameters_without_mutating(field, valu
 
 
 @pytest.mark.parametrize(
-    "code,capacity,location,room_type,match",
+    "code,capacity,location,match",
     [
-        ("", 10, "campus", "lecture", "code"),
-        ("R", 0, "campus", "lecture", "capacity"),
-        ("R", -5, "campus", "lecture", "capacity"),
-        ("R", 10, "", "lecture", "location"),
-        ("R", 10, "campus", "", "type"),
+        ("", 10, "campus", "code"),
+        ("R", 0, "campus", "capacity"),
+        ("R", -5, "campus", "capacity"),
+        ("R", 10, "", "location"),
     ],
 )
-def test_room_rejects_invalid_constructor_arguments(code, capacity, location, room_type, match):
+def test_room_rejects_invalid_constructor_arguments(code, capacity, location, match):
     with pytest.raises(ValueError, match=match):
-        solvers.Room(code, capacity, location, room_type)
+        solvers.Room(code, capacity, location)
 
 
 @pytest.mark.parametrize(
     "field,value",
-    [("code", ""), ("capacity", 0), ("capacity", -1), ("location", ""), ("type", "")],
+    [("code", "R2"), ("capacity", 20), ("location", "other")],
 )
-def test_invalid_room_updates_leave_previous_values_intact(field, value):
-    room = solvers.Room("R", 10, "campus", "lecture")
-    previous = getattr(room, field)
-    with pytest.raises(ValueError, match=field):
+def test_room_properties_are_read_only(field, value):
+    room = solvers.Room("R", 10, "campus")
+    with pytest.raises(AttributeError):
         setattr(room, field, value)
-    assert getattr(room, field) == previous
 
 
 @pytest.mark.parametrize(
@@ -123,7 +158,9 @@ def test_invalid_room_updates_leave_previous_values_intact(field, value):
         ("S", ["a"], ["R0", "R0"], "feasible_rooms"),
     ],
 )
-def test_exam_section_rejects_invalid_constructor_arguments(code, students, feasible_rooms, match):
+def test_exam_section_rejects_invalid_constructor_arguments(
+    code, students, feasible_rooms, match
+):
     with pytest.raises(ValueError, match=match):
         solvers.ExamSection(code, students, feasible_rooms)
 
@@ -149,7 +186,9 @@ def test_exam_section_properties_are_read_only(field, value):
         ("E", 3, [200, 100, 200], "feasible_timestamps"),
     ],
 )
-def test_exam_rejects_invalid_constructor_arguments(code, credits, feasible_timestamps, match):
+def test_exam_rejects_invalid_constructor_arguments(
+    code, credits, feasible_timestamps, match
+):
     section = solvers.ExamSection("S", ["student"], ["R0"])
     with pytest.raises(ValueError, match=match):
         solvers.Exam(code, credits, [section], feasible_timestamps)
@@ -192,8 +231,7 @@ def test_exam_properties_are_read_only(field, value):
 
 @pytest.mark.parametrize("argument", ["exams", "rooms"])
 def test_problem_rejects_empty_dimensions_without_crashing(argument):
-    assert_native_rejects(
-        f"""
+    assert_native_rejects(f"""
         import pytest
         import solvers
 
@@ -202,8 +240,7 @@ def test_problem_rejects_empty_dimensions_without_crashing(argument):
         kwargs[{argument!r}] = []
         with pytest.raises(ValueError, match={f'{argument} must not be empty'!r}):
             solvers.ProblemData(**kwargs)
-        """
-    )
+        """)
 
 
 def test_problem_rejects_duplicate_exam_codes():
@@ -216,8 +253,7 @@ def test_problem_rejects_duplicate_exam_codes():
 
 
 def test_problem_rejects_duplicate_room_codes_without_crashing():
-    assert_native_rejects(
-        """
+    assert_native_rejects("""
         import pytest
         import solvers
 
@@ -225,21 +261,18 @@ def test_problem_rejects_duplicate_room_codes_without_crashing():
         rooms = [solvers.Room("R0", 10), solvers.Room("R0", 20)]
         with pytest.raises(ValueError, match="duplicate room code"):
             solvers.ProblemData([exam], rooms)
-        """
-    )
+        """)
 
 
 def test_problem_rejects_unknown_feasible_room_code_without_crashing():
-    assert_native_rejects(
-        """
+    assert_native_rejects("""
         import pytest
         import solvers
 
         exam = solvers.Exam("E", 3, [solvers.ExamSection("S", ["student"], ["MISSING"])], [0])
         with pytest.raises(ValueError, match="unknown feasible room code"):
             solvers.ProblemData([exam], [solvers.Room("R0", 10)])
-        """
-    )
+        """)
 
 
 # --- Schedule validation ---
@@ -247,26 +280,24 @@ def test_problem_rejects_unknown_feasible_room_code_without_crashing():
 
 @pytest.mark.parametrize("schedule", [[], [0, 0], [-1], [1]])
 def test_local_search_rejects_invalid_slots_and_remains_reusable(schedule):
-    assert_native_rejects(
-        f"""
+    assert_native_rejects(f"""
         import pytest
         import solvers
 
         section = solvers.ExamSection("S", ["student"], ["R0"])
         exam = solvers.Exam("E", 3, [section], [0])
-        params = solvers.Hyperparams()
-        params.ls.max_improvements = 0
+        ls_params = solvers.LsParams()
+        ls_params.max_improvements = 0
+        eval_params = solvers.EvalParams()
         problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
         with pytest.raises(ValueError):
-            solvers.improve_slots(problem, {schedule!r}, params.ls, params.eval)
-        assert solvers.improve_slots(problem, [0], params.ls, params.eval).schedule == [0]
-        """
-    )
+            solvers.improve_slots(problem, {schedule!r}, ls_params, eval_params)
+        assert solvers.improve_slots(problem, [0], ls_params, eval_params).schedule == [0]
+        """)
 
 
 def test_local_search_rejects_ineligible_slots_and_student_conflicts():
-    assert_native_rejects(
-        """
+    assert_native_rejects("""
         import pytest
         import solvers
 
@@ -274,15 +305,56 @@ def test_local_search_rejects_ineligible_slots_and_student_conflicts():
             solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
             solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0, 28800]),
         ]
-        params = solvers.Hyperparams()
-        params.ls.max_improvements = 0
+        ls_params = solvers.LsParams()
+        ls_params.max_improvements = 0
+        eval_params = solvers.EvalParams()
         problem = solvers.ProblemData(exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)])
         for schedule in ([1, 0], [0, 0]):
             with pytest.raises(ValueError):
-                solvers.improve_slots(problem, schedule, params.ls, params.eval)
-        assert solvers.improve_slots(problem, [0, 1], params.ls, params.eval).schedule == [0, 1]
-        """
+                solvers.improve_slots(problem, schedule, ls_params, eval_params)
+        assert solvers.improve_slots(problem, [0, 1], ls_params, eval_params).schedule == [0, 1]
+        """)
+
+
+def test_validate_schedule_rejects_stage1_capacity_violations():
+    # Exceeds global seat capacity (12 > 10).
+    p_seats = solvers.ProblemData(
+        [
+            make_exam(0, 6, ["R0", "R1"], TIMESTAMPS),
+            make_exam(1, 6, ["R0", "R1"], TIMESTAMPS),
+        ],
+        [solvers.Room("R0", 5), solvers.Room("R1", 5)],
     )
+    with pytest.raises(ValueError, match="total room capacity"):
+        solvers.validate_schedule(p_seats, [0, 0])
+
+    # Exceeds global room count (3 sections need >= 3 rooms > 2 rooms).
+    p_rooms = solvers.ProblemData(
+        [
+            make_exam(0, 1, ["R0", "R1"], TIMESTAMPS),
+            make_exam(1, 1, ["R0", "R1"], TIMESTAMPS),
+            make_exam(2, 1, ["R0", "R1"], TIMESTAMPS),
+        ],
+        [solvers.Room("R0", 10), solvers.Room("R1", 10)],
+    )
+    with pytest.raises(ValueError, match="more rooms than available"):
+        solvers.validate_schedule(p_rooms, [0, 0, 0])
+
+    # Exceeds restricted pool seat capacity (pool {R0} has 10 seats < 6 + 6).
+    p_pool_seats = solvers.ProblemData(
+        [make_exam(0, 6, ["R0"], TIMESTAMPS), make_exam(1, 6, ["R0"], TIMESTAMPS)],
+        [solvers.Room("R0", 10), solvers.Room("R1", 50)],
+    )
+    with pytest.raises(ValueError, match="room pool .* capacity"):
+        solvers.validate_schedule(p_pool_seats, [0, 0])
+
+    # Exceeds restricted pool room count (pool {R0} has 1 room < 2 sections).
+    p_pool_rooms = solvers.ProblemData(
+        [make_exam(0, 2, ["R0"], TIMESTAMPS), make_exam(1, 2, ["R0"], TIMESTAMPS)],
+        [solvers.Room("R0", 10), solvers.Room("R1", 50)],
+    )
+    with pytest.raises(ValueError, match="room pool .* room count"):
+        solvers.validate_schedule(p_pool_rooms, [0, 0])
 
 
 @pytest.mark.parametrize("schedule", [[], [0, 1], [-1], [2]])
@@ -302,8 +374,58 @@ def test_assign_rooms_rejects_an_ineligible_slot():
 
 def test_assign_rooms_rejects_student_conflicts():
     exams = [
-        solvers.Exam(f"E{i}", 3, [solvers.ExamSection(f"S{i}", ["shared"], ["R0"])], TIMESTAMPS)
+        solvers.Exam(
+            f"E{i}", 3, [solvers.ExamSection(f"S{i}", ["shared"], ["R0"])], TIMESTAMPS
+        )
         for i in range(2)
     ]
     with pytest.raises(ValueError, match="conflict"):
         assign_rooms_for(exams, [10, 10], [0, 0])
+
+
+def test_evaluate_schedule_rejects_invalid_schedules():
+    exams = [
+        solvers.Exam(
+            "E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, 86400]
+        ),
+        solvers.Exam(
+            "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]
+        ),
+    ]
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
+
+    with pytest.raises(ValueError, match="Schedule length"):
+        solvers.evaluate_schedule(problem, [0])
+    with pytest.raises(ValueError, match="infeasible slot"):
+        solvers.evaluate_schedule(problem, [0, 1])
+    with pytest.raises(ValueError, match="conflict"):
+        solvers.evaluate_schedule(problem, [0, 0])
+
+    capacity_problem = solvers.ProblemData(
+        [
+            make_exam(0, 6, ["R0"], TIMESTAMPS),
+            make_exam(1, 6, ["R0"], TIMESTAMPS),
+        ],
+        [solvers.Room("R0", 10)],
+    )
+    with pytest.raises(ValueError, match="total room capacity"):
+        solvers.evaluate_schedule(capacity_problem, [0, 0])
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda: solvers.EvalParams(penalty_decay_base=1.0),
+        lambda: solvers.ConstructionParams(candidate_list_size=0),
+        lambda: solvers.ConstructionParams(max_retries=0),
+        lambda: solvers.AcoParams(num_iters=0),
+        lambda: solvers.AcoParams(tau_min=2.0, tau_max=1.0),
+        lambda: solvers.LsParams(prob_1_move=0.7, prob_kempe=0.5),
+        lambda: solvers.LsParams(patience=-1),
+        lambda: solvers.RoomAssignmentParams(slot_time_limit=0.0),
+        lambda: solvers.RoomAssignmentParams(num_workers=0),
+    ],
+)
+def test_param_kwargs_constructors_reject_invalid_values(factory):
+    with pytest.raises(ValueError):
+        factory()

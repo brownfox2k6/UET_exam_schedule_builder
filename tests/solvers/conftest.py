@@ -1,5 +1,7 @@
 """Shared pytest fixtures for solver tests."""
 
+from types import SimpleNamespace
+
 import pytest
 
 import solvers
@@ -7,9 +9,15 @@ import solvers
 
 @pytest.fixture
 def large_problem_data():
-    hp = solvers.Hyperparams()
-    hp.aco.num_ants = 200
-    hp.aco.num_iters = 15
+    aco = solvers.AcoParams()
+    aco.num_ants = 200
+    aco.num_iters = 15
+    hp = SimpleNamespace(
+        eval=solvers.EvalParams(),
+        aco=aco,
+        ls=solvers.LsParams(),
+        room_assignment=solvers.RoomAssignmentParams(),
+    )
 
     num_slots = 20
     num_rooms = 8
@@ -21,7 +29,6 @@ def large_problem_data():
             f"R{i:03d}",
             40 + i * 10,
             "Ton That Thuyet" if i < 4 else "Xuan Thuy",
-            "lecture_hall",
         )
         for i in range(num_rooms)
     ]

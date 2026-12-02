@@ -116,7 +116,6 @@ private:
 
     sat::LinearExpr section_capacity;
     sat::LinearExpr section_rooms;
-    int max_room_capacity = 0;
 
     // Create one 0/1 decision variable per eligible room: `choice == 1` iff this section uses it.
     for (int room : problem_.feasible_rooms_by_section[section]) {
@@ -125,7 +124,6 @@ private:
       room_uses_.push_back({.room = room, .choice = choice});
 
       const int seats = problem_.room_capacities[room];
-      max_room_capacity = std::max(max_room_capacity, seats);
       section_capacity += seats * choice;
       section_rooms += choice;
       total_capacity_ += seats * choice;
@@ -153,7 +151,7 @@ private:
     // - section_rooms >= ceil(students / max_room_capacity): valid cut tightening LP lower bounds.
     // - section_capacity >= students: selected rooms must seat every student in the section.
     const int students = problem_.section_student_counts[section];
-    const int min_rooms = ((students - 1) / max_room_capacity) + 1;
+    const int min_rooms = problem_.section_min_rooms[section];
     model_.AddExactlyOne(section_location_variables_.std_vector());
     model_.AddGreaterOrEqual(section_rooms, min_rooms);
     model_.AddGreaterOrEqual(section_capacity, students);
