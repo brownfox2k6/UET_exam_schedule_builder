@@ -66,3 +66,7 @@ Icon
 # CLion
 .idea/
 cmake-build-*/
+
+# SQLite temporary files
+*.db-shm
+*.db-wal
