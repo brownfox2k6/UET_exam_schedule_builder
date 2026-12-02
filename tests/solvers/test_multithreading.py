@@ -2,13 +2,12 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import os
-import threading
 import time
 
 import pytest
 
 import solvers
-from tests.solvers.helpers import DAY
+from tests.solvers.helpers import DAY, measure_background_ticks_during
 
 _CPU_COUNT = os.cpu_count() or 1
 _SINGLE_THREAD_ENV = os.environ.get("OMP_NUM_THREADS") == "1"
@@ -57,35 +56,6 @@ def _measure_cpu_ratio(fn):
     cpu_elapsed = time.process_time() - cpu_start
     wall_elapsed = time.perf_counter() - wall_start
     return result, wall_elapsed, cpu_elapsed
-
-
-def _measure_background_ticks_during(fn) -> tuple[object, int]:
-    """Run a pure-Python counter thread while `fn` executes to prove the GIL is released."""
-    started = threading.Event()
-    stop = threading.Event()
-    ticks = 0
-
-    def background_counter():
-        nonlocal ticks
-        started.set()
-        while not stop.is_set():
-            ticks += 1
-
-    worker = threading.Thread(target=background_counter)
-    worker.start()
-    try:
-        assert started.wait(timeout=2.0)
-        # Wait until the counter thread is actively executing Python bytecode before timing.
-        while ticks == 0:
-            pass
-        ticks_before = ticks
-        result = fn()
-        ticks_after = ticks
-    finally:
-        stop.set()
-        worker.join(timeout=2.0)
-
-    return result, ticks_after - ticks_before
 
 
 @pytest.mark.skipif(
@@ -180,7 +150,7 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
             [solvers.Room("R0", 10)],
         )
         construction_params = solvers.ConstructionParams(max_retries=50_000)
-        result, ticks = _measure_background_ticks_during(
+        result, ticks = measure_background_ticks_during(
             lambda: solvers.construct_slots(
                 infeasible, construction_params, eval_params, base_seed=42
             )
@@ -190,7 +160,7 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         aco_params = solvers.AcoParams()
         aco_params.num_iters = 80
         aco_params.num_ants = 32
-        result, ticks = _measure_background_ticks_during(
+        result, ticks = measure_background_ticks_during(
             lambda: solvers.solve_slots_aco(
                 problem, aco_params, eval_params, base_seed=42
             )
@@ -200,7 +170,7 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         ls_params = solvers.LsParams()
         ls_params.max_improvements = 50_000
         ls_params.patience = 100_000
-        result, ticks = _measure_background_ticks_during(
+        result, ticks = measure_background_ticks_during(
             lambda: solvers.improve_slots(
                 problem, schedule, ls_params, eval_params, base_seed=42
             )
@@ -208,7 +178,7 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         assert result.found
     elif binding_name == "improve_slots_tabu":
         tabu_params = solvers.TabuParams(num_iters=1_000, candidate_list_size=64)
-        result, ticks = _measure_background_ticks_during(
+        result, ticks = measure_background_ticks_during(
             lambda: solvers.improve_slots_tabu(
                 problem, schedule, tabu_params, eval_params, base_seed=42
             )
@@ -217,7 +187,7 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
     elif binding_name == "assign_rooms":
         room_params = solvers.RoomAssignmentParams()
         room_params.num_workers = 1
-        result, ticks = _measure_background_ticks_during(
+        result, ticks = measure_background_ticks_during(
             lambda: solvers.assign_rooms(problem, schedule, room_params)
         )
         assert result.found
@@ -229,7 +199,7 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
                 total += solvers.evaluate_schedule(problem, schedule, eval_params)
             return total
 
-        result, ticks = _measure_background_ticks_during(evaluate_many)
+        result, ticks = measure_background_ticks_during(evaluate_many)
         assert result > 0.0
     else:
         aco_params = solvers.AcoParams()
@@ -241,7 +211,7 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         room_params = solvers.RoomAssignmentParams()
         room_params.slot_time_limit = 0.5
         room_params.num_workers = min(2, _CPU_COUNT)
-        result, ticks = _measure_background_ticks_during(
+        result, ticks = measure_background_ticks_during(
             lambda: solvers.solve_timetable(
                 problem,
                 solvers.solve_slots_aco,

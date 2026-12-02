@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import textwrap
+import threading
 
 import pytest
 
@@ -145,3 +146,32 @@ def assert_native_rejects(source: str):
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def measure_background_ticks_during(operation) -> tuple[object, int]:
+    """Run a pure-Python counter thread while `operation` executes to prove the GIL is released."""
+    started = threading.Event()
+    stop = threading.Event()
+    ticks = 0
+
+    def background_counter():
+        nonlocal ticks
+        started.set()
+        while not stop.is_set():
+            ticks += 1
+
+    worker = threading.Thread(target=background_counter)
+    worker.start()
+    try:
+        assert started.wait(timeout=2.0)
+        # Wait until the counter thread is actively executing Python bytecode before timing.
+        while ticks == 0:
+            pass
+        ticks_before = ticks
+        result = operation()
+        ticks_after = ticks
+    finally:
+        stop.set()
+        worker.join(timeout=2.0)
+
+    return result, ticks_after - ticks_before
