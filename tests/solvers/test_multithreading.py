@@ -246,7 +246,8 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
                 solvers.solve_slots_aco,
                 aco_params,
                 eval_params,
-                ls_params=ls_params,
+                improver=solvers.improve_slots,
+                improver_params=ls_params,
                 room_params=room_params,
                 base_seed=42,
             )
@@ -303,6 +304,66 @@ def test_concurrent_python_threads_share_problem_data_deterministically(
             room_res.extra_locations,
             room_res.unused_capacity,
             [room_res.rooms_for_section(i) for i in range(problem.num_sections)],
+        )
+
+    expected = [run_pipeline(seed) for seed in seeds]
+
+    with ThreadPoolExecutor(max_workers=len(seeds)) as executor:
+        concurrent = list(executor.map(run_pipeline, seeds))
+
+    assert concurrent == expected
+
+
+@pytest.mark.parametrize("pipeline_mode", ["construct_tabu", "aco_ls"])
+def test_concurrent_solve_timetable_pipelines_are_deterministic(
+    pipeline_mode, shared_problem_and_schedule
+):
+    problem, _ = shared_problem_and_schedule
+    eval_params = solvers.EvalParams()
+    room_params = solvers.RoomAssignmentParams()
+    room_params.num_workers = 2
+    seeds = [11, 22, 33, 44]
+
+    if pipeline_mode == "construct_tabu":
+        slot_constructor = solvers.construct_slots
+        slot_params = solvers.ConstructionParams(candidate_list_size=3, max_retries=20)
+        improver = solvers.improve_slots_tabu
+        improver_params = solvers.TabuParams(num_iters=15, candidate_list_size=24)
+    else:
+        slot_constructor = solvers.solve_slots_aco
+        slot_params = solvers.AcoParams(num_iters=4, num_ants=8)
+        improver = solvers.improve_slots
+        improver_params = solvers.LsParams(max_improvements=50, patience=200)
+
+    def run_pipeline(seed: int):
+        events: list[tuple[int, float]] = []
+        timetable = solvers.solve_timetable(
+            problem,
+            slot_constructor,
+            slot_params,
+            eval_params,
+            improver=improver,
+            improver_params=improver_params,
+            room_params=room_params,
+            base_seed=seed,
+            callback=lambda iteration, _elapsed, best: events.append((iteration, best)),
+        )
+        assert timetable.slots.found
+        assert timetable.rooms is not None
+        return (
+            timetable.slots.schedule,
+            timetable.slots.penalty,
+            timetable.slots.iterations,
+            [point.penalty for point in timetable.slots.history],
+            events,
+            timetable.rooms.status,
+            timetable.rooms.room_count,
+            timetable.rooms.extra_locations,
+            timetable.rooms.unused_capacity,
+            [
+                timetable.rooms.rooms_for_section(section_index)
+                for section_index in range(problem.num_sections)
+            ],
         )
 
     expected = [run_pipeline(seed) for seed in seeds]

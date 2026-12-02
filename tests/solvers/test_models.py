@@ -75,6 +75,9 @@ def test_solver_param_defaults_kwargs_and_copying():
     assert not hasattr(solvers, "Hyperparams")
     assert set(solvers.__all__) >= {
         "ConstructionParams",
+        "ProgressCallback",
+        "SlotConstructor",
+        "SlotImprover",
         "TimetableResult",
         "construct_slots",
         "evaluate_schedule",

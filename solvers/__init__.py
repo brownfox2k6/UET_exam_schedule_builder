@@ -32,7 +32,13 @@ except ImportError as exc:
         "'cmake --build solvers/build --config Release'."
     ) from exc
 
-from .pipeline import TimetableResult, solve_timetable
+from .pipeline import (
+    ProgressCallback,
+    SlotConstructor,
+    SlotImprover,
+    TimetableResult,
+    solve_timetable,
+)
 
 __all__ = [
     "AcoParams",
@@ -42,12 +48,15 @@ __all__ = [
     "ExamSection",
     "LsParams",
     "ProblemData",
+    "ProgressCallback",
     "ProgressPoint",
     "Room",
     "RoomAssignment",
     "RoomAssignmentParams",
     "RoomAssignmentStatus",
     "SearchBudget",
+    "SlotConstructor",
+    "SlotImprover",
     "SlotResult",
     "TabuParams",
     "TimetableResult",

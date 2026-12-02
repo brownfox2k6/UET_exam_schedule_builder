@@ -72,7 +72,7 @@ auto make_progress_callback(const nb::object& python_callback) -> slots::SlotPro
 }
 
 template <typename Params, typename SolveFunction>
-void bind_slot_solver(
+void bind_slot_constructor(
     nb::module_& module,
     const char* name,
     SolveFunction solve_function,
@@ -94,7 +94,7 @@ void bind_slot_solver(
         return solve_function(problem, params, eval_params, budget, base_seed, callback);
       },
       "problem"_a,
-      nb::arg(params_argument_name),
+      nb::arg(params_argument_name) = Params{},
       "eval_params"_a = evaluation::Params{},
       nb::kw_only(),
       "budget"_a = slots::SearchBudget(),
@@ -514,13 +514,13 @@ void bind_results(nb::module_& module) {
 }
 
 void bind_solvers(nb::module_& module) {
-  bind_slot_solver<slots::ConstructionParams>(
+  bind_slot_constructor<slots::ConstructionParams>(
       module,
       "construct_slots",
       &slots::construct_slots,
       "construction_params"
   );
-  bind_slot_solver<aco::Params>(module, "solve_slots_aco", &aco::solve, "aco_params");
+  bind_slot_constructor<aco::Params>(module, "solve_slots_aco", &aco::solve, "aco_params");
 
   bind_slot_improver<local_search::Params>(
       module,
