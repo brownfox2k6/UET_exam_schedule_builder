@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from math import inf, isfinite
+import time
 
 import pytest
 
@@ -1213,3 +1214,134 @@ def test_improve_slots_tabu_two_swap_and_kempe_neighborhoods():
     assert kempe_result.found
     assert kempe_result.schedule == [0, 1, 2]
     assert_valid_schedule(problem_kempe, exams_kempe, kempe_result.schedule)
+
+
+def test_random_1_move_and_kempe_sampling_exclude_current_slot():
+    # 1-move: E0(0) and E1(1) conflict, with feasible [0, DAY, 10*DAY]. Each exam has two
+    # conflict-free slots (current slot and slot 2); excluding current guarantees improvement
+    # in 1 step even with patience=1.
+    move_exams = [
+        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, DAY, 10 * DAY]),
+        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0, DAY, 10 * DAY]),
+    ]
+    move_problem = solvers.ProblemData(move_exams, [solvers.Room("R0", 10)])
+    eval_params = solvers.EvalParams()
+    ls_params = solvers.LsParams(prob_1_move=1.0, prob_kempe=0.0, max_improvements=1, patience=1)
+
+    for seed in range(20):
+        result = solvers.improve_slots(move_problem, [0, 1], ls_params, eval_params, base_seed=seed)
+        assert result.found
+        assert result.iterations == 1
+        assert result.schedule in ([2, 1], [0, 2])
+        assert not result.stopped_early
+
+    # Kempe-chain: E0(DAY) and E1(0) share "bridge" with feasible [0, DAY], while E2(-DAY) shares
+    # "x12" with E1 and has feasible [-DAY, 10*DAY]. Every exam has 2 feasible slots, and every
+    # non-current draw produces a strictly improving Kempe move on iteration 1 even with patience=1.
+    kempe_rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
+    kempe_exams = [
+        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["bridge"], ["R0", "R1"])], [0, DAY]),
+        solvers.Exam(
+            "E1", 3, [solvers.ExamSection("S1", ["bridge", "x12"], ["R0", "R1"])], [0, DAY]
+        ),
+        solvers.Exam(
+            "E2", 3, [solvers.ExamSection("S2", ["x12"], ["R0", "R1"])], [-DAY, 10 * DAY]
+        ),
+    ]
+    kempe_problem = solvers.ProblemData(kempe_exams, kempe_rooms)
+    kempe_params = solvers.LsParams(prob_1_move=0.0, prob_kempe=1.0, max_improvements=1, patience=1)
+
+    for seed in range(20):
+        result = solvers.improve_slots(
+            kempe_problem, [2, 1, 0], kempe_params, eval_params, base_seed=seed
+        )
+        assert result.found
+        assert result.iterations == 1
+        assert result.schedule in ([1, 2, 0], [2, 1, 3])
+        assert not result.stopped_early
+
+
+def test_improve_slots_tabu_kempe_only_maintains_exact_penalty_and_determinism_on_large_problem(
+    large_problem_data,
+):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    construction = solvers.construct_slots(
+        problem, solvers.ConstructionParams(), helper_params.eval, base_seed=23
+    )
+    assert construction.found
+
+    tabu_params = solvers.TabuParams(
+        num_iters=25, candidate_list_size=32, prob_1_move=0.0, prob_kempe=1.0
+    )
+    first = solvers.improve_slots_tabu(
+        problem, construction.schedule, tabu_params, helper_params.eval, base_seed=91
+    )
+    second = solvers.improve_slots_tabu(
+        problem, construction.schedule, tabu_params, helper_params.eval, base_seed=91
+    )
+
+    assert first.found
+    assert first.iterations == 25
+    assert first.schedule == second.schedule
+    assert first.penalty == second.penalty
+    assert_valid_schedule(problem, exams, first.schedule)
+    expected_penalty = compute_exact_penalty(
+        problem, exams, first.schedule, helper_params.eval.penalty_decay_base
+    )
+    assert first.penalty == pytest.approx(expected_penalty)
+
+
+def test_local_search_does_not_mark_stopped_early_on_final_allowed_improvement():
+    eval_params = solvers.EvalParams()
+
+    single_pair = solvers.ProblemData(
+        [
+            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
+            solvers.Exam(
+                "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [DAY, 10 * DAY]
+            ),
+        ],
+        [solvers.Room("R0", 10)],
+    )
+
+    def sleep_over_budget(_iteration, _elapsed, _penalty):
+        time.sleep(0.015)
+        return True
+
+    finished = solvers.improve_slots(
+        single_pair,
+        [0, 1],
+        solvers.LsParams(prob_1_move=1.0, max_improvements=1, patience=100),
+        eval_params,
+        budget=solvers.SearchBudget(time_limit=0.005),
+        base_seed=1,
+        callback=sleep_over_budget,
+    )
+    assert finished.schedule == [0, 2]
+    assert not finished.stopped_early
+
+    two_pairs = solvers.ProblemData(
+        [
+            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0", "R1"])], [0]),
+            solvers.Exam(
+                "E1", 3, [solvers.ExamSection("S1", ["a"], ["R0", "R1"])], [DAY, 10 * DAY]
+            ),
+            solvers.Exam("E2", 3, [solvers.ExamSection("S2", ["b"], ["R0", "R1"])], [0]),
+            solvers.Exam(
+                "E3", 3, [solvers.ExamSection("S3", ["b"], ["R0", "R1"])], [DAY, 10 * DAY]
+            ),
+        ],
+        [solvers.Room("R0", 10), solvers.Room("R1", 10)],
+    )
+    truncated = solvers.improve_slots(
+        two_pairs,
+        [0, 1, 0, 1],
+        solvers.LsParams(prob_1_move=1.0, max_improvements=2, patience=100),
+        eval_params,
+        budget=solvers.SearchBudget(time_limit=0.005),
+        base_seed=1,
+        callback=sleep_over_budget,
+    )
+    assert truncated.stopped_early
+    assert truncated.iterations == 1

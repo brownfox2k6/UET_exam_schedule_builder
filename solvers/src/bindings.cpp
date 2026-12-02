@@ -154,6 +154,13 @@ void bind_copy_methods(nb::class_<TargetClass>& bound_class) {
   });
 }
 
+template <typename Params>
+void bind_move_probability_methods(nb::class_<Params>& bound_class) {
+  bound_class.def_prop_rw("prob_1_move", &Params::prob_1_move, &Params::set_prob_1_move)
+      .def_prop_rw("prob_kempe", &Params::prob_kempe, &Params::set_prob_kempe)
+      .def("set_move_probs", &Params::set_move_probs, "prob_1_move"_a, "prob_kempe"_a);
+}
+
 void bind_models(nb::module_& module) {
   nb::class_<cetp::ExamSection>(module, "ExamSection")
       .def(
@@ -332,16 +339,6 @@ void bind_params(nb::module_& module) {
                            "patience"_a = default_local_search_params.patience()
                        )
                        .def_prop_rw(
-                           "prob_1_move",
-                           &local_search::Params::prob_1_move,
-                           &local_search::Params::set_prob_1_move
-                       )
-                       .def_prop_rw(
-                           "prob_kempe",
-                           &local_search::Params::prob_kempe,
-                           &local_search::Params::set_prob_kempe
-                       )
-                       .def_prop_rw(
                            "max_improvements",
                            &local_search::Params::max_improvements,
                            &local_search::Params::set_max_improvements
@@ -350,13 +347,8 @@ void bind_params(nb::module_& module) {
                            "patience",
                            &local_search::Params::patience,
                            &local_search::Params::set_patience
-                       )
-                       .def(
-                           "set_move_probs",
-                           &local_search::Params::set_move_probs,
-                           "prob_1_move"_a,
-                           "prob_kempe"_a
                        );
+  bind_move_probability_methods(ls_params);
   bind_copy_methods(ls_params);
 
   const tabu_search::Params default_tabu_params;
@@ -405,28 +397,13 @@ void bind_params(nb::module_& module) {
                              &tabu_search::Params::candidate_list_size,
                              &tabu_search::Params::set_candidate_list_size
                          )
-                         .def_prop_rw(
-                             "prob_1_move",
-                             &tabu_search::Params::prob_1_move,
-                             &tabu_search::Params::set_prob_1_move
-                         )
-                         .def_prop_rw(
-                             "prob_kempe",
-                             &tabu_search::Params::prob_kempe,
-                             &tabu_search::Params::set_prob_kempe
-                         )
                          .def(
                              "set_tenure_bounds",
                              &tabu_search::Params::set_tenure_bounds,
                              "min_tenure"_a,
                              "max_tenure"_a
-                         )
-                         .def(
-                             "set_move_probs",
-                             &tabu_search::Params::set_move_probs,
-                             "prob_1_move"_a,
-                             "prob_kempe"_a
                          );
+  bind_move_probability_methods(tabu_params);
   bind_copy_methods(tabu_params);
 
   const rooms::Params default_room_params;

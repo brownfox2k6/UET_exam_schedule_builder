@@ -56,12 +56,37 @@ public:
     return index >= 0 && index < get_available_count(item);
   }
 
-  /** Selects a uniformly random available option for `item` in O(1). */
-  [[nodiscard]] auto get_random(int item, std::mt19937& random_engine) const -> int {
+  /** Selects a uniformly random active option for `item` excluding `excluded_option` in O(1). */
+  [[nodiscard]] auto get_random_excluding(
+      int item,
+      int excluded_option,
+      std::mt19937& random_engine
+  ) const -> int {
     const int count = get_available_count(item);
-    assert(count > 0);
-    const int index = random_int(random_engine, 0, count);
+    const int excluded_index = positions_[item, excluded_option];
+    assert(excluded_index >= 0 && excluded_index < count && count > 1);
+    int index = random_int(random_engine, 0, count - 1);
+    if (index >= excluded_index) {
+      ++index;
+    }
     return options_[item][index];
+  }
+
+  /** Selects a uniformly random initial option for `item` excluding `excluded_option` in O(1). */
+  [[nodiscard]] auto get_random_option_excluding(
+      int item,
+      int excluded_option,
+      std::mt19937& random_engine
+  ) const -> int {
+    const auto row = options_[item];
+    const int count = row.size();
+    const int excluded_index = positions_[item, excluded_option];
+    assert(excluded_index >= 0 && excluded_index < count && count > 1);
+    int index = random_int(random_engine, 0, count - 1);
+    if (index >= excluded_index) {
+      ++index;
+    }
+    return row[index];
   }
 
   /** Removes an active `option` from `item`'s available set in O(1). */

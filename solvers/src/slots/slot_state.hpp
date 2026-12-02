@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cassert>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -23,6 +24,14 @@ namespace cetp::slots {
  */
 class SlotState {
 public:
+  /** Precomputed Kempe-chain exam reassignments produced by `prepare_kempe_chain`. */
+  struct KempeChain {
+    // NOLINTBEGIN(*-non-private-*)
+    Vector<int> exams;
+    Vector<int> destination_slots;
+    // NOLINTEND(*-non-private-*)
+  };
+
   explicit SlotState(const evaluation::SlotEvaluator& evaluator);
   ~SlotState();
   SlotState(const SlotState&) = delete;
@@ -56,9 +65,17 @@ public:
   [[nodiscard]] auto can_assign(int exam, int slot) const -> bool;
   [[nodiscard]] auto count_feasible_slots(int exam) const -> int;
   void collect_feasible_slots(int exam, Vector<int>& feasible_slots) const;
-  [[nodiscard]] auto sample_random_conflict_free_slot(int exam, std::mt19937& random_engine) const
+  [[nodiscard]] auto sample_other_conflict_free_slot(int exam, std::mt19937& random_engine) const
       -> int {
-    return available_slots_by_exam_.get_random(exam, random_engine);
+    const int current_slot = assigned_slots_[exam];
+    assert(current_slot != -1);
+    return available_slots_by_exam_.get_random_excluding(exam, current_slot, random_engine);
+  }
+  [[nodiscard]] auto sample_other_feasible_slot(int exam, std::mt19937& random_engine) const
+      -> int {
+    const int current_slot = assigned_slots_[exam];
+    assert(current_slot != -1);
+    return available_slots_by_exam_.get_random_option_excluding(exam, current_slot, random_engine);
   }
 
   /** Penalty change of assigning or moving `exam` to `new_slot`. */
@@ -71,25 +88,11 @@ public:
   [[nodiscard]] auto delta_swap(int exam_1, int exam_2) const -> double;
   void apply_swap(int exam_1, int exam_2, double precomputed_delta);
 
-  /** Evaluates the Kempe chain swapping `seed_exam` toward `target_slot` without applying it. */
-  [[nodiscard]] auto delta_kempe_chain(int seed_exam, int target_slot) -> std::optional<double> {
-    return prepare_kempe_chain(seed_exam, target_slot);
-  }
-
-  /**
-   * Evaluates the Kempe chain swapping `seed_exam` toward `target_slot` and applies it iff
-   * Stage-1 feasible and `accept(delta)` returns `true`.
-   */
-  template <typename AcceptPredicate>
-  [[nodiscard]] auto try_kempe_chain(int seed_exam, int target_slot, const AcceptPredicate& accept)
-      -> bool {
-    const std::optional<double> delta = prepare_kempe_chain(seed_exam, target_slot);
-    if (!delta.has_value() || !accept(*delta)) {
-      return false;
-    }
-    commit_kempe_chain(*delta);
-    return true;
-  }
+  /** Evaluates and caches a Kempe chain swapping `seed_exam` toward `target_slot`. */
+  [[nodiscard]] auto prepare_kempe_chain(int seed_exam, int target_slot) -> std::optional<double>;
+  void copy_prepared_kempe_chain(KempeChain& destination) const;
+  void apply_prepared_kempe_chain(double precomputed_delta);
+  void apply_kempe_chain(const KempeChain& chain, double precomputed_delta);
 
 private:
   struct KempeScratch {
@@ -113,8 +116,11 @@ private:
   }
   [[nodiscard]] auto can_swap_capacity(int exam_1, int exam_2) const -> bool;
   [[nodiscard]] auto build_kempe_chain(int seed_exam, int target_slot) -> bool;
-  [[nodiscard]] auto prepare_kempe_chain(int seed_exam, int target_slot) -> std::optional<double>;
-  void commit_kempe_chain(double delta);
+  void commit_kempe_reassignments(
+      const Vector<int>& exams,
+      const Vector<int>& destination_slots,
+      double precomputed_delta
+  );
 
   const ProblemData* problem_ = nullptr;
   const evaluation::SlotEvaluator* evaluator_ = nullptr;
@@ -129,6 +135,7 @@ private:
 
   double penalty_ = 0.0;
   int mutation_count_ = 0;
+  bool has_prepared_kempe_ = false;
   std::unique_ptr<KempeScratch> kempe_scratch_;
 };
 

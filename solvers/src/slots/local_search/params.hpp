@@ -9,6 +9,9 @@ namespace cetp::slots::local_search {
 
 class Params {
 public:
+  [[nodiscard]] auto move_probabilities() const noexcept -> const MoveProbabilities& {
+    return move_probabilities_;
+  }
   [[nodiscard]] auto prob_1_move() const noexcept -> double {
     return move_probabilities_.prob_1_move;
   }

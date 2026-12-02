@@ -188,7 +188,7 @@ auto solve(
     const SlotProgressCallback& callback
 ) -> SlotResult {
   const evaluation::SlotEvaluator evaluator(problem, eval_params);
-  SearchRun run(budget, &callback, &evaluator);
+  SearchRun run(evaluator, budget, callback);
   return AntColony(evaluator, params, base_seed).run(run);
 }
 

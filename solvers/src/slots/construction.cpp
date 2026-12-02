@@ -108,7 +108,7 @@ auto construct_slots(
   const evaluation::SlotEvaluator evaluator(problem, eval_params);
   SlotState state(evaluator);
   std::mt19937 random_engine = make_random_engine(base_seed);
-  SearchRun run(budget, &callback, &evaluator);
+  SearchRun run(evaluator, budget, callback);
 
   Vector<ScoredSlot> scored_slots;
   scored_slots.reserve(problem.num_slots);

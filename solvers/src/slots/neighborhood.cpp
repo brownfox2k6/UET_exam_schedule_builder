@@ -1,0 +1,112 @@
+#include "slots/neighborhood.hpp"
+
+#include <optional>
+#include <random>
+
+#include "problem_data.hpp"
+#include "slots/move_probabilities.hpp"
+#include "slots/slot_state.hpp"
+#include "utils/random.hpp"
+
+namespace cetp::slots {
+namespace {
+
+[[nodiscard]] auto sample_single_move(SlotState& state, std::mt19937& random_engine)
+    -> std::optional<NeighborhoodMove> {
+  const int num_exams = state.problem().num_exams;
+  if (num_exams <= 0) {
+    return std::nullopt;
+  }
+  const int exam = random_int(random_engine, 0, num_exams);
+  if (state.conflict_free_count(exam) <= 1) {
+    return std::nullopt;
+  }
+  const int new_slot = state.sample_other_conflict_free_slot(exam, random_engine);
+  if (!state.can_fit_capacity(exam, new_slot)) {
+    return std::nullopt;
+  }
+  return NeighborhoodMove{
+      .kind = MoveKind::SINGLE_MOVE,
+      .exam_1 = exam,
+      .target_slot = new_slot,
+      .delta = state.delta_penalty(exam, new_slot),
+  };
+}
+
+[[nodiscard]] auto sample_swap_move(SlotState& state, std::mt19937& random_engine)
+    -> std::optional<NeighborhoodMove> {
+  const int num_exams = state.problem().num_exams;
+  if (num_exams <= 1) {
+    return std::nullopt;
+  }
+  const int exam_1 = random_int(random_engine, 0, num_exams);
+  int exam_2 = random_int(random_engine, 0, num_exams - 1);
+  if (exam_2 >= exam_1) {
+    ++exam_2;
+  }
+  if (!state.can_swap(exam_1, exam_2)) {
+    return std::nullopt;
+  }
+  return NeighborhoodMove{
+      .kind = MoveKind::SWAP,
+      .exam_1 = exam_1,
+      .exam_2 = exam_2,
+      .delta = state.delta_swap(exam_1, exam_2),
+  };
+}
+
+[[nodiscard]] auto sample_kempe_move(SlotState& state, std::mt19937& random_engine)
+    -> std::optional<NeighborhoodMove> {
+  const ProblemData& problem = state.problem();
+  if (problem.num_exams <= 0 || problem.num_slots <= 1) {
+    return std::nullopt;
+  }
+  const int seed_exam = random_int(random_engine, 0, problem.num_exams);
+  if (problem.feasible_slots_by_exam[seed_exam].size() <= 1) {
+    return std::nullopt;
+  }
+  const int target_slot = state.sample_other_feasible_slot(seed_exam, random_engine);
+  const std::optional<double> delta = state.prepare_kempe_chain(seed_exam, target_slot);
+  if (!delta.has_value()) {
+    return std::nullopt;
+  }
+  return NeighborhoodMove{
+      .kind = MoveKind::KEMPE_CHAIN,
+      .exam_1 = seed_exam,
+      .target_slot = target_slot,
+      .delta = *delta,
+  };
+}
+
+}  // namespace
+
+auto sample_neighborhood_move(
+    SlotState& state,
+    const MoveProbabilities& probabilities,
+    std::mt19937& random_engine
+) -> std::optional<NeighborhoodMove> {
+  const double draw = random_double(random_engine, 0.0, 1.0);
+  if (draw < probabilities.prob_1_move) {
+    return sample_single_move(state, random_engine);
+  }
+  if (draw < probabilities.prob_1_move + probabilities.prob_kempe) {
+    return sample_kempe_move(state, random_engine);
+  }
+  return sample_swap_move(state, random_engine);
+}
+
+void apply_neighborhood_move(SlotState& state, const NeighborhoodMove& move) {
+  switch (move.kind) {
+  case MoveKind::SINGLE_MOVE:
+    state.apply_move(move.exam_1, move.target_slot, move.delta);
+    return;
+  case MoveKind::SWAP:
+    state.apply_swap(move.exam_1, move.exam_2, move.delta);
+    return;
+  case MoveKind::KEMPE_CHAIN:
+    state.apply_prepared_kempe_chain(move.delta);
+    return;
+  }
+}
+
+}  // namespace cetp::slots

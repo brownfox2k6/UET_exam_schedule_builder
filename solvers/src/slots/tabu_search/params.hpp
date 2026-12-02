@@ -14,6 +14,9 @@ public:
   [[nodiscard]] auto min_tenure() const noexcept -> int { return min_tenure_; }
   [[nodiscard]] auto max_tenure() const noexcept -> int { return max_tenure_; }
   [[nodiscard]] auto candidate_list_size() const noexcept -> int { return candidate_list_size_; }
+  [[nodiscard]] auto move_probabilities() const noexcept -> const MoveProbabilities& {
+    return move_probabilities_;
+  }
   [[nodiscard]] auto prob_1_move() const noexcept -> double {
     return move_probabilities_.prob_1_move;
   }
