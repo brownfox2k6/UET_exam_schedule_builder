@@ -14,7 +14,7 @@ from tests.solvers.helpers import (
 # --- Hyperparameter validation ---
 
 
-@pytest.mark.parametrize("field", ["num_iters", "num_ants", "max_retries"])
+@pytest.mark.parametrize("field", ["num_iters", "num_ants", "max_retries", "num_workers"])
 @pytest.mark.parametrize("value", [0, -1])
 def test_aco_rejects_nonpositive_counts_without_mutating(field, value):
     params = solvers.AcoParams()
@@ -136,6 +136,45 @@ def test_tabu_set_move_probs_rejects_sum_above_one_without_mutating():
     with pytest.raises(ValueError, match="sum to <= 1.0"):
         params.set_move_probs(0.6, 0.5)
     assert (params.prob_1_move, params.prob_kempe) == (0.3, 0.5)
+
+
+def test_unbounded_slot_solvers_require_time_limit_or_callback():
+    exam = make_exam(0, 3, ["R0"], [0])
+    problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
+    eval_params = solvers.EvalParams()
+
+    with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
+        solvers.construct_slots(
+            problem, solvers.ConstructionParams(max_retries=None), eval_params
+        )
+
+    with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
+        solvers.solve_slots_aco(
+            problem, solvers.AcoParams(num_iters=None), eval_params
+        )
+
+    with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
+        solvers.improve_slots(
+            problem, [0], solvers.LsParams(patience=None), eval_params
+        )
+
+    with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
+        solvers.improve_slots_tabu(
+            problem, [0], solvers.TabuParams(num_iters=None), eval_params
+        )
+
+    assert (
+        solvers.improve_slots(
+            problem, [0], solvers.LsParams(max_improvements=0, patience=None), eval_params
+        ).schedule
+        == [0]
+    )
+    assert (
+        solvers.improve_slots(
+            problem, [0], solvers.LsParams(max_improvements=None, patience=5), eval_params
+        ).schedule
+        == [0]
+    )
 
 
 @pytest.mark.parametrize(

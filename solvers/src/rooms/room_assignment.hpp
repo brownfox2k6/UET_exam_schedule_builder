@@ -26,6 +26,7 @@ struct RoomAssignment {
   JaggedArray<int> rooms_by_section{};  // NOLINT(readability-redundant-member-init)
   int64_t extra_locations{};
   int64_t unused_capacity{};
+  double elapsed_seconds = 0.0;
   // NOLINTEND(*-non-private-*)
 
   [[nodiscard]] auto found() const noexcept -> bool { return is_found(status); }

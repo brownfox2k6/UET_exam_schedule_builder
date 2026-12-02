@@ -63,7 +63,8 @@ def test_solver_param_defaults_kwargs_and_copying():
         aco_params.tau_min,
         aco_params.tau_max,
         aco_params.max_retries,
-    ) == (100, 10, 1.0, 2.0, 0.1, 0.01, 1.0, 100)
+        aco_params.num_workers,
+    ) == (100, 10, 1.0, 2.0, 0.1, 0.01, 1.0, 100, 1)
     assert (
         ls_params.prob_1_move,
         ls_params.prob_kempe,
@@ -90,10 +91,26 @@ def test_solver_param_defaults_kwargs_and_copying():
     assert timed_budget.time_limit is None
 
     # Kwargs initialization and copy isolation.
-    aco_custom = solvers.AcoParams(num_iters=12, tau_min=2.0, tau_max=3.0)
+    aco_custom = solvers.AcoParams(
+        num_iters=12, tau_min=2.0, tau_max=3.0, num_workers=2
+    )
     aco_copy = copy.copy(aco_custom)
     aco_custom.num_iters = 99
-    assert (aco_copy.num_iters, aco_copy.tau_min, aco_copy.tau_max) == (12, 2.0, 3.0)
+    aco_custom.num_workers = 4
+    assert (
+        aco_copy.num_iters,
+        aco_copy.tau_min,
+        aco_copy.tau_max,
+        aco_copy.num_workers,
+    ) == (12, 2.0, 3.0, 2)
+
+    assert solvers.ConstructionParams(max_retries=None).max_retries is None
+    assert solvers.AcoParams(num_iters=None).num_iters is None
+    assert (
+        solvers.LsParams(max_improvements=None, patience=None).max_improvements is None
+    )
+    assert solvers.LsParams(max_improvements=None, patience=None).patience is None
+    assert solvers.TabuParams(num_iters=None).num_iters is None
 
     ls_custom = solvers.LsParams(
         prob_1_move=0.2, prob_kempe=0.8, max_improvements=5, patience=20

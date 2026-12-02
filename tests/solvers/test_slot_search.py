@@ -1345,3 +1345,164 @@ def test_local_search_does_not_mark_stopped_early_on_final_allowed_improvement()
     )
     assert truncated.stopped_early
     assert truncated.iterations == 1
+
+
+@pytest.mark.parametrize("num_workers", [1, 2])
+def test_aco_checks_budget_inside_ant_retry_loops(num_workers):
+    infeasible = solvers.ProblemData(
+        [
+            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
+            solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]),
+        ],
+        [solvers.Room("R0", 10)],
+    )
+    aco_params = solvers.AcoParams(
+        num_iters=10, num_ants=8, max_retries=50_000, num_workers=num_workers
+    )
+    result = solvers.solve_slots_aco(
+        infeasible,
+        aco_params,
+        solvers.EvalParams(),
+        budget=solvers.SearchBudget(time_limit=0.01),
+        base_seed=42,
+    )
+    assert not result.found
+    assert result.stopped_early
+    assert result.iterations == 0
+    assert result.elapsed_seconds < 0.25
+
+
+def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    budget = solvers.SearchBudget(time_limit=0.015)
+
+    constructed = solvers.construct_slots(
+        problem,
+        solvers.ConstructionParams(max_retries=None),
+        helper_params.eval,
+        budget=budget,
+        base_seed=17,
+    )
+    assert constructed.found
+    assert_valid_schedule(problem, exams, constructed.schedule)
+
+    infeasible = solvers.ProblemData(
+        [
+            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
+            solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]),
+        ],
+        [solvers.Room("R0", 10)],
+    )
+    unbounded_infeasible = solvers.construct_slots(
+        infeasible,
+        solvers.ConstructionParams(max_retries=None),
+        helper_params.eval,
+        budget=solvers.SearchBudget(time_limit=0.005),
+        base_seed=17,
+    )
+    assert not unbounded_infeasible.found
+    assert unbounded_infeasible.stopped_early
+
+    aco_res = solvers.solve_slots_aco(
+        problem,
+        solvers.AcoParams(num_iters=None, num_ants=6, num_workers=1),
+        helper_params.eval,
+        budget=budget,
+        base_seed=17,
+    )
+    assert aco_res.found
+    assert aco_res.stopped_early
+    assert_valid_schedule(problem, exams, aco_res.schedule)
+
+    ls_res = solvers.improve_slots(
+        problem,
+        constructed.schedule,
+        solvers.LsParams(max_improvements=None, patience=None),
+        helper_params.eval,
+        budget=budget,
+        base_seed=17,
+    )
+    assert ls_res.found
+    assert ls_res.stopped_early
+    assert_valid_schedule(problem, exams, ls_res.schedule)
+
+    tabu_res = solvers.improve_slots_tabu(
+        problem,
+        constructed.schedule,
+        solvers.TabuParams(num_iters=None, candidate_list_size=16),
+        helper_params.eval,
+        budget=budget,
+        base_seed=17,
+    )
+    assert tabu_res.found
+    assert tabu_res.stopped_early
+    assert_valid_schedule(problem, exams, tabu_res.schedule)
+
+    callback_only_iters = []
+    tabu_callback = solvers.improve_slots_tabu(
+        problem,
+        constructed.schedule,
+        solvers.TabuParams(num_iters=None, candidate_list_size=8),
+        helper_params.eval,
+        base_seed=17,
+        callback=lambda iteration, _elapsed, _penalty: (
+            callback_only_iters.append(iteration) or False
+        ),
+    )
+    assert tabu_callback.stopped_early
+    assert len(callback_only_iters) == 1
+
+
+def test_trajectory_improvers_throttle_progress_callbacks():
+    optimal_problem = solvers.ProblemData(
+        [
+            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0", "R1"])], [0]),
+            solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["b"], ["R0", "R1"])], [DAY]),
+        ],
+        [solvers.Room("R0", 10), solvers.Room("R1", 10)],
+    )
+    eval_params = solvers.EvalParams()
+
+    tabu_callbacks = []
+    solvers.improve_slots_tabu(
+        optimal_problem,
+        [0, 1],
+        solvers.TabuParams(num_iters=300, candidate_list_size=4),
+        eval_params,
+        base_seed=7,
+        callback=lambda iteration, _elapsed, _penalty: tabu_callbacks.append(iteration),
+    )
+    assert tabu_callbacks == [64, 128, 192, 256]
+
+    ls_callbacks = []
+    solvers.improve_slots(
+        optimal_problem,
+        [0, 1],
+        solvers.LsParams(max_improvements=10, patience=2500),
+        eval_params,
+        base_seed=7,
+        callback=lambda iteration, _elapsed, _penalty: ls_callbacks.append(iteration),
+    )
+    assert ls_callbacks == [1024, 2048]
+
+
+def test_construct_slots_greedy_fast_path_is_deterministic_on_large_problem(
+    large_problem_data,
+):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    params = solvers.ConstructionParams(candidate_list_size=1, max_retries=10)
+
+    first = solvers.construct_slots(problem, params, helper_params.eval, base_seed=31)
+    second = solvers.construct_slots(problem, params, helper_params.eval, base_seed=31)
+
+    assert first.found and second.found
+    assert first.iterations == 1
+    assert first.schedule == second.schedule
+    assert first.penalty == second.penalty
+    assert_valid_schedule(problem, exams, first.schedule)
+    expected = compute_exact_penalty(
+        problem, exams, first.schedule, helper_params.eval.penalty_decay_base
+    )
+    assert first.penalty == pytest.approx(expected)

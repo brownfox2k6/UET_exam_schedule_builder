@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <utility>
 
@@ -96,6 +97,7 @@ auto assign_rooms(
     uint64_t base_seed
 ) -> RoomAssignment {
   validate_slot_conflicts(problem, schedule);
+  const auto start_time = std::chrono::steady_clock::now();
 
   // Exams in different time slots never share rooms, so each non-empty slot is solved separately.
   const JaggedArray<int> exams_by_slot = group_exams_by_slot(problem, schedule);
@@ -119,7 +121,10 @@ auto assign_rooms(
     }
   }
 
-  return assemble_result(problem, exams_by_slot, slot_solutions);
+  RoomAssignment assignment = assemble_result(problem, exams_by_slot, slot_solutions);
+  assignment.elapsed_seconds =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count();
+  return assignment;
 }
 
 }  // namespace cetp::rooms

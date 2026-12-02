@@ -18,6 +18,13 @@
 
 namespace cetp::slots {
 
+/** Shared default polling masks for single-move trajectory improvers (1024-step UI poll). */
+// NOLINTNEXTLINE(*-magic-numbers)
+inline constexpr PollingOptions DEFAULT_TRAJECTORY_POLLING{
+    .clock_check_mask = 255,
+    .callback_poll_mask = 1023,
+};
+
 /**
  * Validates `schedule`, initializes `SlotEvaluator`/`SlotState`/`SearchRun`, records the initial
  * `Incumbent`, runs `execute_search(state, random_engine, run)`, and finalizes the `SlotResult`.

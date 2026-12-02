@@ -1,9 +1,12 @@
 #include "slots/aco/ant_colony.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <random>
+#include <stdexcept>
 
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
@@ -73,12 +76,17 @@ public:
   }
 
   [[nodiscard]] auto run(SearchRun& run) -> SlotResult {
-    for (int iteration = 0; iteration < params_.num_iters(); ++iteration) {
+    const std::optional<int> num_iters = params_.num_iters();
+    for (int64_t iteration = 0; !num_iters.has_value() || iteration < *num_iters; ++iteration) {
       if (run.check_budget()) {
         break;
       }
-      const bool improved = run_one_iteration(run);
-      if (!run.step_iteration(improved)) {
+      const IterationOutcome outcome = run_one_iteration(run);
+      if (outcome.budget_expired) {
+        (void)run.check_budget(true);
+        break;
+      }
+      if (!run.step_iteration(outcome.improved)) {
         break;
       }
     }
@@ -86,6 +94,12 @@ public:
   }
 
 private:
+  struct IterationOutcome {
+    // NOLINTBEGIN(*-non-private-*)
+    bool improved = false;
+    bool budget_expired = false;
+    // NOLINTEND(*-non-private-*)
+  };
   // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
   const ProblemData& problem_;
   // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
@@ -148,11 +162,22 @@ private:
     }
   }
 
-  [[nodiscard]] auto run_one_iteration(SearchRun& run) -> bool {
-#pragma omp parallel for schedule(dynamic)
+  [[nodiscard]] auto run_one_iteration(SearchRun& run) -> IterationOutcome {
+    const int workers = std::min(params_.num_workers(), params_.num_ants());
+    std::atomic<bool> budget_expired{false};
+
+#pragma omp parallel for schedule(dynamic) if (workers > 1) num_threads(workers)
     for (int ant = 0; ant < params_.num_ants(); ++ant) {
+      workers_[ant].feasible = false;
+      if (budget_expired.load(std::memory_order_relaxed)) {
+        continue;
+      }
       bool is_feasible = false;
       for (int retry = 0; !is_feasible && retry < params_.max_retries(); ++retry) {
+        if (run.clock().is_expired()) {
+          budget_expired.store(true, std::memory_order_relaxed);
+          break;
+        }
         is_feasible = construct_ant(workers_[ant]);
       }
       workers_[ant].feasible = is_feasible;
@@ -167,13 +192,14 @@ private:
         best_worker = &worker;
       }
     }
+    const bool expired = budget_expired.load(std::memory_order_relaxed);
     if (best_worker == nullptr) {
-      return false;
+      return {.improved = false, .budget_expired = expired};
     }
 
     const bool improved = run.record_candidate(best_worker->state);
     update_pheromone(best_worker->state.assigned_slots());
-    return improved;
+    return {.improved = improved, .budget_expired = expired};
   }
 };
 
@@ -187,6 +213,11 @@ auto solve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
+  if (!params.num_iters().has_value() && !budget.time_limit().has_value() && !callback) {
+    throw std::invalid_argument(
+        "ACO.num_iters=None requires SearchBudget.time_limit or a cancellation callback"
+    );
+  }
   const evaluation::SlotEvaluator evaluator(problem, eval_params);
   SearchRun run(evaluator, budget, callback);
   return AntColony(evaluator, params, base_seed).run(run);

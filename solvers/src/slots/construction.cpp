@@ -5,7 +5,9 @@
 #include <climits>
 #include <compare>
 #include <cstdint>
+#include <optional>
 #include <random>
+#include <stdexcept>
 
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
@@ -39,6 +41,53 @@ struct ScoredSlot {
   // NOLINTEND(*-non-private-*)
 };
 
+[[nodiscard]] auto choose_greedy_slot(const SlotState& state, int exam, std::mt19937& random_engine)
+    -> std::optional<ScoredSlot> {
+  std::optional<ScoredSlot> best;
+  int tie_count = 0;
+
+  for (int slot : state.conflict_free_slots(exam)) {
+    if (!state.can_fit_capacity(exam, slot)) {
+      continue;
+    }
+    const double delta = state.delta_penalty(exam, slot);
+    if (!best.has_value() || delta < best->delta) {
+      best = {.delta = delta, .slot = slot};
+      tie_count = 1;
+    } else if (delta == best->delta) {
+      ++tie_count;
+      if (random_int(random_engine, 0, tie_count) == 0) {
+        best = {.delta = delta, .slot = slot};
+      }
+    }
+  }
+  return best;
+}
+
+[[nodiscard]] auto choose_rcl_slot(
+    const SlotState& state,
+    int exam,
+    int candidate_list_size,
+    std::mt19937& random_engine,
+    Vector<ScoredSlot>& scored_slots
+) -> std::optional<ScoredSlot> {
+  scored_slots.clear();
+  for (int slot : state.conflict_free_slots(exam)) {
+    if (state.can_fit_capacity(exam, slot)) {
+      scored_slots.push_back({.delta = state.delta_penalty(exam, slot), .slot = slot});
+    }
+  }
+  if (scored_slots.empty()) {
+    return std::nullopt;
+  }
+
+  // Shuffle first and sort strictly by `delta` so equal-cost ties vary uniformly across runs.
+  std::ranges::shuffle(scored_slots, random_engine);
+  const int pool_size = std::min(candidate_list_size, scored_slots.size());
+  std::ranges::stable_sort(scored_slots, {}, &ScoredSlot::delta);
+  return scored_slots[random_int(random_engine, 0, pool_size)];
+}
+
 [[nodiscard]] auto construct_single_attempt(
     SlotState& state,
     std::mt19937& random_engine,
@@ -52,22 +101,14 @@ struct ScoredSlot {
     const int exam = select_next_exam(state);
     assert(exam != -1);
 
-    scored_slots.clear();
-    for (int slot : state.conflict_free_slots(exam)) {
-      if (state.can_fit_capacity(exam, slot)) {
-        scored_slots.push_back({.delta = state.delta_penalty(exam, slot), .slot = slot});
-      }
-    }
-    if (scored_slots.empty()) {
+    const std::optional<ScoredSlot> chosen =
+        candidate_list_size == 1
+            ? choose_greedy_slot(state, exam, random_engine)
+            : choose_rcl_slot(state, exam, candidate_list_size, random_engine, scored_slots);
+    if (!chosen.has_value()) {
       return false;
     }
-
-    // Shuffle first and sort strictly by `delta` so equal-cost ties vary uniformly across runs.
-    std::ranges::shuffle(scored_slots, random_engine);
-    const int pool_size = std::min(candidate_list_size, scored_slots.size());
-    std::ranges::stable_sort(scored_slots, {}, &ScoredSlot::delta);
-    const ScoredSlot chosen = scored_slots[random_int(random_engine, 0, pool_size)];
-    state.assign(exam, chosen.slot, chosen.delta);
+    state.assign(exam, chosen->slot, chosen->delta);
   }
   return true;
 }
@@ -105,15 +146,24 @@ auto construct_slots(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
+  if (!params.max_retries().has_value() && !budget.time_limit().has_value() && !callback) {
+    throw std::invalid_argument(
+        "Construction.max_retries=None requires SearchBudget.time_limit or a cancellation callback"
+    );
+  }
+
   const evaluation::SlotEvaluator evaluator(problem, eval_params);
   SlotState state(evaluator);
   std::mt19937 random_engine = make_random_engine(base_seed);
   SearchRun run(evaluator, budget, callback);
 
   Vector<ScoredSlot> scored_slots;
-  scored_slots.reserve(problem.num_slots);
+  if (params.candidate_list_size() > 1) {
+    scored_slots.reserve(problem.num_slots);
+  }
 
-  for (int retry = 0; retry < params.max_retries(); ++retry) {
+  const std::optional<int> max_retries = params.max_retries();
+  for (int64_t retry = 0; !max_retries.has_value() || retry < *max_retries; ++retry) {
     if (run.check_budget()) {
       break;
     }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 #include <utility>
 
 #include "evaluation/slot_evaluator.hpp"
@@ -64,13 +65,13 @@ public:
   [[nodiscard]] auto clock() const noexcept -> const SearchClock& { return clock_; }
   [[nodiscard]] auto best_penalty() const noexcept -> double { return best_penalty_; }
   [[nodiscard]] auto has_incumbent() const noexcept -> bool { return !std::isinf(best_penalty_); }
-  [[nodiscard]] auto iterations() const noexcept -> int { return iterations_; }
+  [[nodiscard]] auto iterations() const noexcept -> int64_t { return iterations_; }
   [[nodiscard]] auto stopped_early() const noexcept -> bool { return stopped_early_; }
 
   /** Checks wall-clock budget expiration (throttled unless `force` is true) and marks
    * `stopped_early`. */
   [[nodiscard]] auto check_budget(bool force = false) noexcept -> bool {
-    if ((force || (iterations_ & polling_.clock_check_mask) == 0) && clock_.is_expired()) {
+    if ((force || (iterations_ & int64_t(polling_.clock_check_mask)) == 0) && clock_.is_expired()) {
       stopped_early_ = true;
       return true;
     }
@@ -112,7 +113,7 @@ public:
    */
   [[nodiscard]] auto step_iteration(bool improved) -> bool {
     ++iterations_;
-    if (*callback_ && (improved || (iterations_ & polling_.callback_poll_mask) == 0)) {
+    if (*callback_ && (improved || (iterations_ & int64_t(polling_.callback_poll_mask)) == 0)) {
       if (!(*callback_)(iterations_, clock_.elapsed_seconds(), best_penalty_)) {
         stopped_early_ = true;
         return false;
@@ -141,7 +142,7 @@ private:
   Vector<int> best_schedule_;
   double best_penalty_ = INFINITY;
   Vector<ProgressPoint> history_;
-  int iterations_ = 0;
+  int64_t iterations_ = 0;
   bool stopped_early_ = false;
 };
 

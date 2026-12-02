@@ -33,6 +33,7 @@ def test_multiple_sections_split_rooms_and_reuse_room_zero_in_another_slot():
     assignment = assign_rooms_for(exams, capacities, schedule)
 
     assert assignment.status == Status.OPTIMAL
+    assert assignment.elapsed_seconds >= 0.0
     assert assignment.rooms_for_section(0) == [0, 1]
     assert assignment.rooms_for_section(1) == [2]
     assert assignment.rooms_for_section(2) == [0]
@@ -946,4 +947,6 @@ def test_matches_exhaustive_3level_location_optimum_and_parallel_determinism(see
             chosen = res_seq.rooms_for_section(sec_id)
             assert chosen == res_par.rooms_for_section(sec_id)
             assert len({locations[r] for r in chosen}) == 1
+        assert res_seq.elapsed_seconds >= 0.0
+        assert res_par.elapsed_seconds >= 0.0
         assert_allocation(res_seq, schedule, exams, capacities, locations)

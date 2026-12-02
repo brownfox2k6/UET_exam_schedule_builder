@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <stdexcept>
 
 #include "evaluation/params.hpp"
@@ -17,7 +18,7 @@ namespace cetp::slots {
 class ConstructionParams {
 public:
   [[nodiscard]] auto candidate_list_size() const noexcept -> int { return candidate_list_size_; }
-  [[nodiscard]] auto max_retries() const noexcept -> int { return max_retries_; }
+  [[nodiscard]] auto max_retries() const noexcept -> std::optional<int> { return max_retries_; }
 
   void set_candidate_list_size(int candidate_list_size) {
     if (candidate_list_size <= 0) {
@@ -31,10 +32,10 @@ public:
     candidate_list_size_ = candidate_list_size;
   }
 
-  void set_max_retries(int max_retries) {
-    if (max_retries <= 0) {
+  void set_max_retries(std::optional<int> max_retries) {
+    if (max_retries.has_value() && *max_retries <= 0) {
       throw std::invalid_argument(
-          std::format("Construction.max_retries must be positive (got: {})", max_retries)
+          std::format("Construction.max_retries must be positive or None (got: {})", *max_retries)
       );
     }
     max_retries_ = max_retries;
@@ -43,7 +44,7 @@ public:
 private:
   // NOLINTBEGIN(*-magic-numbers)
   int candidate_list_size_ = 1;
-  int max_retries_ = 100;
+  std::optional<int> max_retries_ = 100;
   // NOLINTEND(*-magic-numbers)
 };
 

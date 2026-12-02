@@ -97,6 +97,7 @@ def test_aco_executes_across_multiple_cpu_threads(shared_problem_and_schedule):
     aco_params = solvers.AcoParams()
     aco_params.num_iters = 120
     aco_params.num_ants = 48
+    aco_params.num_workers = min(4, _CPU_COUNT)
     eval_params = solvers.EvalParams()
 
     result, wall, cpu = _measure_cpu_ratio(
@@ -372,3 +373,26 @@ def test_concurrent_solve_timetable_pipelines_are_deterministic(
         concurrent = list(executor.map(run_pipeline, seeds))
 
     assert concurrent == expected
+
+
+def test_aco_num_workers_is_deterministic_across_thread_counts(
+    shared_problem_and_schedule,
+):
+    problem, _ = shared_problem_and_schedule
+    eval_params = solvers.EvalParams()
+
+    single_worker = solvers.AcoParams(num_iters=5, num_ants=12, num_workers=1)
+    multi_worker = solvers.AcoParams(
+        num_iters=5, num_ants=12, num_workers=min(4, _CPU_COUNT)
+    )
+
+    first = solvers.solve_slots_aco(problem, single_worker, eval_params, base_seed=77)
+    second = solvers.solve_slots_aco(problem, multi_worker, eval_params, base_seed=77)
+
+    assert first.found and second.found
+    assert first.schedule == second.schedule
+    assert first.penalty == second.penalty
+    assert first.iterations == second.iterations
+    assert [point.penalty for point in first.history] == [
+        point.penalty for point in second.history
+    ]

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <random>
+#include <stdexcept>
 
 #include "evaluation/params.hpp"
 #include "problem_data.hpp"
@@ -19,8 +20,6 @@ namespace cetp::slots::local_search {
 namespace {
 
 constexpr double EPSILON = SearchRun::MIN_IMPROVEMENT;
-constexpr int CLOCK_CHECK_MASK = 255;
-constexpr int CALLBACK_POLL_MASK = 1023;
 
 void run_local_search_loop(
     SlotState& state,
@@ -28,10 +27,19 @@ void run_local_search_loop(
     std::mt19937& random_engine,
     SearchRun& run
 ) {
-  int improvements = 0;
-  int consecutive_failures = 0;
+  const std::optional<int> max_improvements = params.max_improvements();
+  const std::optional<int> patience = params.patience();
+  int64_t improvements = 0;
+  int64_t consecutive_failures = 0;
 
-  while (improvements < params.max_improvements() && consecutive_failures < params.patience()) {
+  auto within_limits = [&]() -> bool {
+    const bool under_improvements =
+        !max_improvements.has_value() || improvements < *max_improvements;
+    const bool under_patience = !patience.has_value() || consecutive_failures < *patience;
+    return under_improvements && under_patience;
+  };
+
+  while (within_limits()) {
     if (run.check_budget()) {
       break;
     }
@@ -46,7 +54,8 @@ void run_local_search_loop(
       if (!run.step_iteration(improved)) {
         break;
       }
-      if (improvements < params.max_improvements() && run.check_budget(true)) {
+      if ((!max_improvements.has_value() || improvements < *max_improvements)
+          && run.check_budget(true)) {
         break;
       }
       continue;
@@ -70,6 +79,13 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
+  const bool may_search = !params.max_improvements().has_value() || *params.max_improvements() > 0;
+  if (!params.patience().has_value() && may_search && !budget.time_limit().has_value()
+      && !callback) {
+    throw std::invalid_argument(
+        "LS.patience=None requires SearchBudget.time_limit or a cancellation callback"
+    );
+  }
   return run_trajectory_search(
       problem,
       schedule,
@@ -77,7 +93,7 @@ auto improve(
       budget,
       base_seed,
       callback,
-      {.clock_check_mask = CLOCK_CHECK_MASK, .callback_poll_mask = CALLBACK_POLL_MASK},
+      DEFAULT_TRAJECTORY_POLLING,
       [&params](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
         run_local_search_loop(state, params, random_engine, run);
       }

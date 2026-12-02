@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 #include <functional>
 
 #include "utils/vector.hpp"
@@ -19,7 +20,7 @@ struct ProgressPoint {
  * Reports `(iteration, elapsed_seconds, best_penalty)`.
  * Returning `false` requests early cancellation.
  */
-using SlotProgressCallback = std::function<bool(int, double, double)>;
+using SlotProgressCallback = std::function<bool(int64_t, double, double)>;
 
 /** Output and benchmark telemetry of a slot-scheduling search or local-search run. */
 struct SlotResult {
@@ -27,7 +28,7 @@ struct SlotResult {
   Vector<int> schedule;
   double penalty = INFINITY;
   double elapsed_seconds = 0.0;
-  int iterations = 0;
+  int64_t iterations = 0;
   bool stopped_early = false;
   Vector<ProgressPoint> history;
   // NOLINTEND(*-non-private-*)

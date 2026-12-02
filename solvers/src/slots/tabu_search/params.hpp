@@ -1,6 +1,7 @@
 #pragma once
 
 #include <format>
+#include <optional>
 #include <stdexcept>
 
 #include "slots/move_probabilities.hpp"
@@ -10,7 +11,7 @@ namespace cetp::slots::tabu_search {
 /** Hyperparameters controlling Tabu Search neighborhood sampling and memory tenure. */
 class Params {
 public:
-  [[nodiscard]] auto num_iters() const noexcept -> int { return num_iters_; }
+  [[nodiscard]] auto num_iters() const noexcept -> std::optional<int> { return num_iters_; }
   [[nodiscard]] auto min_tenure() const noexcept -> int { return min_tenure_; }
   [[nodiscard]] auto max_tenure() const noexcept -> int { return max_tenure_; }
   [[nodiscard]] auto candidate_list_size() const noexcept -> int { return candidate_list_size_; }
@@ -24,10 +25,10 @@ public:
     return move_probabilities_.prob_kempe;
   }
 
-  void set_num_iters(int num_iters) {
-    if (num_iters <= 0) {
+  void set_num_iters(std::optional<int> num_iters) {
+    if (num_iters.has_value() && *num_iters <= 0) {
       throw std::invalid_argument(
-          std::format("Tabu.num_iters must be positive (got: {})", num_iters)
+          std::format("Tabu.num_iters must be positive or None (got: {})", *num_iters)
       );
     }
     num_iters_ = num_iters;
@@ -97,10 +98,10 @@ public:
 
 private:
   // NOLINTBEGIN(*-magic-numbers)
-  int num_iters_ = 500;           // Number of Tabu Search iterations
-  int min_tenure_ = 7;            // Minimum tabu tenure in iterations
-  int max_tenure_ = 15;           // Maximum tabu tenure in iterations
-  int candidate_list_size_ = 64;  // Sampled candidates per step (0 = full 1-move neighborhood)
+  std::optional<int> num_iters_ = 500;  // Number of Tabu Search iterations (nullopt = budget-only)
+  int min_tenure_ = 7;                  // Minimum tabu tenure in iterations
+  int max_tenure_ = 15;                 // Maximum tabu tenure in iterations
+  int candidate_list_size_ = 64;        // Sampled candidates per step (0 = full 1-move)
   MoveProbabilities move_probabilities_{.prob_1_move = 0.7, .prob_kempe = 0.15};
   // NOLINTEND(*-magic-numbers)
 };

@@ -88,6 +88,7 @@ def assert_empty_assignment(assignment, status):
     assert assignment.room_count == 0
     assert assignment.extra_locations == 0
     assert assignment.unused_capacity == 0
+    assert assignment.elapsed_seconds >= 0.0
     with pytest.raises(IndexError):
         assignment.rooms_for_section(0)
 

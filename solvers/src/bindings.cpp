@@ -64,7 +64,7 @@ auto make_progress_callback(const nb::object& python_callback) -> slots::SlotPro
   if (python_callback.is_none()) {
     return {};
   }
-  return [python_callback](int iteration, double elapsed_seconds, double best_penalty) -> bool {
+  return [python_callback](int64_t iteration, double elapsed_seconds, double best_penalty) -> bool {
     const nb::gil_scoped_acquire acquire;
     const nb::object result = python_callback(iteration, elapsed_seconds, best_penalty);
     return result.is_none() || nb::cast<bool>(result);
@@ -252,7 +252,7 @@ void bind_params(nb::module_& module) {
               "__init__",
               [](slots::ConstructionParams* self,
                  int candidate_list_size,
-                 int max_retries) -> void {
+                 std::optional<int> max_retries) -> void {
                 new (self) slots::ConstructionParams();
                 self->set_candidate_list_size(candidate_list_size);
                 self->set_max_retries(max_retries);
@@ -279,14 +279,15 @@ void bind_params(nb::module_& module) {
               "__init__",
               // NOLINTBEGIN(bugprone-easily-swappable-parameters)
               [](aco::Params* self,
-                 int num_iters,
+                 std::optional<int> num_iters,
                  int num_ants,
                  double alpha,
                  double beta,
                  double rho,
                  double tau_min,
                  double tau_max,
-                 int max_retries) -> void {
+                 int max_retries,
+                 int num_workers) -> void {
                 // NOLINTEND(bugprone-easily-swappable-parameters)
                 new (self) aco::Params();
                 self->set_num_iters(num_iters);
@@ -296,6 +297,7 @@ void bind_params(nb::module_& module) {
                 self->set_rho(rho);
                 self->set_tau_bounds(tau_min, tau_max);
                 self->set_max_retries(max_retries);
+                self->set_num_workers(num_workers);
               },
               "num_iters"_a = default_aco_params.num_iters(),
               "num_ants"_a = default_aco_params.num_ants(),
@@ -304,7 +306,8 @@ void bind_params(nb::module_& module) {
               "rho"_a = default_aco_params.rho(),
               "tau_min"_a = default_aco_params.tau_min(),
               "tau_max"_a = default_aco_params.tau_max(),
-              "max_retries"_a = default_aco_params.max_retries()
+              "max_retries"_a = default_aco_params.max_retries(),
+              "num_workers"_a = default_aco_params.num_workers()
           )
           .def_prop_rw("num_iters", &aco::Params::num_iters, &aco::Params::set_num_iters)
           .def_prop_rw("num_ants", &aco::Params::num_ants, &aco::Params::set_num_ants)
@@ -314,6 +317,7 @@ void bind_params(nb::module_& module) {
           .def_prop_rw("tau_min", &aco::Params::tau_min, &aco::Params::set_tau_min)
           .def_prop_rw("tau_max", &aco::Params::tau_max, &aco::Params::set_tau_max)
           .def_prop_rw("max_retries", &aco::Params::max_retries, &aco::Params::set_max_retries)
+          .def_prop_rw("num_workers", &aco::Params::num_workers, &aco::Params::set_num_workers)
           .def("set_tau_bounds", &aco::Params::set_tau_bounds, "tau_min"_a, "tau_max"_a);
   bind_copy_methods(aco_params);
 
@@ -325,8 +329,8 @@ void bind_params(nb::module_& module) {
                            [](local_search::Params* self,
                               double prob_1_move,
                               double prob_kempe,
-                              int max_improvements,
-                              int patience) -> void {
+                              std::optional<int> max_improvements,
+                              std::optional<int> patience) -> void {
                              // NOLINTEND(bugprone-easily-swappable-parameters)
                              new (self) local_search::Params();
                              self->set_move_probs(prob_1_move, prob_kempe);
@@ -357,7 +361,7 @@ void bind_params(nb::module_& module) {
                              "__init__",
                              // NOLINTBEGIN(bugprone-easily-swappable-parameters)
                              [](tabu_search::Params* self,
-                                int num_iters,
+                                std::optional<int> num_iters,
                                 int min_tenure,
                                 int max_tenure,
                                 int candidate_list_size,
@@ -448,7 +452,7 @@ void bind_results(nb::module_& module) {
              Vector<int> schedule,
              double penalty,
              double elapsed_seconds,
-             int iterations,
+             int64_t iterations,
              bool stopped_early,
              Vector<slots::ProgressPoint> history) -> void {
             new (self) slots::SlotResult{
@@ -463,7 +467,7 @@ void bind_results(nb::module_& module) {
           "schedule"_a = Vector<int>{},
           "penalty"_a = INFINITY,
           "elapsed_seconds"_a = 0.0,
-          "iterations"_a = 0,
+          "iterations"_a = int64_t{0},
           "stopped_early"_a = false,
           "history"_a = Vector<slots::ProgressPoint>{}
       )
@@ -487,6 +491,7 @@ void bind_results(nb::module_& module) {
       .def_prop_ro("room_count", &rooms::RoomAssignment::room_count)
       .def_ro("extra_locations", &rooms::RoomAssignment::extra_locations)
       .def_ro("unused_capacity", &rooms::RoomAssignment::unused_capacity)
+      .def_ro("elapsed_seconds", &rooms::RoomAssignment::elapsed_seconds)
       .def("rooms_for_section", &rooms::RoomAssignment::rooms_for_section, "section_id"_a);
 }
 

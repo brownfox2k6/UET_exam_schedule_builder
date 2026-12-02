@@ -131,10 +131,10 @@ private:
   Matrix<SlotLoad> slot_loads_;
 
   // NOLINTNEXTLINE(*-magic-numbers)
-  static constexpr int RECOMPUTE_PENALTY_MASK = 4095;
+  static constexpr int64_t RECOMPUTE_PENALTY_MASK = 4095;
 
   double penalty_ = 0.0;
-  int mutation_count_ = 0;
+  int64_t mutation_count_ = 0;
   bool has_prepared_kempe_ = false;
   std::unique_ptr<KempeScratch> kempe_scratch_;
 };

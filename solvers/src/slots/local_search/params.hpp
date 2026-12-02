@@ -1,6 +1,7 @@
 #pragma once
 
 #include <format>
+#include <optional>
 #include <stdexcept>
 
 #include "slots/move_probabilities.hpp"
@@ -18,8 +19,10 @@ public:
   [[nodiscard]] auto prob_kempe() const noexcept -> double {
     return move_probabilities_.prob_kempe;
   }
-  [[nodiscard]] auto max_improvements() const noexcept -> int { return max_improvements_; }
-  [[nodiscard]] auto patience() const noexcept -> int { return patience_; }
+  [[nodiscard]] auto max_improvements() const noexcept -> std::optional<int> {
+    return max_improvements_;
+  }
+  [[nodiscard]] auto patience() const noexcept -> std::optional<int> { return patience_; }
 
   void set_prob_1_move(double prob_1_move) {
     move_probabilities_.set_prob_1_move(prob_1_move, "LS");
@@ -31,19 +34,22 @@ public:
     move_probabilities_.set_both(prob_1_move, prob_kempe, "LS");
   }
 
-  void set_max_improvements(int max_improvements) {
-    if (max_improvements < 0) {
+  void set_max_improvements(std::optional<int> max_improvements) {
+    if (max_improvements.has_value() && *max_improvements < 0) {
       throw std::invalid_argument(
-          std::format("LS.max_improvements must be non-negative (got: {})", max_improvements)
+          std::format(
+              "LS.max_improvements must be non-negative or None (got: {})",
+              *max_improvements
+          )
       );
     }
     max_improvements_ = max_improvements;
   }
 
-  void set_patience(int patience) {
-    if (patience < 0) {
+  void set_patience(std::optional<int> patience) {
+    if (patience.has_value() && *patience < 0) {
       throw std::invalid_argument(
-          std::format("LS.patience must be non-negative (got: {})", patience)
+          std::format("LS.patience must be non-negative or None (got: {})", *patience)
       );
     }
     patience_ = patience;
@@ -52,8 +58,8 @@ public:
 private:
   // NOLINTBEGIN(*-magic-numbers)
   MoveProbabilities move_probabilities_{.prob_1_move = 0.5, .prob_kempe = 0.0};
-  int max_improvements_ = 10;  // Maximum number of actual successful moves (downhill steps)
-  int patience_ = 100;         // Stop early after this many consecutive non-improving attempts
+  std::optional<int> max_improvements_ = 10;  // Max successful downhill moves (nullopt = unbounded)
+  std::optional<int> patience_ = 100;         // Max non-improving steps (nullopt = budget-only)
   // NOLINTEND(*-magic-numbers)
 };
 
