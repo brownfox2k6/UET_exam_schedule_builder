@@ -153,7 +153,9 @@ def test_assign_rooms_executes_across_multiple_cpu_threads():
     [
         "construct_slots",
         "solve_slots_aco",
+        "solve_slots_tabu",
         "improve_slots",
+        "improve_slots_tabu",
         "assign_rooms",
         "evaluate_schedule",
         "solve_timetable",
@@ -194,6 +196,14 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
             )
         )
         assert result.found
+    elif binding_name == "solve_slots_tabu":
+        tabu_params = solvers.TabuParams(num_iters=1_000, candidate_list_size=64)
+        result, ticks = _measure_background_ticks_during(
+            lambda: solvers.solve_slots_tabu(
+                problem, tabu_params, eval_params, base_seed=42
+            )
+        )
+        assert result.found
     elif binding_name == "improve_slots":
         ls_params = solvers.LsParams()
         ls_params.max_improvements = 50_000
@@ -201,6 +211,14 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         result, ticks = _measure_background_ticks_during(
             lambda: solvers.improve_slots(
                 problem, schedule, ls_params, eval_params, base_seed=42
+            )
+        )
+        assert result.found
+    elif binding_name == "improve_slots_tabu":
+        tabu_params = solvers.TabuParams(num_iters=1_000, candidate_list_size=64)
+        result, ticks = _measure_background_ticks_during(
+            lambda: solvers.improve_slots_tabu(
+                problem, schedule, tabu_params, eval_params, base_seed=42
             )
         )
         assert result.found

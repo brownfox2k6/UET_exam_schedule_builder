@@ -131,6 +131,45 @@ def test_solver_param_defaults_kwargs_and_copying():
     assert budget_copy.time_limit == 2.5
 
 
+def test_tabu_params_defaults_kwargs_and_copying():
+    tabu_params = solvers.TabuParams()
+    assert (
+        tabu_params.num_iters,
+        tabu_params.min_tenure,
+        tabu_params.max_tenure,
+        tabu_params.candidate_list_size,
+        tabu_params.prob_1_move,
+        tabu_params.prob_kempe,
+        tabu_params.max_retries,
+    ) == (500, 7, 15, 64, 0.7, 0.15, 100)
+    assert "TabuParams" in solvers.__all__
+
+    tabu_custom = solvers.TabuParams(
+        num_iters=50,
+        min_tenure=2,
+        max_tenure=4,
+        candidate_list_size=0,
+        prob_1_move=0.6,
+        prob_kempe=0.2,
+        max_retries=12,
+    )
+    tabu_copy = copy.copy(tabu_custom)
+    tabu_deep_copy = copy.deepcopy(tabu_custom)
+    tabu_custom.num_iters = 999
+    tabu_custom.set_tenure_bounds(10, 20)
+    tabu_custom.set_move_probs(0.1, 0.1)
+    for copied in (tabu_copy, tabu_deep_copy):
+        assert (
+            copied.num_iters,
+            copied.min_tenure,
+            copied.max_tenure,
+            copied.candidate_list_size,
+            copied.prob_1_move,
+            copied.prob_kempe,
+            copied.max_retries,
+        ) == (50, 2, 4, 0, 0.6, 0.2, 12)
+
+
 def test_returned_collections_are_defensive_copies():
     section = solvers.ExamSection("S0", ["a", "b"], ["R0", "R1"])
     section.students.clear()

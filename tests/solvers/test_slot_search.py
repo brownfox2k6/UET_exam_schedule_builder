@@ -67,6 +67,20 @@ SLOT_SOLVERS = [
         ),
         id="construction",
     ),
+    pytest.param(
+        SlotSolverSpec(
+            solve_fn=solvers.solve_slots_tabu,
+            fast_params=lambda: solvers.TabuParams(num_iters=4, candidate_list_size=16),
+            multi_iter_params=lambda: solvers.TabuParams(num_iters=6, candidate_list_size=16),
+            long_params=lambda: solvers.TabuParams(num_iters=50_000, candidate_list_size=64),
+            infeasible_params=lambda: solvers.TabuParams(num_iters=2, max_retries=2),
+            expected_multi_iters=6,
+            expected_long_max_iters=50_000,
+            expected_infeasible_iters=0,
+            supports_stochastic_feasible=True,
+        ),
+        id="tabu",
+    ),
 ]
 
 
@@ -1028,3 +1042,188 @@ def test_local_search_patience_zero_performs_no_improvements():
     res = solvers.improve_slots(problem, [0, 1], ls, eval_p, base_seed=42)
     assert res.schedule == [0, 1]
     assert res.penalty == pytest.approx(3.0)
+
+
+# --- Tabu Search (improve_slots_tabu) behavioral seam ---
+
+
+def test_improve_slots_tabu_rejects_invalid_schedule():
+    exams = [
+        solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, DAY]),
+        solvers.Exam("E1", 2, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0, DAY]),
+    ]
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
+    tabu_params = solvers.TabuParams(num_iters=2)
+    eval_params = solvers.EvalParams()
+
+    for bad_schedule in ([], [0], [0, 0], [0, 2]):
+        with pytest.raises(ValueError):
+            solvers.improve_slots_tabu(problem, bad_schedule, tabu_params, eval_params)
+
+
+def test_improve_slots_tabu_improves_suboptimal_schedule(large_problem_data):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    construction = solvers.construct_slots(
+        problem, solvers.ConstructionParams(), helper_params.eval, base_seed=11
+    )
+    assert construction.found
+
+    tabu_params = solvers.TabuParams(num_iters=40, candidate_list_size=32)
+    improved = solvers.improve_slots_tabu(
+        problem, construction.schedule, tabu_params, helper_params.eval, base_seed=11
+    )
+    assert improved.found
+    assert improved.iterations == 40
+    assert improved.penalty < construction.penalty
+    assert_valid_schedule(problem, exams, improved.schedule)
+    expected = compute_exact_penalty(
+        problem, exams, improved.schedule, helper_params.eval.penalty_decay_base
+    )
+    assert improved.penalty == pytest.approx(expected)
+
+
+def test_improve_slots_tabu_escapes_strict_local_minimum():
+    rooms = [solvers.Room("R0", 30)]
+    shared_01 = [f"s{index:02d}" for index in range(10)]
+    exams = [
+        solvers.Exam("E0", 1, [solvers.ExamSection("S0", [*shared_01, "s10"], ["R0"])], [0]),
+        solvers.Exam(
+            "E1",
+            1,
+            [solvers.ExamSection("S1", [*shared_01, "s11"], ["R0"])],
+            [DAY, 10 * DAY],
+        ),
+        solvers.Exam(
+            "E2",
+            1,
+            [solvers.ExamSection("S2", ["s10", "s11"], ["R0"])],
+            [2 * DAY, 10 * DAY],
+        ),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    eval_params = solvers.EvalParams()
+    initial_schedule = [0, 1, 3]
+
+    greedy_params = solvers.LsParams(prob_1_move=1.0, prob_kempe=0.0, max_improvements=20, patience=100)
+    greedy_result = solvers.improve_slots(
+        problem, initial_schedule, greedy_params, eval_params, base_seed=42
+    )
+    assert greedy_result.schedule == initial_schedule
+
+    tabu_params = solvers.TabuParams(
+        num_iters=5,
+        min_tenure=2,
+        max_tenure=2,
+        candidate_list_size=0,
+        prob_1_move=1.0,
+        prob_kempe=0.0,
+    )
+    tabu_result = solvers.improve_slots_tabu(
+        problem, initial_schedule, tabu_params, eval_params, base_seed=42
+    )
+    assert tabu_result.found
+    assert tabu_result.schedule == [0, 3, 2]
+    assert tabu_result.penalty < greedy_result.penalty
+    expected = compute_exact_penalty(
+        problem, exams, [0, 3, 2], eval_params.penalty_decay_base
+    )
+    assert tabu_result.penalty == pytest.approx(expected)
+
+
+def test_improve_slots_tabu_overrides_tabu_via_aspiration_criterion():
+    rooms = [solvers.Room("R0", 120)]
+    shared_01 = [f"s{index:03d}" for index in range(100)]
+    exams = [
+        solvers.Exam(
+            "E0",
+            1,
+            [solvers.ExamSection("S0", [*shared_01, "x02"], ["R0"])],
+            [0, 2 * DAY],
+        ),
+        solvers.Exam(
+            "E1",
+            1,
+            [solvers.ExamSection("S1", [*shared_01, "x12"], ["R0"])],
+            [DAY, 10 * DAY],
+        ),
+        solvers.Exam(
+            "E2",
+            1,
+            [solvers.ExamSection("S2", ["x02", "x12"], ["R0"])],
+            [0, DAY, 10 * DAY],
+        ),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    eval_params = solvers.EvalParams()
+
+    tabu_params = solvers.TabuParams(
+        num_iters=5,
+        min_tenure=20,
+        max_tenure=20,
+        candidate_list_size=0,
+        prob_1_move=1.0,
+        prob_kempe=0.0,
+    )
+    result = solvers.improve_slots_tabu(problem, [0, 1, 3], tabu_params, eval_params, base_seed=42)
+    assert result.found
+    assert result.schedule == [0, 3, 1]
+    expected = compute_exact_penalty(
+        problem, exams, [0, 3, 1], eval_params.penalty_decay_base
+    )
+    assert result.penalty == pytest.approx(expected)
+
+
+def test_improve_slots_tabu_two_swap_and_kempe_neighborhoods():
+    rooms = [solvers.Room("R0", 10)]
+    e0_students = [f"a{index}" for index in range(6)]
+    e1_students = [f"b{index}" for index in range(6)]
+    exams_swap = [
+        solvers.Exam("E0", 2, [solvers.ExamSection("S0", e0_students, ["R0"])], [0, DAY]),
+        solvers.Exam("E1", 2, [solvers.ExamSection("S1", e1_students, ["R0"])], [0, DAY]),
+        solvers.Exam("E2", 2, [solvers.ExamSection("S2", e0_students[:2], ["R0"])], [5 * DAY]),
+    ]
+    problem_swap = solvers.ProblemData(exams_swap, rooms)
+    eval_params = solvers.EvalParams()
+
+    swap_only = solvers.TabuParams(
+        num_iters=10,
+        min_tenure=2,
+        max_tenure=3,
+        candidate_list_size=16,
+        prob_1_move=0.0,
+        prob_kempe=0.0,
+    )
+    swap_result = solvers.improve_slots_tabu(
+        problem_swap, [1, 0, 2], swap_only, eval_params, base_seed=7
+    )
+    assert swap_result.found
+    assert swap_result.schedule == [0, 1, 2]
+    assert_valid_schedule(problem_swap, exams_swap, swap_result.schedule)
+
+    # Kempe-chain test: E0 and E1 share a student, blocking 1-moves when their slots swap.
+    exams_kempe = [
+        solvers.Exam(
+            "E0",
+            2,
+            [solvers.ExamSection("S0", ["bridge", "c0", "c1"], ["R0"])],
+            [0, DAY],
+        ),
+        solvers.Exam("E1", 2, [solvers.ExamSection("S1", ["bridge"], ["R0"])], [0, DAY]),
+        solvers.Exam("E2", 2, [solvers.ExamSection("S2", ["c0", "c1"], ["R0"])], [5 * DAY]),
+    ]
+    problem_kempe = solvers.ProblemData(exams_kempe, [solvers.Room("R0", 20)])
+    kempe_only = solvers.TabuParams(
+        num_iters=10,
+        min_tenure=2,
+        max_tenure=3,
+        candidate_list_size=16,
+        prob_1_move=0.0,
+        prob_kempe=1.0,
+    )
+    kempe_result = solvers.improve_slots_tabu(
+        problem_kempe, [1, 0, 2], kempe_only, eval_params, base_seed=7
+    )
+    assert kempe_result.found
+    assert kempe_result.schedule == [0, 1, 2]
+    assert_valid_schedule(problem_kempe, exams_kempe, kempe_result.schedule)

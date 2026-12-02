@@ -75,6 +75,11 @@ public:
   void apply_swap(int exam_1, int exam_2, double precomputed_delta);
   void apply_swap(int exam_1, int exam_2);
 
+  /** Evaluates the Kempe chain swapping `seed_exam` toward `target_slot` without applying it. */
+  [[nodiscard]] auto delta_kempe_chain(int seed_exam, int target_slot) -> std::optional<double> {
+    return prepare_kempe_chain(seed_exam, target_slot);
+  }
+
   /**
    * Evaluates the Kempe chain swapping `seed_exam` toward `target_slot` and applies it iff
    * Stage-1 feasible and `accept(delta)` returns `true`.

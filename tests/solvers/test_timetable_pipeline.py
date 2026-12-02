@@ -650,3 +650,31 @@ def test_solve_timetable_is_deterministic_at_64bit_seed_boundaries(
         [r.location for r in rooms],
         codes,
     )
+
+
+def test_solve_timetable_with_tabu_search_and_room_allocation(large_problem_data):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    tabu_params = solvers.TabuParams(num_iters=15, candidate_list_size=24)
+
+    timetable = solvers.solve_timetable(
+        problem,
+        solvers.solve_slots_tabu,
+        tabu_params,
+        helper_params.eval,
+        room_params=helper_params.room_assignment,
+        base_seed=42,
+    )
+    assert timetable.slots.found
+    assert timetable.slots.iterations == 15
+    assert_valid_schedule(problem, exams, timetable.slots.schedule)
+    assert timetable.rooms is not None
+    assert timetable.rooms.found
+    assert_allocation(
+        timetable.rooms,
+        timetable.slots.schedule,
+        exams,
+        [room.capacity for room in rooms],
+        [room.location for room in rooms],
+        [room.code for room in rooms],
+    )

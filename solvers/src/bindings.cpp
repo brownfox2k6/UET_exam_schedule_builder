@@ -27,6 +27,8 @@
 #include "slots/local_search/params.hpp"
 #include "slots/search_budget.hpp"
 #include "slots/slot_result.hpp"
+#include "slots/tabu_search/params.hpp"
+#include "slots/tabu_search/tabu_search.hpp"
 #include "utils/random.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
@@ -56,6 +58,7 @@ namespace rooms = cetp::rooms;
 namespace slots = cetp::slots;
 namespace aco = slots::aco;
 namespace local_search = slots::local_search;
+namespace tabu_search = slots::tabu_search;
 
 auto make_progress_callback(const nb::object& python_callback) -> slots::SlotProgressCallback {
   if (python_callback.is_none()) {
@@ -92,6 +95,39 @@ void bind_slot_solver(
       },
       "problem"_a,
       nb::arg(params_argument_name),
+      "eval_params"_a = evaluation::Params{},
+      nb::kw_only(),
+      "budget"_a = slots::SearchBudget(),
+      "base_seed"_a = DEFAULT_BASE_SEED,
+      "callback"_a = nb::none()
+  );
+}
+
+template <typename Params, typename ImproveFn>
+void bind_slot_improver(
+    nb::module_& module,
+    const char* name,
+    ImproveFn improve_fn,
+    const char* params_argument_name
+) {
+  module.def(
+      name,
+      [improve_fn](
+          const cetp::ProblemData& problem,
+          const Vector<int>& schedule,
+          Params params,
+          evaluation::Params eval_params,
+          slots::SearchBudget budget,
+          uint64_t base_seed,
+          const nb::object& python_callback
+      ) -> slots::SlotResult {
+        slots::SlotProgressCallback callback = make_progress_callback(python_callback);
+        nb::gil_scoped_release release;
+        return improve_fn(problem, schedule, params, eval_params, budget, base_seed, callback);
+      },
+      "problem"_a,
+      "schedule"_a,
+      nb::arg(params_argument_name) = Params{},
       "eval_params"_a = evaluation::Params{},
       nb::kw_only(),
       "budget"_a = slots::SearchBudget(),
@@ -315,6 +351,85 @@ void bind_params(nb::module_& module) {
                        );
   bind_copy_methods(ls_params);
 
+  const tabu_search::Params default_tabu_params;
+  auto tabu_params =
+      nb::class_<tabu_search::Params>(module, "TabuParams")
+          .def(
+              "__init__",
+              // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+              [](tabu_search::Params* self,
+                 int num_iters,
+                 int min_tenure,
+                 int max_tenure,
+                 int candidate_list_size,
+                 double prob_1_move,
+                 double prob_kempe,
+                 int max_retries) -> void {
+                // NOLINTEND(bugprone-easily-swappable-parameters)
+                new (self) tabu_search::Params();
+                self->set_num_iters(num_iters);
+                self->set_tenure_bounds(min_tenure, max_tenure);
+                self->set_candidate_list_size(candidate_list_size);
+                self->set_move_probs(prob_1_move, prob_kempe);
+                self->set_max_retries(max_retries);
+              },
+              "num_iters"_a = default_tabu_params.num_iters(),
+              "min_tenure"_a = default_tabu_params.min_tenure(),
+              "max_tenure"_a = default_tabu_params.max_tenure(),
+              "candidate_list_size"_a = default_tabu_params.candidate_list_size(),
+              "prob_1_move"_a = default_tabu_params.prob_1_move(),
+              "prob_kempe"_a = default_tabu_params.prob_kempe(),
+              "max_retries"_a = default_tabu_params.max_retries()
+          )
+          .def_prop_rw(
+              "num_iters",
+              &tabu_search::Params::num_iters,
+              &tabu_search::Params::set_num_iters
+          )
+          .def_prop_rw(
+              "min_tenure",
+              &tabu_search::Params::min_tenure,
+              &tabu_search::Params::set_min_tenure
+          )
+          .def_prop_rw(
+              "max_tenure",
+              &tabu_search::Params::max_tenure,
+              &tabu_search::Params::set_max_tenure
+          )
+          .def_prop_rw(
+              "candidate_list_size",
+              &tabu_search::Params::candidate_list_size,
+              &tabu_search::Params::set_candidate_list_size
+          )
+          .def_prop_rw(
+              "prob_1_move",
+              &tabu_search::Params::prob_1_move,
+              &tabu_search::Params::set_prob_1_move
+          )
+          .def_prop_rw(
+              "prob_kempe",
+              &tabu_search::Params::prob_kempe,
+              &tabu_search::Params::set_prob_kempe
+          )
+          .def_prop_rw(
+              "max_retries",
+              &tabu_search::Params::max_retries,
+              &tabu_search::Params::set_max_retries
+          )
+          .def(
+              "set_tenure_bounds",
+              &tabu_search::Params::set_tenure_bounds,
+              "min_tenure"_a,
+              "max_tenure"_a
+          )
+          .def(
+              "set_move_probs",
+              &tabu_search::Params::set_move_probs,
+              "prob_1_move"_a,
+              "prob_kempe"_a
+          );
+  bind_copy_methods(tabu_params);
+
   const rooms::Params default_room_params;
   auto room_params =
       nb::class_<rooms::Params>(module, "RoomAssignmentParams")
@@ -407,36 +522,24 @@ void bind_solvers(nb::module_& module) {
       "construction_params"
   );
   bind_slot_solver<aco::Params>(module, "solve_slots_aco", &aco::solve, "aco_params");
+  bind_slot_solver<tabu_search::Params>(
+      module,
+      "solve_slots_tabu",
+      &tabu_search::solve,
+      "tabu_params"
+  );
 
-  module.def(
+  bind_slot_improver<local_search::Params>(
+      module,
       "improve_slots",
-      [](const cetp::ProblemData& problem,
-         const Vector<int>& schedule,
-         local_search::Params ls_params,
-         evaluation::Params eval_params,
-         slots::SearchBudget budget,
-         uint64_t base_seed,
-         const nb::object& python_callback) -> slots::SlotResult {
-        slots::SlotProgressCallback callback = make_progress_callback(python_callback);
-        nb::gil_scoped_release release;
-        return local_search::improve(
-            problem,
-            schedule,
-            ls_params,
-            eval_params,
-            budget,
-            base_seed,
-            callback
-        );
-      },
-      "problem"_a,
-      "schedule"_a,
-      "ls_params"_a = local_search::Params{},
-      "eval_params"_a = evaluation::Params{},
-      nb::kw_only(),
-      "budget"_a = slots::SearchBudget(),
-      "base_seed"_a = DEFAULT_BASE_SEED,
-      "callback"_a = nb::none()
+      &local_search::improve,
+      "ls_params"
+  );
+  bind_slot_improver<tabu_search::Params>(
+      module,
+      "improve_slots_tabu",
+      &tabu_search::improve,
+      "tabu_params"
   );
 
   module.def(

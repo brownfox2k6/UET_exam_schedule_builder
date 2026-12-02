@@ -108,6 +108,38 @@ def test_local_search_set_move_probs_rejects_sum_above_one_without_mutating():
 
 @pytest.mark.parametrize(
     "field,value",
+    [("num_iters", 0), ("num_iters", -1), ("max_retries", 0), ("max_retries", -1)]
+    + [("min_tenure", -1), ("min_tenure", 16), ("max_tenure", 6), ("candidate_list_size", -1)]
+    + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
+    + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],
+)
+def test_tabu_params_rejects_invalid_values_without_mutating(field, value):
+    params = solvers.TabuParams()
+    previous = getattr(params, field)
+    with pytest.raises(ValueError, match=field):
+        setattr(params, field, value)
+    assert getattr(params, field) == previous
+
+
+@pytest.mark.parametrize("bounds", [(-1, 5), (6, 5)])
+def test_tabu_set_tenure_bounds_rejects_invalid_ranges_without_mutating(bounds):
+    params = solvers.TabuParams()
+    params.set_tenure_bounds(4, 9)
+    with pytest.raises(ValueError, match="tenure"):
+        params.set_tenure_bounds(*bounds)
+    assert (params.min_tenure, params.max_tenure) == (4, 9)
+
+
+def test_tabu_set_move_probs_rejects_sum_above_one_without_mutating():
+    params = solvers.TabuParams()
+    params.set_move_probs(0.3, 0.5)
+    with pytest.raises(ValueError, match="sum to <= 1.0"):
+        params.set_move_probs(0.6, 0.5)
+    assert (params.prob_1_move, params.prob_kempe) == (0.3, 0.5)
+
+
+@pytest.mark.parametrize(
+    "field,value",
     [("slot_time_limit", value) for value in (0, -1, float("nan"), float("inf"))]
     + [("num_workers", 0), ("num_workers", -1)],
 )
