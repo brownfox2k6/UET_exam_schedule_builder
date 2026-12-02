@@ -52,31 +52,34 @@ public:
     return false;
   }
 
-  /** Records the initial schedule before search begins (e.g. for trajectory local search). */
-  void record_initial(const SlotState& state) {
+  /** Records the initial schedule before search begins and syncs exact penalty on `state`. */
+  void record_initial(SlotState& state) {
     const double exact_penalty = evaluator_ != nullptr
                                      ? evaluator_->evaluate_schedule(state.assigned_slots())
                                      : state.penalty();
+    state.sync_penalty(exact_penalty);
     best_schedule_ = state.assigned_slots();
     best_penalty_ = exact_penalty;
     history_.push_back({.elapsed_seconds = clock_.elapsed_seconds(), .penalty = best_penalty_});
   }
 
   /**
-   * Evaluates a feasible candidate against the current incumbent.
-   * Recomputes exact penalty via `evaluator_` when present to prevent floating-point drift.
+   * Evaluates a feasible candidate state against the current incumbent.
+   * Recomputes exact penalty via `evaluator_` and synchronizes `state` to prevent drift.
    */
-  auto record_candidate(const Vector<int>& schedule, double candidate_penalty) -> bool {
+  auto record_candidate(SlotState& state) -> bool {
     const bool is_first_incumbent = !has_incumbent();
-    if (!is_first_incumbent && candidate_penalty >= best_penalty_ - MIN_IMPROVEMENT) {
+    if (!is_first_incumbent && state.penalty() >= best_penalty_ - MIN_IMPROVEMENT) {
       return false;
     }
-    const double exact_penalty =
-        evaluator_ != nullptr ? evaluator_->evaluate_schedule(schedule) : candidate_penalty;
+    const double exact_penalty = evaluator_ != nullptr
+                                     ? evaluator_->evaluate_schedule(state.assigned_slots())
+                                     : state.penalty();
+    state.sync_penalty(exact_penalty);
     if (!is_first_incumbent && exact_penalty >= best_penalty_) {
       return false;
     }
-    best_schedule_ = schedule;
+    best_schedule_ = state.assigned_slots();
     best_penalty_ = exact_penalty;
     history_.push_back({.elapsed_seconds = clock_.elapsed_seconds(), .penalty = best_penalty_});
     return true;

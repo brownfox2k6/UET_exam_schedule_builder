@@ -10,18 +10,22 @@ namespace cetp::slots::local_search {
 class Params {
 public:
   [[nodiscard]] auto prob_1_move() const noexcept -> double {
-    return move_probs_.prob_1_move;
+    return move_probabilities_.prob_1_move;
   }
-  [[nodiscard]] auto prob_kempe() const noexcept -> double { return move_probs_.prob_kempe; }
+  [[nodiscard]] auto prob_kempe() const noexcept -> double {
+    return move_probabilities_.prob_kempe;
+  }
   [[nodiscard]] auto max_improvements() const noexcept -> int { return max_improvements_; }
   [[nodiscard]] auto patience() const noexcept -> int { return patience_; }
 
-  void set_prob_1_move(double prob_1_move) { move_probs_.set_prob_1_move(prob_1_move, "LS"); }
+  void set_prob_1_move(double prob_1_move) {
+    move_probabilities_.set_prob_1_move(prob_1_move, "LS");
+  }
 
-  void set_prob_kempe(double prob_kempe) { move_probs_.set_prob_kempe(prob_kempe, "LS"); }
+  void set_prob_kempe(double prob_kempe) { move_probabilities_.set_prob_kempe(prob_kempe, "LS"); }
 
   void set_move_probs(double prob_1_move, double prob_kempe) {
-    move_probs_.set_both(prob_1_move, prob_kempe, "LS");
+    move_probabilities_.set_both(prob_1_move, prob_kempe, "LS");
   }
 
   void set_max_improvements(int max_improvements) {
@@ -44,7 +48,7 @@ public:
 
 private:
   // NOLINTBEGIN(*-magic-numbers)
-  MoveProbabilities move_probs_{.prob_1_move = 0.5, .prob_kempe = 0.0};
+  MoveProbabilities move_probabilities_{.prob_1_move = 0.5, .prob_kempe = 0.0};
   int max_improvements_ = 10;  // Maximum number of actual successful moves (downhill steps)
   int patience_ = 100;         // Stop early after this many consecutive non-improving attempts
   // NOLINTEND(*-magic-numbers)

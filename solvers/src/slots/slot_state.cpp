@@ -40,6 +40,7 @@ void SlotState::reset() {
   available_slots_by_exam_.reset();
   slot_loads_.fill(SlotLoad{});
   penalty_ = 0.0;
+  mutation_count_ = 0;
 }
 
 void SlotState::load(const Vector<int>& schedule) {
@@ -51,23 +52,9 @@ void SlotState::load(const Vector<int>& schedule) {
   penalty_ = evaluator_->evaluate_schedule(assigned_slots_);
 }
 
-auto SlotState::recompute_penalty() -> double {
-  penalty_ = evaluator_->evaluate_schedule(assigned_slots_);
-  return penalty_;
-}
-
-void SlotState::assign(int exam, int slot) { assign(exam, slot, delta_penalty(exam, slot)); }
-
 void SlotState::assign(int exam, int slot, double precomputed_delta) {
   place_exam(exam, slot);
   penalty_ += precomputed_delta;
-}
-
-void SlotState::unassign(int exam) {
-  assert(exam >= 0 && exam < problem_->num_exams);
-  assert(assigned_slots_[exam] >= 0);
-  penalty_ -= evaluator_->exam_penalty(assigned_slots_, exam);
-  remove_exam(exam);
 }
 
 auto SlotState::can_fit_capacity(int exam, int slot) const -> bool {
@@ -114,11 +101,7 @@ void SlotState::apply_move(int exam, int new_slot, double precomputed_delta) {
   assert(can_move(exam, new_slot));
   remove_exam(exam);
   place_exam(exam, new_slot);
-  penalty_ += precomputed_delta;
-}
-
-void SlotState::apply_move(int exam, int new_slot) {
-  apply_move(exam, new_slot, delta_penalty(exam, new_slot));
+  record_penalty_delta(precomputed_delta);
 }
 
 auto SlotState::can_swap_capacity(int exam_1, int exam_2) const -> bool {
@@ -182,11 +165,7 @@ void SlotState::apply_swap(int exam_1, int exam_2, double precomputed_delta) {
   remove_exam(exam_2);
   place_exam(exam_1, slot_2);
   place_exam(exam_2, slot_1);
-  penalty_ += precomputed_delta;
-}
-
-void SlotState::apply_swap(int exam_1, int exam_2) {
-  apply_swap(exam_1, exam_2, delta_swap(exam_1, exam_2));
+  record_penalty_delta(precomputed_delta);
 }
 
 auto SlotState::build_kempe_chain(int seed_exam, int target_slot) -> bool {
@@ -280,7 +259,15 @@ void SlotState::commit_kempe_chain(double delta) {
   for (int index = 0; index < scratch.exams.size(); ++index) {
     place_exam(scratch.exams[index], scratch.destination_slots[index]);
   }
+  record_penalty_delta(delta);
+}
+
+void SlotState::record_penalty_delta(double delta) {
   penalty_ += delta;
+  ++mutation_count_;
+  if ((mutation_count_ & RECOMPUTE_PENALTY_MASK) == 0) {
+    penalty_ = evaluator_->evaluate_schedule(assigned_slots_);
+  }
 }
 
 void SlotState::place_exam(int exam, int slot) {

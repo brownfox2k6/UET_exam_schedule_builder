@@ -23,7 +23,6 @@ try:
         improve_slots,
         improve_slots_tabu,
         solve_slots_aco,
-        solve_slots_tabu,
         validate_schedule,
     )
 except ImportError as exc:
@@ -58,7 +57,6 @@ __all__ = [
     "improve_slots",
     "improve_slots_tabu",
     "solve_slots_aco",
-    "solve_slots_tabu",
     "solve_timetable",
     "validate_schedule",
 ]

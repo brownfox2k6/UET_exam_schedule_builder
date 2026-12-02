@@ -51,9 +51,6 @@ public:
       SymmetricReassignment reassignment
   ) const -> double;
 
-  /** Computes the exact proximity-penalty contribution of `exam` at its current slot. */
-  [[nodiscard]] auto exam_penalty(Span<const int> schedule, int exam) const -> double;
-
 private:
   struct SingleMoveQuery {
     int exam = -1;

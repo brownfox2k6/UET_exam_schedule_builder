@@ -33,9 +33,7 @@ public:
   void reset();
   void load(const Vector<int>& schedule);
 
-  void assign(int exam, int slot);
   void assign(int exam, int slot, double precomputed_delta);
-  void unassign(int exam);
 
   [[nodiscard]] auto problem() const noexcept -> const ProblemData& { return *problem_; }
   [[nodiscard]] auto evaluator() const noexcept -> const evaluation::SlotEvaluator& {
@@ -46,7 +44,7 @@ public:
   }
   [[nodiscard]] auto assigned_slot(int exam) const noexcept -> int { return assigned_slots_[exam]; }
   [[nodiscard]] auto penalty() const noexcept -> double { return penalty_; }
-  auto recompute_penalty() -> double;
+  void sync_penalty(double exact_penalty) noexcept { penalty_ = exact_penalty; }
 
   [[nodiscard]] auto conflict_free_slots(int exam) const -> Span<const int> {
     return available_slots_by_exam_[exam];
@@ -68,12 +66,10 @@ public:
 
   [[nodiscard]] auto can_move(int exam, int new_slot) const -> bool;
   void apply_move(int exam, int new_slot, double precomputed_delta);
-  void apply_move(int exam, int new_slot);
 
   [[nodiscard]] auto can_swap(int exam_1, int exam_2) const -> bool;
   [[nodiscard]] auto delta_swap(int exam_1, int exam_2) const -> double;
   void apply_swap(int exam_1, int exam_2, double precomputed_delta);
-  void apply_swap(int exam_1, int exam_2);
 
   /** Evaluates the Kempe chain swapping `seed_exam` toward `target_slot` without applying it. */
   [[nodiscard]] auto delta_kempe_chain(int seed_exam, int target_slot) -> std::optional<double> {
@@ -111,6 +107,7 @@ private:
 
   void place_exam(int exam, int slot);
   void remove_exam(int exam);
+  void record_penalty_delta(double delta);
   [[nodiscard]] auto fits_load_delta(int slot, int pool, SlotLoad delta) const -> bool {
     return problem_->pool_limits[pool].accepts(slot_loads_[slot, pool] + delta);
   }
@@ -127,7 +124,11 @@ private:
   AvailableSet available_slots_by_exam_;
   Matrix<SlotLoad> slot_loads_;
 
+  // NOLINTNEXTLINE(*-magic-numbers)
+  static constexpr int RECOMPUTE_PENALTY_MASK = 4095;
+
   double penalty_ = 0.0;
+  int mutation_count_ = 0;
   std::unique_ptr<KempeScratch> kempe_scratch_;
 };
 

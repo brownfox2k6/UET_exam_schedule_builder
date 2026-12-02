@@ -97,33 +97,6 @@ auto select_next_exam(const SlotState& state) -> int {
   return best_exam;
 }
 
-auto construct_feasible_schedule(
-    SlotState& state,
-    std::mt19937& random_engine,
-    const ConstructionParams& params,
-    const SearchClock* clock
-) -> bool {
-  Vector<ScoredSlot> scored_slots;
-  scored_slots.reserve(state.problem().num_slots);
-
-  for (int retry = 0; retry < params.max_retries(); ++retry) {
-    if (clock != nullptr && clock->is_expired()) {
-      break;
-    }
-    if (construct_single_attempt(
-            state,
-            random_engine,
-            params.candidate_list_size(),
-            scored_slots
-        )) {
-      return true;
-    }
-  }
-
-  state.reset();
-  return false;
-}
-
 auto construct_slots(
     const ProblemData& problem,
     ConstructionParams params,
@@ -146,8 +119,7 @@ auto construct_slots(
     }
     const bool constructed =
         construct_single_attempt(state, random_engine, params.candidate_list_size(), scored_slots);
-    const bool improved =
-        constructed && run.record_candidate(state.assigned_slots(), state.penalty());
+    const bool improved = constructed && run.record_candidate(state);
     if (!run.step_iteration(improved) || constructed) {
       break;
     }

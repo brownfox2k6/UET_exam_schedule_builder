@@ -22,7 +22,6 @@ namespace {
 constexpr double EPSILON = SearchRun::MIN_IMPROVEMENT;
 constexpr int CLOCK_CHECK_MASK = 255;
 constexpr int CALLBACK_POLL_MASK = 1023;
-constexpr int RECOMPUTE_PENALTY_MASK = 4095;
 
 [[nodiscard]] auto try_random_move(SlotState& state, std::mt19937& random_engine) -> bool {
   const int exam = random_int(random_engine, 0, state.problem().num_exams);
@@ -89,39 +88,6 @@ constexpr int RECOMPUTE_PENALTY_MASK = 4095;
 
 }  // namespace
 
-auto improve_in_place(
-    SlotState& state,
-    const Params& params,
-    std::mt19937& random_engine,
-    const SearchClock* clock
-) -> ImproveStats {
-  ImproveStats statistics;
-  int consecutive_failures = 0;
-
-  while (statistics.improvements < params.max_improvements()
-         && consecutive_failures < params.patience()) {
-    if (clock != nullptr && (statistics.iterations & CLOCK_CHECK_MASK) == 0
-        && clock->is_expired()) {
-      statistics.stopped_early = true;
-      break;
-    }
-
-    ++statistics.iterations;
-    if (try_random_step(state, params, random_engine)) {
-      consecutive_failures = 0;
-      ++statistics.improvements;
-      if ((statistics.improvements & RECOMPUTE_PENALTY_MASK) == 0) {
-        state.recompute_penalty();
-      }
-      continue;
-    }
-
-    ++consecutive_failures;
-  }
-
-  return statistics;
-}
-
 auto improve(
     const ProblemData& problem,
     const Vector<int>& schedule,
@@ -152,10 +118,7 @@ auto improve(
     if (try_random_step(state, params, random_engine)) {
       consecutive_failures = 0;
       ++improvements;
-      if ((improvements & RECOMPUTE_PENALTY_MASK) == 0) {
-        state.recompute_penalty();
-      }
-      const bool improved = run.record_candidate(state.assigned_slots(), state.penalty());
+      const bool improved = run.record_candidate(state);
       if (!run.step_iteration(improved) || run.check_budget(true)) {
         break;
       }

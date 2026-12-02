@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <format>
-#include <random>
 #include <stdexcept>
 
 #include "evaluation/params.hpp"
@@ -50,17 +49,6 @@ private:
 
 /** Returns the most constrained unscheduled exam or -1 for a complete schedule. */
 [[nodiscard]] auto select_next_exam(const SlotState& state) -> int;
-
-/**
- * Builds a complete Stage-1 feasible schedule using DSATUR ordering and randomized greedy
- * slot selection, returning `false` on failure or budget expiry.
- */
-[[nodiscard]] auto construct_feasible_schedule(
-    SlotState& state,
-    std::mt19937& random_engine,
-    const ConstructionParams& params = ConstructionParams{},
-    const SearchClock* clock = nullptr
-) -> bool;
 
 /** Standalone greedy constructive slot solver for benchmarking and initial solutions. */
 [[nodiscard]] auto construct_slots(

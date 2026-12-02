@@ -108,7 +108,7 @@ def test_local_search_set_move_probs_rejects_sum_above_one_without_mutating():
 
 @pytest.mark.parametrize(
     "field,value",
-    [("num_iters", 0), ("num_iters", -1), ("max_retries", 0), ("max_retries", -1)]
+    [("num_iters", 0), ("num_iters", -1)]
     + [("min_tenure", -1), ("min_tenure", 16), ("max_tenure", 6), ("candidate_list_size", -1)]
     + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
     + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],

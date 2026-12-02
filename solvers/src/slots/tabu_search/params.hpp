@@ -7,16 +7,19 @@
 
 namespace cetp::slots::tabu_search {
 
-/** Hyperparameters controlling Tabu Search neighborhood sampling, memory tenure, and retries. */
+/** Hyperparameters controlling Tabu Search neighborhood sampling and memory tenure. */
 class Params {
 public:
   [[nodiscard]] auto num_iters() const noexcept -> int { return num_iters_; }
   [[nodiscard]] auto min_tenure() const noexcept -> int { return min_tenure_; }
   [[nodiscard]] auto max_tenure() const noexcept -> int { return max_tenure_; }
   [[nodiscard]] auto candidate_list_size() const noexcept -> int { return candidate_list_size_; }
-  [[nodiscard]] auto prob_1_move() const noexcept -> double { return move_probs_.prob_1_move; }
-  [[nodiscard]] auto prob_kempe() const noexcept -> double { return move_probs_.prob_kempe; }
-  [[nodiscard]] auto max_retries() const noexcept -> int { return max_retries_; }
+  [[nodiscard]] auto prob_1_move() const noexcept -> double {
+    return move_probabilities_.prob_1_move;
+  }
+  [[nodiscard]] auto prob_kempe() const noexcept -> double {
+    return move_probabilities_.prob_kempe;
+  }
 
   void set_num_iters(int num_iters) {
     if (num_iters <= 0) {
@@ -79,21 +82,14 @@ public:
     candidate_list_size_ = candidate_list_size;
   }
 
-  void set_prob_1_move(double prob_1_move) { move_probs_.set_prob_1_move(prob_1_move, "Tabu"); }
-
-  void set_prob_kempe(double prob_kempe) { move_probs_.set_prob_kempe(prob_kempe, "Tabu"); }
-
-  void set_move_probs(double prob_1_move, double prob_kempe) {
-    move_probs_.set_both(prob_1_move, prob_kempe, "Tabu");
+  void set_prob_1_move(double prob_1_move) {
+    move_probabilities_.set_prob_1_move(prob_1_move, "Tabu");
   }
 
-  void set_max_retries(int max_retries) {
-    if (max_retries <= 0) {
-      throw std::invalid_argument(
-          std::format("Tabu.max_retries must be positive (got: {})", max_retries)
-      );
-    }
-    max_retries_ = max_retries;
+  void set_prob_kempe(double prob_kempe) { move_probabilities_.set_prob_kempe(prob_kempe, "Tabu"); }
+
+  void set_move_probs(double prob_1_move, double prob_kempe) {
+    move_probabilities_.set_both(prob_1_move, prob_kempe, "Tabu");
   }
 
 private:
@@ -102,8 +98,7 @@ private:
   int min_tenure_ = 7;            // Minimum tabu tenure in iterations
   int max_tenure_ = 15;           // Maximum tabu tenure in iterations
   int candidate_list_size_ = 64;  // Sampled candidates per step (0 = full 1-move neighborhood)
-  MoveProbabilities move_probs_{.prob_1_move = 0.7, .prob_kempe = 0.15};
-  int max_retries_ = 100;  // Maximum construction retries for initial feasible schedule
+  MoveProbabilities move_probabilities_{.prob_1_move = 0.7, .prob_kempe = 0.15};
   // NOLINTEND(*-magic-numbers)
 };
 

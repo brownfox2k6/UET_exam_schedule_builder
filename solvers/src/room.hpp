@@ -7,7 +7,7 @@
 namespace cetp {
 
 /**
- * Immutable physical examination venue characterized by seat capacity and campus location.
+ * Immutable physical examination room characterized by seat capacity and campus.
  */
 class Room {
 public:

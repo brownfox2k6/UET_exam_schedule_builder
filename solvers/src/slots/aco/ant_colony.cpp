@@ -158,8 +158,8 @@ private:
       workers_[ant].feasible = is_feasible;
     }
 
-    const AntWorker* best_worker = nullptr;
-    for (const AntWorker& worker : workers_) {
+    AntWorker* best_worker = nullptr;
+    for (AntWorker& worker : workers_) {
       if (!worker.feasible) {
         continue;
       }
@@ -171,8 +171,7 @@ private:
       return false;
     }
 
-    const bool improved =
-        run.record_candidate(best_worker->state.assigned_slots(), best_worker->state.penalty());
+    const bool improved = run.record_candidate(best_worker->state);
     update_pheromone(best_worker->state.assigned_slots());
     return improved;
   }

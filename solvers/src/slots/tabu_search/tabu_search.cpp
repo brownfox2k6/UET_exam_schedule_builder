@@ -10,7 +10,6 @@
 #include "evaluation/slot_evaluator.hpp"
 #include "problem_data.hpp"
 #include "schedule_validation.hpp"
-#include "slots/construction.hpp"
 #include "slots/search_budget.hpp"
 #include "slots/search_run.hpp"
 #include "slots/slot_result.hpp"
@@ -25,7 +24,6 @@ namespace cetp::slots::tabu_search {
 namespace {
 
 constexpr double EPSILON = SearchRun::MIN_IMPROVEMENT;
-constexpr int RECOMPUTE_PENALTY_MASK = 4095;
 
 enum class MoveKind : uint8_t {
   NONE,
@@ -255,7 +253,6 @@ void apply_candidate_move(
 
   const ProblemData& problem = state.problem();
   Matrix<int> tabu_until(problem.num_exams, problem.num_slots, 0);
-  int moves_applied = 0;
 
   for (int iteration = 1; iteration <= params.num_iters(); ++iteration) {
     if (run.check_budget()) {
@@ -275,11 +272,7 @@ void apply_candidate_move(
     if (chosen.kind != MoveKind::NONE) {
       const int tenure = random_int(random_engine, params.min_tenure(), params.max_tenure() + 1);
       apply_candidate_move(state, tabu_until, chosen, iteration + tenure);
-      ++moves_applied;
-      if ((moves_applied & RECOMPUTE_PENALTY_MASK) == 0) {
-        state.recompute_penalty();
-      }
-      improved = run.record_candidate(state.assigned_slots(), state.penalty());
+      improved = run.record_candidate(state);
     }
 
     if (!run.step_iteration(improved)) {
@@ -291,29 +284,6 @@ void apply_candidate_move(
 }
 
 }  // namespace
-
-auto solve(
-    const ProblemData& problem,
-    Params params,
-    evaluation::Params eval_params,
-    SearchBudget budget,
-    uint64_t base_seed,
-    const SlotProgressCallback& callback
-) -> SlotResult {
-  const evaluation::SlotEvaluator evaluator(problem, eval_params);
-  SlotState state(evaluator);
-  std::mt19937 random_engine = make_random_engine(base_seed);
-  SearchRun run(budget, &callback, &evaluator);
-
-  ConstructionParams construction_params;
-  construction_params.set_max_retries(params.max_retries());
-  if (!construct_feasible_schedule(state, random_engine, construction_params, &run.clock())) {
-    (void)run.check_budget(true);
-    return run.finalize();
-  }
-
-  return run_tabu_loop(state, params, random_engine, run);
-}
 
 auto improve(
     const ProblemData& problem,

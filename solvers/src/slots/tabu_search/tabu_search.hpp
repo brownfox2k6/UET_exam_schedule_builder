@@ -12,16 +12,6 @@
 
 namespace cetp::slots::tabu_search {
 
-/** Solves the Stage-1 exam slot scheduling problem using Tabu Search. */
-[[nodiscard]] auto solve(
-    const ProblemData& problem,
-    Params params,
-    evaluation::Params eval_params,
-    SearchBudget budget = SearchBudget{},
-    uint64_t base_seed = DEFAULT_BASE_SEED,
-    const SlotProgressCallback& callback = {}
-) -> SlotResult;
-
 /** Validates the initial schedule and improves it using Tabu Search. */
 [[nodiscard]] auto improve(
     const ProblemData& problem,

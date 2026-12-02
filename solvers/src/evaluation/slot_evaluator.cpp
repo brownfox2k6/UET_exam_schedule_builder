@@ -168,26 +168,6 @@ auto SlotEvaluator::delta_symmetric_reassignments(
   return delta;
 }
 
-auto SlotEvaluator::exam_penalty(Span<const int> schedule, int exam) const -> double {
-  const int current_slot = schedule[exam];
-  if (current_slot == -1) {
-    return 0.0;
-  }
-  const Span<const int> conflict_exams = problem_->conflicts_csr[exam].indices;
-  const Span<const double> weights = conflict_weights_[exam];
-  double total = 0.0;
-
-  for (int neighbor_index = 0; neighbor_index < conflict_exams.size(); ++neighbor_index) {
-    const int conflict_exam = conflict_exams[neighbor_index];
-    const int conflict_slot = schedule[conflict_exam];
-    if (conflict_slot == -1) {
-      continue;
-    }
-    total += weights[neighbor_index] * proximity_penalties_[current_slot, conflict_slot];
-  }
-  return total;
-}
-
 auto evaluate_schedule(
     const ProblemData& problem,
     const Vector<int>& schedule,

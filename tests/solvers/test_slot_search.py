@@ -67,20 +67,6 @@ SLOT_SOLVERS = [
         ),
         id="construction",
     ),
-    pytest.param(
-        SlotSolverSpec(
-            solve_fn=solvers.solve_slots_tabu,
-            fast_params=lambda: solvers.TabuParams(num_iters=4, candidate_list_size=16),
-            multi_iter_params=lambda: solvers.TabuParams(num_iters=6, candidate_list_size=16),
-            long_params=lambda: solvers.TabuParams(num_iters=50_000, candidate_list_size=64),
-            infeasible_params=lambda: solvers.TabuParams(num_iters=2, max_retries=2),
-            expected_multi_iters=6,
-            expected_long_max_iters=50_000,
-            expected_infeasible_iters=0,
-            supports_stochastic_feasible=True,
-        ),
-        id="tabu",
-    ),
 ]
 
 

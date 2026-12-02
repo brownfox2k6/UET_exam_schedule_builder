@@ -140,9 +140,11 @@ def test_tabu_params_defaults_kwargs_and_copying():
         tabu_params.candidate_list_size,
         tabu_params.prob_1_move,
         tabu_params.prob_kempe,
-        tabu_params.max_retries,
-    ) == (500, 7, 15, 64, 0.7, 0.15, 100)
+    ) == (500, 7, 15, 64, 0.7, 0.15)
     assert "TabuParams" in solvers.__all__
+    assert "solve_slots_tabu" not in solvers.__all__
+    assert not hasattr(solvers, "solve_slots_tabu")
+    assert not hasattr(tabu_params, "max_retries")
 
     tabu_custom = solvers.TabuParams(
         num_iters=50,
@@ -151,7 +153,6 @@ def test_tabu_params_defaults_kwargs_and_copying():
         candidate_list_size=0,
         prob_1_move=0.6,
         prob_kempe=0.2,
-        max_retries=12,
     )
     tabu_copy = copy.copy(tabu_custom)
     tabu_deep_copy = copy.deepcopy(tabu_custom)
@@ -166,8 +167,7 @@ def test_tabu_params_defaults_kwargs_and_copying():
             copied.candidate_list_size,
             copied.prob_1_move,
             copied.prob_kempe,
-            copied.max_retries,
-        ) == (50, 2, 4, 0, 0.6, 0.2, 12)
+        ) == (50, 2, 4, 0, 0.6, 0.2)
 
 
 def test_returned_collections_are_defensive_copies():
