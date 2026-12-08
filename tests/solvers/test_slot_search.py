@@ -1506,3 +1506,45 @@ def test_construct_slots_greedy_fast_path_is_deterministic_on_large_problem(
         problem, exams, first.schedule, helper_params.eval.penalty_decay_base
     )
     assert first.penalty == pytest.approx(expected)
+
+
+def test_aco_reports_last_incumbent_to_callback_under_tight_budget(large_problem_data):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    reported_penalties = []
+
+    result = solvers.solve_slots_aco(
+        problem,
+        solvers.AcoParams(num_iters=400, num_ants=48, num_workers=1),
+        helper_params.eval,
+        budget=solvers.SearchBudget(time_limit=0.025),
+        base_seed=42,
+        callback=lambda _iteration, _elapsed, best: reported_penalties.append(best),
+    )
+
+    assert result.found
+    assert result.stopped_early
+    assert reported_penalties
+    assert reported_penalties[-1] == result.penalty
+
+
+def test_tabu_handles_int_max_tenure_without_overflow():
+    rooms = [solvers.Room("R0", 20)]
+    exams = [
+        solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
+        solvers.Exam(
+            "E1", 2, [solvers.ExamSection("S1", ["shared"], ["R0"])], [DAY, 5 * DAY]
+        ),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    int_max = (2**31) - 1
+    tabu_params = solvers.TabuParams(
+        num_iters=5, min_tenure=int_max, max_tenure=int_max, candidate_list_size=0
+    )
+
+    result = solvers.improve_slots_tabu(
+        problem, [0, 1], tabu_params, solvers.EvalParams(), base_seed=42
+    )
+    assert result.found
+    assert result.schedule == [0, 2]
+    assert result.iterations == 5

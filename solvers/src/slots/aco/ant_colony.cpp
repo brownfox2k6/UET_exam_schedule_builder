@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <optional>
 #include <random>
-#include <stdexcept>
 
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
@@ -83,6 +82,9 @@ public:
       }
       const IterationOutcome outcome = run_one_iteration(run);
       if (outcome.budget_expired) {
+        if (outcome.improved) {
+          (void)run.step_iteration(true);
+        }
         (void)run.check_budget(true);
         break;
       }
@@ -213,11 +215,12 @@ auto solve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  if (!params.num_iters().has_value() && !budget.time_limit().has_value() && !callback) {
-    throw std::invalid_argument(
-        "ACO.num_iters=None requires SearchBudget.time_limit or a cancellation callback"
-    );
-  }
+  validate_stopping_condition(
+      params.num_iters().has_value(),
+      budget,
+      bool(callback),
+      "ACO.num_iters"
+  );
   const evaluation::SlotEvaluator evaluator(problem, eval_params);
   SearchRun run(evaluator, budget, callback);
   return AntColony(evaluator, params, base_seed).run(run);

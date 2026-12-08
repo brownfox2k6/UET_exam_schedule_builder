@@ -34,6 +34,12 @@ SlotState::~SlotState() = default;
 SlotState::SlotState(SlotState&&) noexcept = default;
 auto SlotState::operator=(SlotState&&) noexcept -> SlotState& = default;
 
+void SlotState::invalidate_prepared_kempe() noexcept {
+  if (kempe_scratch_) {
+    kempe_scratch_->prepared = false;
+  }
+}
+
 void SlotState::reset() {
   conflicting_exams_count_.fill(0);
   std::ranges::fill(assigned_slots_, -1);
@@ -41,7 +47,7 @@ void SlotState::reset() {
   slot_loads_.fill(SlotLoad{});
   penalty_ = 0.0;
   mutation_count_ = 0;
-  has_prepared_kempe_ = false;
+  invalidate_prepared_kempe();
 }
 
 void SlotState::load(const Vector<int>& schedule) {
@@ -54,7 +60,7 @@ void SlotState::load(const Vector<int>& schedule) {
 }
 
 void SlotState::assign(int exam, int slot, double precomputed_delta) {
-  has_prepared_kempe_ = false;
+  invalidate_prepared_kempe();
   place_exam(exam, slot);
   penalty_ += precomputed_delta;
 }
@@ -101,7 +107,7 @@ auto SlotState::can_move(int exam, int new_slot) const -> bool {
 
 void SlotState::apply_move(int exam, int new_slot, double precomputed_delta) {
   assert(can_move(exam, new_slot));
-  has_prepared_kempe_ = false;
+  invalidate_prepared_kempe();
   remove_exam(exam);
   place_exam(exam, new_slot);
   record_penalty_delta(precomputed_delta);
@@ -162,7 +168,7 @@ auto SlotState::delta_swap(int exam_1, int exam_2) const -> double {
 
 void SlotState::apply_swap(int exam_1, int exam_2, double precomputed_delta) {
   assert(can_swap(exam_1, exam_2));
-  has_prepared_kempe_ = false;
+  invalidate_prepared_kempe();
   const int slot_1 = assigned_slots_[exam_1];
   const int slot_2 = assigned_slots_[exam_2];
   remove_exam(exam_1);
@@ -220,7 +226,7 @@ auto SlotState::build_kempe_chain(int seed_exam, int target_slot) -> bool {
 }
 
 auto SlotState::prepare_kempe_chain(int seed_exam, int target_slot) -> std::optional<double> {
-  has_prepared_kempe_ = false;
+  invalidate_prepared_kempe();
   if (seed_exam < 0 || seed_exam >= problem_->num_exams || target_slot < 0
       || target_slot >= problem_->num_slots) {
     return std::nullopt;
@@ -244,7 +250,7 @@ auto SlotState::prepare_kempe_chain(int seed_exam, int target_slot) -> std::opti
                       .in_subset = scratch.in_chain}
                  ))
                : std::nullopt;
-  has_prepared_kempe_ = feasible;
+  scratch.prepared = feasible;
 
   for (int exam : scratch.exams) {
     scratch.in_chain[exam] = 0;
@@ -257,7 +263,7 @@ auto SlotState::prepare_kempe_chain(int seed_exam, int target_slot) -> std::opti
 }
 
 void SlotState::copy_prepared_kempe_chain(KempeChain& destination) const {
-  assert(has_prepared_kempe_ && kempe_scratch_ != nullptr);
+  assert(kempe_scratch_ != nullptr && kempe_scratch_->prepared);
   const KempeScratch& scratch = *kempe_scratch_;
   destination.exams.assign(scratch.exams.begin(), scratch.exams.end());
   destination.destination_slots.assign(
@@ -267,7 +273,7 @@ void SlotState::copy_prepared_kempe_chain(KempeChain& destination) const {
 }
 
 void SlotState::apply_prepared_kempe_chain(double precomputed_delta) {
-  assert(has_prepared_kempe_ && kempe_scratch_ != nullptr);
+  assert(kempe_scratch_ != nullptr && kempe_scratch_->prepared);
   commit_kempe_reassignments(
       kempe_scratch_->exams,
       kempe_scratch_->destination_slots,
@@ -286,7 +292,7 @@ void SlotState::commit_kempe_reassignments(
 ) {
   assert(!exams.empty());
   assert(exams.size() == destination_slots.size());
-  has_prepared_kempe_ = false;
+  invalidate_prepared_kempe();
   for (int exam : exams) {
     remove_exam(exam);
   }

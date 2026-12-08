@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <optional>
 #include <random>
-#include <stdexcept>
 
 #include "evaluation/params.hpp"
 #include "problem_data.hpp"
@@ -204,7 +203,10 @@ void run_tabu_loop(
 
     bool improved = false;
     if (selection.best.has_value()) {
-      const int tenure = random_int(random_engine, params.min_tenure(), params.max_tenure() + 1);
+      const int tenure =
+          std::uniform_int_distribution<int>(params.min_tenure(), params.max_tenure())(
+              random_engine
+          );
       apply_selection(state, tabu_until, selection, iteration + int64_t(tenure));
       improved = run.record_candidate(state);
     }
@@ -226,11 +228,12 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  if (!params.num_iters().has_value() && !budget.time_limit().has_value() && !callback) {
-    throw std::invalid_argument(
-        "Tabu.num_iters=None requires SearchBudget.time_limit or a cancellation callback"
-    );
-  }
+  validate_stopping_condition(
+      params.num_iters().has_value(),
+      budget,
+      bool(callback),
+      "Tabu.num_iters"
+  );
   return run_trajectory_search(
       problem,
       schedule,

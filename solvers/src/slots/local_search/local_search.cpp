@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <optional>
 #include <random>
-#include <stdexcept>
 
 #include "evaluation/params.hpp"
 #include "problem_data.hpp"
@@ -80,12 +79,12 @@ auto improve(
     const SlotProgressCallback& callback
 ) -> SlotResult {
   const bool may_search = !params.max_improvements().has_value() || *params.max_improvements() > 0;
-  if (!params.patience().has_value() && may_search && !budget.time_limit().has_value()
-      && !callback) {
-    throw std::invalid_argument(
-        "LS.patience=None requires SearchBudget.time_limit or a cancellation callback"
-    );
-  }
+  validate_stopping_condition(
+      params.patience().has_value() || !may_search,
+      budget,
+      bool(callback),
+      "LS.patience"
+  );
   return run_trajectory_search(
       problem,
       schedule,

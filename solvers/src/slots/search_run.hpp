@@ -1,7 +1,10 @@
 #pragma once
 
+#include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 #include "evaluation/slot_evaluator.hpp"
@@ -41,7 +44,12 @@ public:
       : clock_(budget),
         callback_(&callback),
         evaluator_(&evaluator),
-        polling_(polling) {}
+        polling_(polling) {
+    assert(polling_.clock_check_mask >= 0);
+    assert((polling_.clock_check_mask & (polling_.clock_check_mask + 1)) == 0);
+    assert(polling_.callback_poll_mask >= 0);
+    assert((polling_.callback_poll_mask & (polling_.callback_poll_mask + 1)) == 0);
+  }
 
   SearchRun(
       const evaluation::SlotEvaluator&&,
@@ -71,11 +79,31 @@ public:
   /** Checks wall-clock budget expiration (throttled unless `force` is true) and marks
    * `stopped_early`. */
   [[nodiscard]] auto check_budget(bool force = false) noexcept -> bool {
-    if ((force || (iterations_ & int64_t(polling_.clock_check_mask)) == 0) && clock_.is_expired()) {
-      stopped_early_ = true;
-      return true;
+    const std::optional<double> limit = clock_.time_limit();
+    if (!limit.has_value()) {
+      return false;
+    }
+    if (force || (iterations_ & int64_t(polling_.clock_check_mask)) == 0) {
+      last_elapsed_seconds_ = clock_.elapsed_seconds();
+      if (last_elapsed_seconds_ >= *limit) {
+        stopped_early_ = true;
+        return true;
+      }
     }
     return false;
+  }
+
+  /** Fraction of active iteration/time budget consumed so far, clamped to [0, 1]. */
+  [[nodiscard]] auto budget_progress(int64_t iteration, std::optional<int> max_iterations)
+      const noexcept -> double {
+    double fraction = 0.0;
+    if (max_iterations.has_value() && *max_iterations > 0) {
+      fraction = double(iteration) / double(*max_iterations);
+    }
+    if (const std::optional<double> limit = clock_.time_limit(); limit.has_value()) {
+      fraction = std::max(fraction, last_elapsed_seconds_ / *limit);
+    }
+    return std::clamp(fraction, 0.0, 1.0);
   }
 
   /** Records the initial schedule before search begins and syncs exact penalty on `state`. */
@@ -98,7 +126,7 @@ public:
     }
     const double exact_penalty = evaluator_->evaluate_schedule(state.assigned_slots());
     state.sync_penalty(exact_penalty);
-    if (!is_first_incumbent && exact_penalty >= best_penalty_) {
+    if (!is_first_incumbent && exact_penalty >= best_penalty_ - MIN_IMPROVEMENT) {
       return false;
     }
     best_schedule_ = state.assigned_slots();
@@ -141,6 +169,7 @@ private:
 
   Vector<int> best_schedule_;
   double best_penalty_ = INFINITY;
+  double last_elapsed_seconds_ = 0.0;
   Vector<ProgressPoint> history_;
   int64_t iterations_ = 0;
   bool stopped_early_ = false;

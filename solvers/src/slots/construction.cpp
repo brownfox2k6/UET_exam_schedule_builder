@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <optional>
 #include <random>
-#include <stdexcept>
 
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
@@ -146,11 +145,12 @@ auto construct_slots(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  if (!params.max_retries().has_value() && !budget.time_limit().has_value() && !callback) {
-    throw std::invalid_argument(
-        "Construction.max_retries=None requires SearchBudget.time_limit or a cancellation callback"
-    );
-  }
+  validate_stopping_condition(
+      params.max_retries().has_value(),
+      budget,
+      bool(callback),
+      "Construction.max_retries"
+  );
 
   const evaluation::SlotEvaluator evaluator(problem, eval_params);
   SlotState state(evaluator);

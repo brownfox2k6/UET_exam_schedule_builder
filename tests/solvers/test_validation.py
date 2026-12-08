@@ -14,7 +14,9 @@ from tests.solvers.helpers import (
 # --- Hyperparameter validation ---
 
 
-@pytest.mark.parametrize("field", ["num_iters", "num_ants", "max_retries", "num_workers"])
+@pytest.mark.parametrize(
+    "field", ["num_iters", "num_ants", "max_retries", "num_workers"]
+)
 @pytest.mark.parametrize("value", [0, -1])
 def test_aco_rejects_nonpositive_counts_without_mutating(field, value):
     params = solvers.AcoParams()
@@ -109,7 +111,12 @@ def test_local_search_set_move_probs_rejects_sum_above_one_without_mutating():
 @pytest.mark.parametrize(
     "field,value",
     [("num_iters", 0), ("num_iters", -1)]
-    + [("min_tenure", -1), ("min_tenure", 16), ("max_tenure", 6), ("candidate_list_size", -1)]
+    + [
+        ("min_tenure", -1),
+        ("min_tenure", 16),
+        ("max_tenure", 6),
+        ("candidate_list_size", -1),
+    ]
     + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
     + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],
 )
@@ -149,9 +156,7 @@ def test_unbounded_slot_solvers_require_time_limit_or_callback():
         )
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
-        solvers.solve_slots_aco(
-            problem, solvers.AcoParams(num_iters=None), eval_params
-        )
+        solvers.solve_slots_aco(problem, solvers.AcoParams(num_iters=None), eval_params)
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
         solvers.improve_slots(
@@ -163,18 +168,12 @@ def test_unbounded_slot_solvers_require_time_limit_or_callback():
             problem, [0], solvers.TabuParams(num_iters=None), eval_params
         )
 
-    assert (
-        solvers.improve_slots(
-            problem, [0], solvers.LsParams(max_improvements=0, patience=None), eval_params
-        ).schedule
-        == [0]
-    )
-    assert (
-        solvers.improve_slots(
-            problem, [0], solvers.LsParams(max_improvements=None, patience=5), eval_params
-        ).schedule
-        == [0]
-    )
+    assert solvers.improve_slots(
+        problem, [0], solvers.LsParams(max_improvements=0, patience=None), eval_params
+    ).schedule == [0]
+    assert solvers.improve_slots(
+        problem, [0], solvers.LsParams(max_improvements=None, patience=5), eval_params
+    ).schedule == [0]
 
 
 @pytest.mark.parametrize(
@@ -459,9 +458,7 @@ def test_evaluate_schedule_rejects_invalid_schedules():
         solvers.Exam(
             "E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, 86400]
         ),
-        solvers.Exam(
-            "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]
-        ),
+        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
 

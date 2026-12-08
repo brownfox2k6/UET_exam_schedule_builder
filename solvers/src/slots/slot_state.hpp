@@ -103,11 +103,13 @@ private:
     Vector<SlotLoad> pool_deltas;
     Vector<uint8_t> pool_touched;
     Vector<int> touched_pools;
+    bool prepared = false;
     // NOLINTEND(*-non-private-*)
 
     explicit KempeScratch(const ProblemData& problem);
   };
 
+  void invalidate_prepared_kempe() noexcept;
   void place_exam(int exam, int slot);
   void remove_exam(int exam);
   void record_penalty_delta(double delta);
@@ -135,7 +137,6 @@ private:
 
   double penalty_ = 0.0;
   int64_t mutation_count_ = 0;
-  bool has_prepared_kempe_ = false;
   std::unique_ptr<KempeScratch> kempe_scratch_;
 };
 

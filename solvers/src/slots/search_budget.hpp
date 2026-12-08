@@ -5,6 +5,7 @@
 #include <format>
 #include <optional>
 #include <stdexcept>
+#include <string_view>
 
 namespace cetp::slots {
 
@@ -30,12 +31,31 @@ private:
   std::optional<double> time_limit_;
 };
 
+/** Throws if an unbounded slot solver lacks both `time_limit` and a cancellation callback. */
+inline void validate_stopping_condition(
+    bool has_finite_limit,
+    const SearchBudget& budget,
+    bool has_callback,
+    std::string_view parameter_label
+) {
+  if (!has_finite_limit && !budget.time_limit().has_value() && !has_callback) {
+    throw std::invalid_argument(
+        std::format(
+            "{}=None requires SearchBudget.time_limit or a cancellation callback",
+            parameter_label
+        )
+    );
+  }
+}
+
 /** Monotonic wall-clock tracker started when a solver begins execution. */
 class SearchClock {
 public:
   explicit SearchClock(const SearchBudget& budget = SearchBudget{})
       : start_(std::chrono::steady_clock::now()),
         time_limit_(budget.time_limit()) {}
+
+  [[nodiscard]] auto time_limit() const noexcept -> std::optional<double> { return time_limit_; }
 
   [[nodiscard]] auto elapsed_seconds() const noexcept -> double {
     const auto now = std::chrono::steady_clock::now();
