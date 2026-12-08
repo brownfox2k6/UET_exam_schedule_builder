@@ -26,9 +26,9 @@ public:
   }
 
   void set_num_iters(std::optional<int> num_iters) {
-    if (num_iters.has_value() && *num_iters <= 0) {
+    if (num_iters.has_value() && *num_iters < 0) {
       throw std::invalid_argument(
-          std::format("Tabu.num_iters must be positive or None (got: {})", *num_iters)
+          std::format("Tabu.num_iters must be non-negative or None (got: {})", *num_iters)
       );
     }
     num_iters_ = num_iters;

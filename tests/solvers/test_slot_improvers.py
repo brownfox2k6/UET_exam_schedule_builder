@@ -1,4 +1,4 @@
-"""Parameterized SLOT_IMPROVERS contract suite (extend for SA, LAHC, Flex-Deluge)."""
+"""Parameterized behavioral contract suite for all slot improvers."""
 
 from collections.abc import Callable
 from dataclasses import dataclass

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
 import copy
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
@@ -145,7 +145,7 @@ def solve_timetable(
                 time_offset + elapsed_seconds,
                 best_penalty,
             )
-            if keep_going is False:
+            if keep_going is not None and not keep_going:
                 cancelled = True
                 return False
             return True

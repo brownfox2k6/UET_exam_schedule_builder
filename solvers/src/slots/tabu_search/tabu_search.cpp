@@ -64,7 +64,8 @@ struct SearchContext {
   if (!is_move_tabu(context, move)) {
     return true;
   }
-  return (context.state.penalty() + move.delta) < (context.best_penalty - EPSILON);
+  return (context.state.penalty() + move.delta)
+         < (context.best_penalty - SearchRun::improvement_tolerance(context.best_penalty));
 }
 
 void consider_candidate(
@@ -168,9 +169,10 @@ void apply_selection(
     return;
   }
   case MoveKind::KEMPE_CHAIN: {
-    const int old_slot = state.assigned_slot(move.exam_1);
+    for (int exam : selection.best_kempe_chain.exams) {
+      mark_tabu(tabu_until, exam, state.assigned_slot(exam), tabu_expiry);
+    }
     state.apply_kempe_chain(selection.best_kempe_chain, move.delta);
-    mark_tabu(tabu_until, move.exam_1, old_slot, tabu_expiry);
     return;
   }
   }

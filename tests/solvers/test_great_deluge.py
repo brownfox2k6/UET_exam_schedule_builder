@@ -192,3 +192,13 @@ def test_gd_handles_time_budget_decay_and_zero_iterations():
     assert zero_iters.schedule == [1, 2]
     assert zero_iters.penalty == pytest.approx(15.0)
     assert len(zero_iters.history) == 1
+
+
+def test_gd_rejects_overflowed_initial_water_level():
+    _, problem = _build_local_minimum_pair()
+    params = solvers.GdParams(num_iters=1, initial_level_factor=1.7e308)
+
+    with pytest.raises(OverflowError, match="initial water level"):
+        solvers.improve_slots_gd(
+            problem, [1, 2], params, solvers.EvalParams(penalty_decay_base=2.0)
+        )

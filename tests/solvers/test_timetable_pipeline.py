@@ -116,6 +116,23 @@ def test_pipeline_cancellation_skips_local_search_and_returns_partial_best(
     assert timetable.rooms.found
 
 
+def test_pipeline_zero_callback_result_cancels_like_native_callback():
+    problem = solvers.ProblemData(
+        [solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0])],
+        [solvers.Room("R0", 10)],
+    )
+    timetable = solvers.solve_timetable(
+        problem,
+        solvers.solve_slots_aco,
+        solvers.AcoParams(num_iters=5, num_ants=1),
+        solvers.EvalParams(),
+        callback=lambda *_: 0,
+    )
+
+    assert timetable.slots.stopped_early
+    assert timetable.slots.iterations == 1
+
+
 def test_pipeline_cancellation_during_local_search_stops_early_and_assigns_rooms(
     large_problem_data,
 ):

@@ -18,8 +18,6 @@
 namespace cetp::slots::local_search {
 namespace {
 
-constexpr double EPSILON = SearchRun::MIN_IMPROVEMENT;
-
 void run_local_search_loop(
     SlotState& state,
     const Params& params,
@@ -45,7 +43,8 @@ void run_local_search_loop(
 
     const std::optional<NeighborhoodMove> move =
         sample_neighborhood_move(state, params.move_probabilities(), random_engine);
-    if (move.has_value() && move->delta < -EPSILON) {
+    const double tolerance = SearchRun::improvement_tolerance(state.penalty());
+    if (move.has_value() && move->delta < -tolerance) {
       apply_neighborhood_move(state, *move);
       consecutive_failures = 0;
       ++improvements;

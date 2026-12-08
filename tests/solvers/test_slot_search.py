@@ -1222,6 +1222,20 @@ def test_improve_slots_tabu_rejects_invalid_schedule():
             solvers.improve_slots_tabu(problem, bad_schedule, tabu_params, eval_params)
 
 
+def test_improve_slots_tabu_zero_iterations_returns_initial_schedule():
+    exam = solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0])
+    problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
+
+    result = solvers.improve_slots_tabu(
+        problem, [0], solvers.TabuParams(num_iters=0), solvers.EvalParams()
+    )
+
+    assert result.found
+    assert result.iterations == 0
+    assert result.schedule == [0]
+    assert len(result.history) == 1
+
+
 def test_improve_slots_tabu_improves_suboptimal_schedule(large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)

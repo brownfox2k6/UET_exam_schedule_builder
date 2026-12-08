@@ -109,7 +109,7 @@ def test_local_search_set_move_probs_rejects_sum_above_one_without_mutating():
 
 @pytest.mark.parametrize(
     "field,value",
-    [("num_iters", 0), ("num_iters", -1)]
+    [("num_iters", -1)]
     + [
         ("min_tenure", -1),
         ("min_tenure", 16),
@@ -243,6 +243,20 @@ def test_gd_set_move_probs_rejects_sum_above_one_without_mutating():
     with pytest.raises(ValueError, match="sum to <= 1.0"):
         params.set_move_probs(0.6, 0.5)
     assert (params.prob_1_move, params.prob_kempe) == (0.3, 0.5)
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        pytest.param(lambda: solvers.TabuParams(num_iters=-1), id="tabu"),
+        pytest.param(lambda: solvers.SaParams(cooling_rate=1.0), id="sa"),
+        pytest.param(lambda: solvers.LahcParams(history_length=0), id="lahc"),
+        pytest.param(lambda: solvers.GdParams(flexibility=1.1), id="great-deluge"),
+    ],
+)
+def test_metaheuristic_param_kwargs_constructors_reject_invalid_values(factory):
+    with pytest.raises(ValueError):
+        factory()
 
 
 def test_unbounded_slot_solvers_require_time_limit_or_callback():

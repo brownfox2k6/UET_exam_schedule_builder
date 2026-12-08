@@ -1,8 +1,10 @@
 #include "slots/great_deluge/great_deluge.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <random>
+#include <stdexcept>
 
 #include "evaluation/params.hpp"
 #include "problem_data.hpp"
@@ -16,11 +18,6 @@
 #include "utils/vector.hpp"
 
 namespace cetp::slots::great_deluge {
-namespace {
-
-constexpr double EPSILON = SearchRun::MIN_IMPROVEMENT;
-
-}  // namespace
 
 auto improve(
     const ProblemData& problem,
@@ -55,6 +52,9 @@ auto improve(
       ) -> bool {
         if (!initial_level.has_value()) {
           initial_level = initial_level_factor * state.penalty();
+          if (!std::isfinite(*initial_level)) {
+            throw std::overflow_error("GD initial water level must be finite");
+          }
         }
         if (!move.has_value()) {
           return false;
@@ -65,7 +65,8 @@ auto improve(
         const double candidate_penalty = current_penalty + move->delta;
         const double acceptance_level =
             water_level + (flexibility * (current_penalty - water_level));
-        if (move->delta <= EPSILON || candidate_penalty <= acceptance_level + EPSILON) {
+        const double tolerance = SearchRun::improvement_tolerance(acceptance_level);
+        if (move->delta <= 0.0 || candidate_penalty <= acceptance_level + tolerance) {
           apply_neighborhood_move(state, *move);
           return true;
         }

@@ -17,11 +17,6 @@
 #include "utils/vector.hpp"
 
 namespace cetp::slots::late_acceptance {
-namespace {
-
-constexpr double EPSILON = SearchRun::MIN_IMPROVEMENT;
-
-}  // namespace
 
 auto improve(
     const ProblemData& problem,
@@ -61,8 +56,9 @@ auto improve(
         if (move.has_value()) {
           const double current_penalty = state.penalty();
           const double candidate_penalty = current_penalty + move->delta;
-          if (move->delta <= EPSILON
-              || candidate_penalty <= fitness_history[history_index] + EPSILON) {
+          const double threshold = fitness_history[history_index];
+          const double tolerance = SearchRun::improvement_tolerance(threshold);
+          if (move->delta <= 0.0 || candidate_penalty <= threshold + tolerance) {
             apply_neighborhood_move(state, *move);
             accepted = true;
           }

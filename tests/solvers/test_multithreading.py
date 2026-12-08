@@ -285,6 +285,44 @@ def test_concurrent_python_threads_share_problem_data_deterministically(
     assert concurrent == expected
 
 
+@pytest.mark.parametrize(
+    ("improver", "params"),
+    [
+        pytest.param(
+            solvers.improve_slots_sa,
+            solvers.SaParams(num_iters=30),
+            id="simulated-annealing",
+        ),
+        pytest.param(
+            solvers.improve_slots_lahc,
+            solvers.LahcParams(num_iters=30),
+            id="late-acceptance",
+        ),
+        pytest.param(
+            solvers.improve_slots_gd,
+            solvers.GdParams(num_iters=30),
+            id="great-deluge",
+        ),
+    ],
+)
+def test_concurrent_metaheuristics_share_problem_data_deterministically(
+    shared_problem_and_schedule, improver, params
+):
+    problem, schedule = shared_problem_and_schedule
+    eval_params = solvers.EvalParams()
+    seeds = [11, 22, 33, 44]
+
+    def run(seed):
+        result = improver(problem, schedule, params, eval_params, base_seed=seed)
+        return result.schedule, result.penalty, result.iterations
+
+    expected = [run(seed) for seed in seeds]
+    with ThreadPoolExecutor(max_workers=len(seeds)) as executor:
+        concurrent = list(executor.map(run, seeds))
+
+    assert concurrent == expected
+
+
 @pytest.mark.parametrize("pipeline_mode", ["construct_tabu", "aco_ls"])
 def test_concurrent_solve_timetable_pipelines_are_deterministic(
     pipeline_mode, shared_problem_and_schedule

@@ -35,6 +35,10 @@ class SearchRun {
 public:
   static constexpr double MIN_IMPROVEMENT = 1e-12;
 
+  [[nodiscard]] static auto improvement_tolerance(double reference) noexcept -> double {
+    return std::max(MIN_IMPROVEMENT, MIN_IMPROVEMENT * std::abs(reference));
+  }
+
   SearchRun(
       const evaluation::SlotEvaluator& evaluator,
       const SearchBudget& budget,
@@ -123,12 +127,13 @@ public:
    */
   auto record_candidate(SlotState& state) -> bool {
     const bool is_first_incumbent = !has_incumbent();
-    if (!is_first_incumbent && state.penalty() >= best_penalty_ - MIN_IMPROVEMENT) {
+    const double tolerance = improvement_tolerance(best_penalty_);
+    if (!is_first_incumbent && state.penalty() >= best_penalty_ - tolerance) {
       return false;
     }
     const double exact_penalty = evaluator_->evaluate_schedule(state.assigned_slots());
     state.sync_penalty(exact_penalty);
-    if (!is_first_incumbent && exact_penalty >= best_penalty_ - MIN_IMPROVEMENT) {
+    if (!is_first_incumbent && exact_penalty >= best_penalty_ - tolerance) {
       return false;
     }
     best_schedule_ = state.assigned_slots();

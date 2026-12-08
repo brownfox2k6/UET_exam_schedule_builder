@@ -100,7 +100,7 @@ private:
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> num_iters_ = 10'000;  // Max SA iterations (nullopt = budget-only)
   double initial_temp_ = 100.0;            // Starting Metropolis temperature
-  double cooling_rate_ = 0.999;            // Geometric cooling factor per iteration
+  double cooling_rate_ = 0.999;            // Geometric factor per iteration when num_iters is set
   double min_temp_ = 1e-3;                 // Minimum temperature floor
   MoveProbabilities move_probabilities_{.prob_1_move = 0.7, .prob_kempe = 0.15};
   // NOLINTEND(*-magic-numbers)
