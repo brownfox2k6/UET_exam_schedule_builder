@@ -86,7 +86,7 @@ template <SingleMoveStepPolicy StepPolicy>
     uint64_t base_seed,
     const SlotProgressCallback& callback,
     std::string_view parameter_label,
-    StepPolicy&& step_policy,
+    StepPolicy step_policy,
     PollingOptions polling = DEFAULT_TRAJECTORY_POLLING
 ) -> SlotResult {
   validate_stopping_condition(num_iters.has_value(), budget, bool(callback), parameter_label);
@@ -100,8 +100,7 @@ template <SingleMoveStepPolicy StepPolicy>
       callback,
       polling,
       [&](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
-        for (int64_t iteration = 0; !num_iters.has_value() || iteration < *num_iters;
-             ++iteration) {
+        for (int64_t iteration = 0; !num_iters.has_value() || iteration < *num_iters; ++iteration) {
           if (run.check_budget()) {
             break;
           }

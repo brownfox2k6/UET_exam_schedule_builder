@@ -94,8 +94,10 @@ public:
   }
 
   /** Fraction of active iteration/time budget consumed so far, clamped to [0, 1]. */
-  [[nodiscard]] auto budget_progress(int64_t iteration, std::optional<int> max_iterations)
-      const noexcept -> double {
+  [[nodiscard]] auto budget_progress(
+      int64_t iteration,
+      std::optional<int> max_iterations
+  ) const noexcept -> double {
     double fraction = 0.0;
     if (max_iterations.has_value() && *max_iterations > 0) {
       fraction = double(iteration) / double(*max_iterations);
