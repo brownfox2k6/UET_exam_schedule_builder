@@ -111,6 +111,8 @@ def test_solver_param_defaults_kwargs_and_copying():
     )
     assert solvers.LsParams(max_improvements=None, patience=None).patience is None
     assert solvers.TabuParams(num_iters=None).num_iters is None
+    assert solvers.SaParams(num_iters=None).num_iters is None
+    assert solvers.SaParams(num_iters=0).num_iters == 0
 
     ls_custom = solvers.LsParams(
         prob_1_move=0.2, prob_kempe=0.8, max_improvements=5, patience=20
@@ -188,6 +190,50 @@ def test_tabu_params_defaults_kwargs_and_copying():
             copied.prob_1_move,
             copied.prob_kempe,
         ) == (50, 2, 4, 0, 0.6, 0.2)
+
+
+def test_sa_params_defaults_kwargs_and_copying():
+    sa_params = solvers.SaParams()
+    assert (
+        sa_params.num_iters,
+        sa_params.initial_temp,
+        sa_params.cooling_rate,
+        sa_params.min_temp,
+        sa_params.prob_1_move,
+        sa_params.prob_kempe,
+    ) == (10_000, 100.0, 0.999, 1e-3, 0.7, 0.15)
+    assert {"SaParams", "improve_slots_sa"}.issubset(solvers.__all__)
+
+    # Order-independent temperature kwargs and boundary initial_temp == min_temp.
+    low_temp = solvers.SaParams(initial_temp=0.0005, min_temp=0.0001)
+    assert (low_temp.initial_temp, low_temp.min_temp) == (0.0005, 0.0001)
+    high_temp = solvers.SaParams(initial_temp=500.0, min_temp=200.0)
+    assert (high_temp.initial_temp, high_temp.min_temp) == (500.0, 200.0)
+    equal_temp = solvers.SaParams(initial_temp=10.0, min_temp=10.0)
+    assert (equal_temp.initial_temp, equal_temp.min_temp) == (10.0, 10.0)
+
+    sa_custom = solvers.SaParams(
+        num_iters=250,
+        initial_temp=25.0,
+        cooling_rate=0.95,
+        min_temp=0.05,
+        prob_1_move=0.6,
+        prob_kempe=0.2,
+    )
+    sa_copy = copy.copy(sa_custom)
+    sa_deep_copy = copy.deepcopy(sa_custom)
+    sa_custom.num_iters = 999
+    sa_custom.set_temp_bounds(1.0, 50.0)
+    sa_custom.set_move_probs(0.1, 0.1)
+    for copied in (sa_copy, sa_deep_copy):
+        assert (
+            copied.num_iters,
+            copied.initial_temp,
+            copied.cooling_rate,
+            copied.min_temp,
+            copied.prob_1_move,
+            copied.prob_kempe,
+        ) == (250, 25.0, 0.95, 0.05, 0.6, 0.2)
 
 
 def test_returned_collections_are_defensive_copies():

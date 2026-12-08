@@ -145,6 +145,58 @@ def test_tabu_set_move_probs_rejects_sum_above_one_without_mutating():
     assert (params.prob_1_move, params.prob_kempe) == (0.3, 0.5)
 
 
+@pytest.mark.parametrize(
+    "field,value",
+    [("num_iters", -1)]
+    + [
+        ("initial_temp", value)
+        for value in (0.0, -1.0, 1e-4, float("nan"), float("inf"))
+    ]
+    + [
+        ("cooling_rate", value)
+        for value in (0.0, -0.1, 1.0, 1.1, float("nan"), float("inf"))
+    ]
+    + [
+        ("min_temp", value)
+        for value in (0.0, -1.0, 200.0, float("nan"), float("inf"))
+    ]
+    + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
+    + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],
+)
+def test_sa_params_rejects_invalid_values_without_mutating(field, value):
+    params = solvers.SaParams()
+    previous = getattr(params, field)
+    with pytest.raises(ValueError, match=field):
+        setattr(params, field, value)
+    assert getattr(params, field) == previous
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        (0.0, 10.0),
+        (-1.0, 10.0),
+        (10.0, 5.0),
+        (float("nan"), 10.0),
+        (1.0, float("inf")),
+    ],
+)
+def test_sa_set_temp_bounds_rejects_invalid_ranges_without_mutating(bounds):
+    params = solvers.SaParams()
+    params.set_temp_bounds(0.5, 50.0)
+    with pytest.raises(ValueError, match="temp"):
+        params.set_temp_bounds(*bounds)
+    assert (params.min_temp, params.initial_temp) == (0.5, 50.0)
+
+
+def test_sa_set_move_probs_rejects_sum_above_one_without_mutating():
+    params = solvers.SaParams()
+    params.set_move_probs(0.3, 0.5)
+    with pytest.raises(ValueError, match="sum to <= 1.0"):
+        params.set_move_probs(0.6, 0.5)
+    assert (params.prob_1_move, params.prob_kempe) == (0.3, 0.5)
+
+
 def test_unbounded_slot_solvers_require_time_limit_or_callback():
     exam = make_exam(0, 3, ["R0"], [0])
     problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
@@ -168,11 +220,19 @@ def test_unbounded_slot_solvers_require_time_limit_or_callback():
             problem, [0], solvers.TabuParams(num_iters=None), eval_params
         )
 
+    with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
+        solvers.improve_slots_sa(
+            problem, [0], solvers.SaParams(num_iters=None), eval_params
+        )
+
     assert solvers.improve_slots(
         problem, [0], solvers.LsParams(max_improvements=0, patience=None), eval_params
     ).schedule == [0]
     assert solvers.improve_slots(
         problem, [0], solvers.LsParams(max_improvements=None, patience=5), eval_params
+    ).schedule == [0]
+    assert solvers.improve_slots_sa(
+        problem, [0], solvers.SaParams(num_iters=0), eval_params
     ).schedule == [0]
 
 

@@ -75,6 +75,32 @@ SLOT_IMPROVERS = [
         ),
         id="tabu_search",
     ),
+    pytest.param(
+        SlotImproverSpec(
+            improve_function=solvers.improve_slots_sa,
+            fast_params=lambda: solvers.SaParams(
+                num_iters=1500, initial_temp=50.0, cooling_rate=0.995, min_temp=0.01
+            ),
+            stochastic_params=lambda: solvers.SaParams(
+                num_iters=1500, initial_temp=50.0, cooling_rate=0.995, min_temp=0.01
+            ),
+            long_params=lambda: solvers.SaParams(
+                num_iters=10_000_000,
+                initial_temp=50.0,
+                cooling_rate=0.9999,
+                min_temp=0.01,
+            ),
+            unbounded_params=lambda: solvers.SaParams(
+                num_iters=None,
+                initial_temp=50.0,
+                cooling_rate=0.9995,
+                min_temp=0.01,
+            ),
+            expected_fast_iterations=1500,
+            expected_long_max_iterations=10_000_000,
+        ),
+        id="simulated_annealing",
+    ),
 ]
 
 

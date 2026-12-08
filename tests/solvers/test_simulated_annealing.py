@@ -1,0 +1,183 @@
+"""Behavioral TDD tests for the Simulated Annealing slot improver."""
+
+import pytest
+
+import solvers
+
+from tests.solvers.helpers import DAY, assert_valid_schedule, compute_exact_penalty
+
+
+def _build_local_minimum_pair(suffix: str = "", room: str = "R0") -> list[solvers.Exam]:
+    students = [f"s{suffix}_{index}" for index in range(10)]
+    return [
+        solvers.Exam(
+            f"E0{suffix}",
+            3,
+            [solvers.ExamSection(f"S0{suffix}", students, [room])],
+            [2 * DAY, 5 * DAY],
+        ),
+        solvers.Exam(
+            f"E1{suffix}",
+            3,
+            [solvers.ExamSection(f"S1{suffix}", students, [room])],
+            [DAY, 4 * DAY],
+        ),
+    ]
+
+
+def test_sa_escapes_strict_local_minimum_where_local_search_gets_stuck():
+    exams = _build_local_minimum_pair()
+    rooms = [solvers.Room("R0", 100)]
+    problem = solvers.ProblemData(exams, rooms)
+    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    # Sorted union timestamps: [DAY, 2*DAY, 4*DAY, 5*DAY].
+    # Initial [1, 2] sits at gap=2 days (exact penalty 15.0). Both feasible single
+    # moves ([3, 2] and [1, 0]) sit at gap=1 day (penalty 30.0, delta=+15.0), swaps are
+    # infeasible, and the global optimum [3, 0] sits at gap=4 days (penalty 3.75).
+    initial_schedule = [1, 2]
+
+    for ls_params in (
+        solvers.LsParams(
+            prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=1000
+        ),
+        solvers.LsParams(
+            prob_1_move=0.5, prob_kempe=0.25, max_improvements=100, patience=1000
+        ),
+    ):
+        stuck = solvers.improve_slots(
+            problem, initial_schedule, ls_params, eval_params, base_seed=42
+        )
+        assert stuck.found
+        assert stuck.schedule == initial_schedule
+        assert stuck.penalty == pytest.approx(15.0)
+
+    frozen = solvers.improve_slots_sa(
+        problem,
+        initial_schedule,
+        solvers.SaParams(
+            num_iters=500,
+            initial_temp=1e-6,
+            cooling_rate=0.99,
+            min_temp=1e-6,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert frozen.found
+    assert frozen.iterations == 500
+    assert frozen.schedule == initial_schedule
+    assert frozen.penalty == pytest.approx(15.0)
+
+    warm = solvers.improve_slots_sa(
+        problem,
+        initial_schedule,
+        solvers.SaParams(
+            num_iters=500,
+            initial_temp=20.0,
+            cooling_rate=0.99,
+            min_temp=1.0,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert warm.found
+    assert warm.iterations == 500
+    assert warm.schedule == [3, 0]
+    assert warm.penalty == pytest.approx(3.75)
+    assert_valid_schedule(problem, exams, warm.schedule)
+    assert warm.penalty == pytest.approx(
+        compute_exact_penalty(problem, exams, warm.schedule, 2.0)
+    )
+
+
+def test_sa_respects_cooling_rate_and_min_temp_floor():
+    exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
+    rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
+    problem = solvers.ProblemData(exams, rooms)
+    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    # Two independent copies of the strict local minimum ([1, 2, 1, 2], penalty 30.0).
+    # Global optimum is [3, 0, 3, 0] (penalty 7.5); escaping only one pair yields 18.75.
+    initial_schedule = [1, 2, 1, 2]
+
+    # Fast quench to min_temp=1e-9 drops T to 0.02 after step 0 (exp(-15/0.02) == 0.0),
+    # so at most one pair can accept the +15.0 uphill move before freezing.
+    quenched = solvers.improve_slots_sa(
+        problem,
+        initial_schedule,
+        solvers.SaParams(
+            num_iters=1000,
+            initial_temp=20.0,
+            cooling_rate=1e-3,
+            min_temp=1e-9,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert quenched.found
+    assert quenched.penalty >= 18.75 - 1e-12
+
+    # Same aggressive cooling_rate clamped by warm min_temp=15.0 sustains uphill jumps.
+    floored = solvers.improve_slots_sa(
+        problem,
+        initial_schedule,
+        solvers.SaParams(
+            num_iters=1000,
+            initial_temp=20.0,
+            cooling_rate=1e-3,
+            min_temp=15.0,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert floored.found
+    assert floored.schedule == [3, 0, 3, 0]
+    assert floored.penalty == pytest.approx(7.5)
+
+    # Slow cooling from the same initial_temp and cold min_temp also reaches global optimum.
+    gradual = solvers.improve_slots_sa(
+        problem,
+        initial_schedule,
+        solvers.SaParams(
+            num_iters=1000,
+            initial_temp=20.0,
+            cooling_rate=0.995,
+            min_temp=1e-9,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert gradual.found
+    assert gradual.schedule == [3, 0, 3, 0]
+    assert gradual.penalty == pytest.approx(7.5)
+
+
+def test_sa_zero_iterations_returns_initial_schedule_without_searching():
+    exams = _build_local_minimum_pair()
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 100)])
+    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots_sa(
+        problem,
+        [1, 2],
+        solvers.SaParams(num_iters=0),
+        eval_params,
+        base_seed=42,
+    )
+    assert result.found
+    assert result.iterations == 0
+    assert not result.stopped_early
+    assert result.schedule == [1, 2]
+    assert result.penalty == pytest.approx(15.0)
+    assert len(result.history) == 1

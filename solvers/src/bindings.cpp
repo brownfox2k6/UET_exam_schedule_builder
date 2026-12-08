@@ -26,6 +26,8 @@
 #include "slots/local_search/local_search.hpp"
 #include "slots/local_search/params.hpp"
 #include "slots/search_budget.hpp"
+#include "slots/simulated_annealing/params.hpp"
+#include "slots/simulated_annealing/simulated_annealing.hpp"
 #include "slots/slot_result.hpp"
 #include "slots/tabu_search/params.hpp"
 #include "slots/tabu_search/tabu_search.hpp"
@@ -58,6 +60,7 @@ namespace rooms = cetp::rooms;
 namespace slots = cetp::slots;
 namespace aco = slots::aco;
 namespace local_search = slots::local_search;
+namespace simulated_annealing = slots::simulated_annealing;
 namespace tabu_search = slots::tabu_search;
 
 auto make_progress_callback(const nb::object& python_callback) -> slots::SlotProgressCallback {
@@ -410,6 +413,61 @@ void bind_params(nb::module_& module) {
   bind_move_probability_methods(tabu_params);
   bind_copy_methods(tabu_params);
 
+  const simulated_annealing::Params default_sa_params;
+  auto sa_params = nb::class_<simulated_annealing::Params>(module, "SaParams")
+                       .def(
+                           "__init__",
+                           // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+                           [](simulated_annealing::Params* self,
+                              std::optional<int> num_iters,
+                              double initial_temp,
+                              double cooling_rate,
+                              double min_temp,
+                              double prob_1_move,
+                              double prob_kempe) -> void {
+                             // NOLINTEND(bugprone-easily-swappable-parameters)
+                             new (self) simulated_annealing::Params();
+                             self->set_num_iters(num_iters);
+                             self->set_temp_bounds(min_temp, initial_temp);
+                             self->set_cooling_rate(cooling_rate);
+                             self->set_move_probs(prob_1_move, prob_kempe);
+                           },
+                           "num_iters"_a = default_sa_params.num_iters(),
+                           "initial_temp"_a = default_sa_params.initial_temp(),
+                           "cooling_rate"_a = default_sa_params.cooling_rate(),
+                           "min_temp"_a = default_sa_params.min_temp(),
+                           "prob_1_move"_a = default_sa_params.prob_1_move(),
+                           "prob_kempe"_a = default_sa_params.prob_kempe()
+                       )
+                       .def_prop_rw(
+                           "num_iters",
+                           &simulated_annealing::Params::num_iters,
+                           &simulated_annealing::Params::set_num_iters
+                       )
+                       .def_prop_rw(
+                           "initial_temp",
+                           &simulated_annealing::Params::initial_temp,
+                           &simulated_annealing::Params::set_initial_temp
+                       )
+                       .def_prop_rw(
+                           "cooling_rate",
+                           &simulated_annealing::Params::cooling_rate,
+                           &simulated_annealing::Params::set_cooling_rate
+                       )
+                       .def_prop_rw(
+                           "min_temp",
+                           &simulated_annealing::Params::min_temp,
+                           &simulated_annealing::Params::set_min_temp
+                       )
+                       .def(
+                           "set_temp_bounds",
+                           &simulated_annealing::Params::set_temp_bounds,
+                           "min_temp"_a,
+                           "initial_temp"_a
+                       );
+  bind_move_probability_methods(sa_params);
+  bind_copy_methods(sa_params);
+
   const rooms::Params default_room_params;
   auto room_params =
       nb::class_<rooms::Params>(module, "RoomAssignmentParams")
@@ -515,6 +573,12 @@ void bind_solvers(nb::module_& module) {
       "improve_slots_tabu",
       &tabu_search::improve,
       "tabu_params"
+  );
+  bind_slot_improver<simulated_annealing::Params>(
+      module,
+      "improve_slots_sa",
+      &simulated_annealing::improve,
+      "sa_params"
   );
 
   module.def(
