@@ -18,6 +18,7 @@ public:
   [[nodiscard]] auto diversification_patience() const noexcept -> std::optional<int> {
     return diversification_patience_;
   }
+  [[nodiscard]] auto reactive_tenure() const noexcept -> bool { return reactive_tenure_; }
   [[nodiscard]] auto move_probabilities() const noexcept -> const MoveProbabilities& {
     return move_probabilities_;
   }
@@ -26,6 +27,9 @@ public:
   }
   [[nodiscard]] auto prob_kempe() const noexcept -> double {
     return move_probabilities_.prob_kempe;
+  }
+  [[nodiscard]] auto guided_prob() const noexcept -> double {
+    return move_probabilities_.guided_prob;
   }
 
   void set_num_iters(std::optional<int> num_iters) {
@@ -101,6 +105,8 @@ public:
     diversification_patience_ = diversification_patience;
   }
 
+  void set_reactive_tenure(bool reactive_tenure) noexcept { reactive_tenure_ = reactive_tenure; }
+
   void set_prob_1_move(double prob_1_move) {
     move_probabilities_.set_prob_1_move(prob_1_move, "Tabu");
   }
@@ -111,6 +117,10 @@ public:
     move_probabilities_.set_both(prob_1_move, prob_kempe, "Tabu");
   }
 
+  void set_guided_prob(double guided_prob) {
+    move_probabilities_.set_guided_prob(guided_prob, "Tabu");
+  }
+
 private:
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> num_iters_ = 500;  // Number of Tabu Search iterations (nullopt = budget-only)
@@ -118,6 +128,7 @@ private:
   int max_tenure_ = 15;                 // Maximum tabu tenure in iterations
   int candidate_list_size_ = 64;        // Sampled candidates per step (0 = full 1-move)
   std::optional<int> diversification_patience_;  // Non-improving steps before restart/perturbation
+  bool reactive_tenure_ = false;                 // Adapt tabu tenure when cycles are detected
   MoveProbabilities move_probabilities_{.prob_1_move = 0.7, .prob_kempe = 0.15};
   // NOLINTEND(*-magic-numbers)
 };

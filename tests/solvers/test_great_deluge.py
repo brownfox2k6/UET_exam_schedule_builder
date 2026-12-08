@@ -264,3 +264,33 @@ def test_gd_nonlinear_decay_and_reheat_patience(large_problem_data):
             problem, exams, first.schedule, helper_params.eval.penalty_decay_base
         )
     )
+
+
+def test_gd_reheat_with_unit_initial_level_factor_and_guided_prob(large_problem_data):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    initial = solvers.construct_slots(
+        problem,
+        solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
+        helper_params.eval,
+        base_seed=42,
+    )
+    assert initial.found
+
+    params = solvers.GdParams(
+        num_iters=1500,
+        initial_level_factor=1.0,
+        reheat_patience=200,
+        guided_prob=0.5,
+    )
+    result = solvers.improve_slots_gd(
+        problem, initial.schedule, params, helper_params.eval, base_seed=42
+    )
+    assert result.found
+    assert result.penalty <= initial.penalty + 1e-12
+    assert_valid_schedule(problem, exams, result.schedule)
+    assert result.penalty == pytest.approx(
+        compute_exact_penalty(
+            problem, exams, result.schedule, helper_params.eval.penalty_decay_base
+        )
+    )

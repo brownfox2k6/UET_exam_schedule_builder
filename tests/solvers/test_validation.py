@@ -687,3 +687,22 @@ def test_extended_metaheuristic_params_reject_invalid_values_without_mutating(
     with pytest.raises(ValueError, match=field):
         setattr(params, field, value)
     assert getattr(params, field) == previous
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        solvers.LsParams,
+        solvers.TabuParams,
+        solvers.SaParams,
+        solvers.LahcParams,
+        solvers.GdParams,
+    ],
+)
+@pytest.mark.parametrize("value", [-0.1, 1.1, float("nan"), float("inf")])
+def test_trajectory_params_reject_invalid_guided_prob_without_mutating(factory, value):
+    params = factory()
+    params.guided_prob = 0.4
+    with pytest.raises(ValueError, match="guided_prob"):
+        params.guided_prob = value
+    assert params.guided_prob == 0.4

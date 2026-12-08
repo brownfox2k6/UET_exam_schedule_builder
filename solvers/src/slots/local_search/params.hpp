@@ -19,6 +19,9 @@ public:
   [[nodiscard]] auto prob_kempe() const noexcept -> double {
     return move_probabilities_.prob_kempe;
   }
+  [[nodiscard]] auto guided_prob() const noexcept -> double {
+    return move_probabilities_.guided_prob;
+  }
   [[nodiscard]] auto max_improvements() const noexcept -> std::optional<int> {
     return max_improvements_;
   }
@@ -33,6 +36,10 @@ public:
 
   void set_move_probs(double prob_1_move, double prob_kempe) {
     move_probabilities_.set_both(prob_1_move, prob_kempe, "LS");
+  }
+
+  void set_guided_prob(double guided_prob) {
+    move_probabilities_.set_guided_prob(guided_prob, "LS");
   }
 
   void set_max_improvements(std::optional<int> max_improvements) {

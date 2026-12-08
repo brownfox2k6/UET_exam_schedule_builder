@@ -1916,3 +1916,81 @@ def test_aco_global_best_stagnation_reset_and_hybrid_local_search(large_problem_
             problem, exams, hybrid_first.schedule, helper_params.eval.penalty_decay_base
         )
     )
+
+
+def test_local_search_systematic_supports_pure_2_swap_mode():
+    rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
+    codes = ["R0", "R1"]
+    exams = [
+        solvers.Exam(
+            "E0", 10, [solvers.ExamSection("S0", ["s01", "s02"], codes)], [0, 9 * DAY]
+        ),
+        solvers.Exam("E1", 10, [solvers.ExamSection("S1", ["s01"], codes)], [10 * DAY]),
+        solvers.Exam(
+            "E2", 1, [solvers.ExamSection("S2", ["s02"], codes)], [0, 9 * DAY]
+        ),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    eval_params = solvers.EvalParams()
+
+    result = solvers.improve_slots(
+        problem,
+        [1, 2, 0],
+        solvers.LsParams(
+            prob_1_move=0.0,
+            prob_kempe=0.0,
+            max_improvements=None,
+            patience=None,
+            systematic=True,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert result.found
+    assert not result.stopped_early
+    assert result.schedule == [0, 2, 1]
+    assert_valid_schedule(problem, exams, result.schedule)
+
+
+def test_tabu_reactive_tenure_delta_table_and_disabled_kempe_diversification(
+    large_problem_data,
+):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    initial = solvers.construct_slots(
+        problem,
+        solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
+        helper_params.eval,
+        base_seed=19,
+    )
+    assert initial.found
+
+    # Exhaustive 1-move uses the O(1) incremental delta table and reactive tenure.
+    exhaustive_params = solvers.TabuParams(
+        num_iters=30,
+        min_tenure=4,
+        max_tenure=8,
+        candidate_list_size=0,
+        prob_1_move=1.0,
+        prob_kempe=0.0,
+        diversification_patience=10,
+        reactive_tenure=True,
+        guided_prob=0.5,
+    )
+    first = solvers.improve_slots_tabu(
+        problem, initial.schedule, exhaustive_params, helper_params.eval, base_seed=42
+    )
+    second = solvers.improve_slots_tabu(
+        problem, initial.schedule, exhaustive_params, helper_params.eval, base_seed=42
+    )
+    assert first.found
+    assert first.iterations == 30
+    assert first.schedule == second.schedule
+    assert first.penalty == second.penalty
+    assert first.penalty <= initial.penalty + 1e-12
+    assert_valid_schedule(problem, exams, first.schedule)
+    assert first.penalty == pytest.approx(
+        compute_exact_penalty(
+            problem, exams, first.schedule, helper_params.eval.penalty_decay_base
+        )
+    )

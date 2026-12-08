@@ -478,3 +478,32 @@ def test_extended_metaheuristic_params_defaults_kwargs_and_copying():
         gd_copy.decay_exponent,
         gd_copy.reheat_patience,
     ) == (0.25, 2.0, 150)
+
+
+def test_guided_prob_reactive_tenure_and_auto_cooling_rate_defaults_and_copying():
+    for factory in (
+        solvers.LsParams,
+        solvers.TabuParams,
+        solvers.SaParams,
+        solvers.LahcParams,
+        solvers.GdParams,
+    ):
+        default_params = factory()
+        assert default_params.guided_prob == 0.0
+        custom = factory(guided_prob=0.6)
+        copied = copy.copy(custom)
+        custom.guided_prob = 0.1
+        assert copied.guided_prob == 0.6
+
+    tabu_default = solvers.TabuParams()
+    assert tabu_default.reactive_tenure is False
+    tabu_custom = solvers.TabuParams(reactive_tenure=True)
+    tabu_copy = copy.deepcopy(tabu_custom)
+    tabu_custom.reactive_tenure = False
+    assert tabu_copy.reactive_tenure is True
+
+    sa_auto_cool = solvers.SaParams(cooling_rate=None)
+    assert sa_auto_cool.cooling_rate is None
+    sa_copy = copy.copy(sa_auto_cool)
+    sa_auto_cool.cooling_rate = 0.95
+    assert sa_copy.cooling_rate is None

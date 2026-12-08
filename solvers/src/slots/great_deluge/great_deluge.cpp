@@ -23,6 +23,7 @@ namespace {
 
 constexpr double FALLBACK_DECAY_RATE = 0.9995;
 constexpr double MIN_PROGRESS_SPAN = 1e-12;
+constexpr double MIN_REHEAT_MULTIPLIER = 1.05;
 
 struct DelugeState {
   // NOLINTBEGIN(*-non-private-*)
@@ -118,8 +119,9 @@ void update_deluge_reheat(DelugeState& deluge, const Params& params, ReheatUpdat
   if (deluge.stagnation_steps < *reheat_patience) {
     return;
   }
+  const double reheat_multiplier = std::max(params.initial_level_factor(), MIN_REHEAT_MULTIPLIER);
   const double reheat_level =
-      std::max(update.water_level, deluge.best_seen_penalty * params.initial_level_factor());
+      std::max(update.water_level, deluge.best_seen_penalty * reheat_multiplier);
   if (std::isfinite(reheat_level)) {
     deluge.segment_start_level = reheat_level;
     deluge.segment_start_progress = update.progress;

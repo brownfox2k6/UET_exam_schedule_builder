@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <random>
+#include <unordered_map>
 
 #include "evaluation/params.hpp"
 #include "problem_data.hpp"
@@ -28,6 +30,91 @@ constexpr int CALLBACK_POLL_MASK = 63;
 constexpr int MAX_SAMPLE_ATTEMPT_MULTIPLIER = 4;
 constexpr int DIVERSIFICATION_PERTURB_MOVES = 3;
 constexpr int DIVERSIFICATION_MAX_ATTEMPTS = 24;
+constexpr double REACTIVE_INCREASE_FACTOR = 1.2;
+constexpr double REACTIVE_DECREASE_FACTOR = 0.9;
+constexpr int REACTIVE_TENURE_CAP_MULTIPLIER = 4;
+constexpr int MIN_REACTIVE_DECAY_WINDOW = 20;
+constexpr size_t MAX_REACTIVE_HISTORY = 4096;
+
+[[nodiscard]] auto mix_exam_slot(int exam, int slot) noexcept -> uint64_t {
+  // NOLINTBEGIN(*-magic-numbers)
+  uint64_t value = (uint64_t(uint32_t(exam)) << 32) ^ uint64_t(uint32_t(slot));
+  value += 0x9e3779b97f4a7c15ULL;
+  value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
+  return value ^ (value >> 31);
+  // NOLINTEND(*-magic-numbers)
+}
+
+[[nodiscard]] auto hash_schedule(const Vector<int>& assigned_slots) noexcept -> uint64_t {
+  uint64_t digest = 0;
+  for (int exam = 0; exam < assigned_slots.size(); ++exam) {
+    digest ^= mix_exam_slot(exam, assigned_slots[exam]);
+  }
+  return digest;
+}
+
+class ReactiveTenure {
+public:
+  ReactiveTenure(const Params& params, int num_exams)
+      : enabled_(params.reactive_tenure()),
+        base_min_(params.min_tenure()),
+        base_max_(params.max_tenure()),
+        upper_cap_(std::max(params.max_tenure() * REACTIVE_TENURE_CAP_MULTIPLIER, num_exams)),
+        current_min_(double(params.min_tenure())),
+        current_max_(double(params.max_tenure())) {}
+
+  [[nodiscard]] auto sample_tenure(std::mt19937& random_engine) const -> int {
+    const int low = std::clamp(int(std::lround(current_min_)), base_min_, upper_cap_);
+    const int high = std::clamp(int(std::lround(current_max_)), low, upper_cap_);
+    return random_int_inclusive(random_engine, low, high);
+  }
+
+  void observe(const Vector<int>& assigned_slots, int64_t iteration) {
+    if (!enabled_) {
+      return;
+    }
+    if (last_seen_.size() >= MAX_REACTIVE_HISTORY) {
+      last_seen_.clear();
+    }
+    const uint64_t digest = hash_schedule(assigned_slots);
+    const auto [entry, inserted] = last_seen_.emplace(digest, iteration);
+    const int64_t cycle_window = std::max<int64_t>(2 * int64_t(std::ceil(current_max_)), 2);
+    if (!inserted && (iteration - entry->second) <= cycle_window) {
+      entry->second = iteration;
+      current_min_ = std::min(double(upper_cap_), std::max(current_min_ + 1.0, current_min_ * REACTIVE_INCREASE_FACTOR));
+      current_max_ = std::min(double(upper_cap_), std::max(current_max_ + 1.0, current_max_ * REACTIVE_INCREASE_FACTOR));
+      steps_without_repeat_ = 0;
+      return;
+    }
+    entry->second = iteration;
+    ++steps_without_repeat_;
+    const int64_t decay_window =
+        std::max<int64_t>(2 * int64_t(base_max_), MIN_REACTIVE_DECAY_WINDOW);
+    if (steps_without_repeat_ >= decay_window) {
+      current_min_ = std::max(double(base_min_), current_min_ * REACTIVE_DECREASE_FACTOR);
+      current_max_ = std::max(double(base_max_), current_max_ * REACTIVE_DECREASE_FACTOR);
+      steps_without_repeat_ = 0;
+    }
+  }
+
+  void reset() {
+    last_seen_.clear();
+    current_min_ = double(base_min_);
+    current_max_ = double(base_max_);
+    steps_without_repeat_ = 0;
+  }
+
+private:
+  bool enabled_ = false;
+  int base_min_ = 0;
+  int base_max_ = 0;
+  int upper_cap_ = 0;
+  double current_min_ = 0.0;
+  double current_max_ = 0.0;
+  int64_t steps_without_repeat_ = 0;
+  std::unordered_map<uint64_t, int64_t> last_seen_;
+};
 
 struct SelectionState {
   // NOLINTBEGIN(*-non-private-*)
@@ -252,7 +339,7 @@ void apply_chosen_move(
     SlotState& state,
     Matrix<int64_t>& tabu_until,
     const SelectionState& selection,
-    const Params& params,
+    ReactiveTenure& reactive_tenure,
     int64_t iteration,
     std::mt19937& random_engine,
     SearchRun& run
@@ -269,14 +356,16 @@ void apply_chosen_move(
   if (chosen == nullptr) {
     return false;
   }
-  const int tenure = random_int_inclusive(random_engine, params.min_tenure(), params.max_tenure());
+  const int tenure = reactive_tenure.sample_tenure(random_engine);
   apply_chosen_move(state, tabu_until, *chosen, *chosen_chain, iteration + int64_t(tenure));
+  reactive_tenure.observe(state.assigned_slots(), iteration);
   return run.record_candidate(state);
 }
 
 void diversify_from_incumbent(
     SlotState& state,
     Matrix<int64_t>& tabu_until,
+    ReactiveTenure& reactive_tenure,
     const SearchRun& run,
     const Params& params,
     std::mt19937& random_engine
@@ -285,13 +374,19 @@ void diversify_from_incumbent(
     state.load(run.best_schedule());
   }
   tabu_until.fill(0);
-  const MoveProbabilities kempe_first{.prob_1_move = 0.0, .prob_kempe = 1.0};
+  reactive_tenure.reset();
+  const bool allow_kempe = params.prob_kempe() > 0.0;
+  const MoveProbabilities kempe_first{
+      .prob_1_move = 0.0,
+      .prob_kempe = 1.0,
+      .guided_prob = params.guided_prob(),
+  };
   int applied = 0;
   for (int attempt = 0;
        attempt < DIVERSIFICATION_MAX_ATTEMPTS && applied < DIVERSIFICATION_PERTURB_MOVES;
        ++attempt) {
-    const MoveProbabilities& probs =
-        attempt < (DIVERSIFICATION_MAX_ATTEMPTS / 2) ? kempe_first : params.move_probabilities();
+    const bool try_kempe = allow_kempe && attempt < (DIVERSIFICATION_MAX_ATTEMPTS / 2);
+    const MoveProbabilities& probs = try_kempe ? kempe_first : params.move_probabilities();
     const std::optional<NeighborhoodMove> move =
         sample_neighborhood_move(state, probs, random_engine);
     if (move.has_value()) {
@@ -304,6 +399,7 @@ void diversify_from_incumbent(
 [[nodiscard]] auto maybe_diversify(
     SlotState& state,
     Matrix<int64_t>& tabu_until,
+    ReactiveTenure& reactive_tenure,
     SearchRun& run,
     const Params& params,
     std::mt19937& random_engine,
@@ -322,7 +418,7 @@ void diversify_from_incumbent(
   if (stagnation_iters < *patience) {
     return false;
   }
-  diversify_from_incumbent(state, tabu_until, run, params, random_engine);
+  diversify_from_incumbent(state, tabu_until, reactive_tenure, run, params, random_engine);
   stagnation_iters = 0;
   return run.record_candidate(state);
 }
@@ -334,7 +430,11 @@ void run_tabu_loop(
     SearchRun& run
 ) {
   const ProblemData& problem = state.problem();
+  if (params.candidate_list_size() == 0) {
+    state.enable_delta_table();
+  }
   Matrix<int64_t> tabu_until(problem.num_exams, problem.num_slots, 0);
+  ReactiveTenure reactive_tenure(params, problem.num_exams);
   SelectionState selection;
   int64_t stagnation_iters = 0;
 
@@ -353,10 +453,25 @@ void run_tabu_loop(
     };
     select_best_candidate(context, params, selection);
 
-    bool improved =
-        commit_selection(state, tabu_until, selection, params, iteration, random_engine, run);
-    improved =
-        maybe_diversify(state, tabu_until, run, params, random_engine, stagnation_iters, improved);
+    bool improved = commit_selection(
+        state,
+        tabu_until,
+        selection,
+        reactive_tenure,
+        iteration,
+        random_engine,
+        run
+    );
+    improved = maybe_diversify(
+        state,
+        tabu_until,
+        reactive_tenure,
+        run,
+        params,
+        random_engine,
+        stagnation_iters,
+        improved
+    );
     if (!run.step_iteration(improved)) {
       break;
     }

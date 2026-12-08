@@ -32,6 +32,12 @@ public:
   SlotEvaluator(const ProblemData& problem, const Params& params);
 
   [[nodiscard]] auto problem() const noexcept -> const ProblemData& { return *problem_; }
+  [[nodiscard]] auto proximity_penalty(int slot_1, int slot_2) const noexcept -> double {
+    return proximity_penalties_[slot_1, slot_2];
+  }
+  [[nodiscard]] auto conflict_weights(int exam) const -> Span<const double> {
+    return conflict_weights_[exam];
+  }
 
   /** Computes the exact total proximity penalty for a complete or partial schedule. */
   [[nodiscard]] auto evaluate_schedule(Span<const int> schedule) const -> double;

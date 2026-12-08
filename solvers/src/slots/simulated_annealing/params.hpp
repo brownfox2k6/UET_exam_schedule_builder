@@ -14,7 +14,9 @@ class Params {
 public:
   [[nodiscard]] auto num_iters() const noexcept -> std::optional<int> { return num_iters_; }
   [[nodiscard]] auto initial_temp() const noexcept -> double { return initial_temp_; }
-  [[nodiscard]] auto cooling_rate() const noexcept -> double { return cooling_rate_; }
+  [[nodiscard]] auto cooling_rate() const noexcept -> std::optional<double> {
+    return cooling_rate_;
+  }
   [[nodiscard]] auto min_temp() const noexcept -> double { return min_temp_; }
   [[nodiscard]] auto auto_initial_temp() const noexcept -> bool { return auto_initial_temp_; }
   [[nodiscard]] auto initial_acceptance_prob() const noexcept -> double {
@@ -32,6 +34,9 @@ public:
   }
   [[nodiscard]] auto prob_kempe() const noexcept -> double {
     return move_probabilities_.prob_kempe;
+  }
+  [[nodiscard]] auto guided_prob() const noexcept -> double {
+    return move_probabilities_.guided_prob;
   }
 
   void set_num_iters(std::optional<int> num_iters) {
@@ -56,10 +61,14 @@ public:
     initial_temp_ = initial_temp;
   }
 
-  void set_cooling_rate(double cooling_rate) {
-    if (!std::isfinite(cooling_rate) || cooling_rate <= 0.0 || cooling_rate >= 1.0) {
+  void set_cooling_rate(std::optional<double> cooling_rate) {
+    if (cooling_rate.has_value()
+        && (!std::isfinite(*cooling_rate) || *cooling_rate <= 0.0 || *cooling_rate >= 1.0)) {
       throw std::invalid_argument(
-          std::format("SA.cooling_rate must be finite and in (0, 1) (got: {})", cooling_rate)
+          std::format(
+              "SA.cooling_rate must be finite and in (0, 1) or None (got: {})",
+              *cooling_rate
+          )
       );
     }
     cooling_rate_ = cooling_rate;
@@ -139,16 +148,20 @@ public:
     move_probabilities_.set_both(prob_1_move, prob_kempe, "SA");
   }
 
+  void set_guided_prob(double guided_prob) {
+    move_probabilities_.set_guided_prob(guided_prob, "SA");
+  }
+
 private:
   // NOLINTBEGIN(*-magic-numbers)
-  std::optional<int> num_iters_ = 10'000;  // Max SA iterations (nullopt = budget-only)
-  double initial_temp_ = 100.0;            // Starting Metropolis temperature
-  double cooling_rate_ = 0.999;            // Geometric factor per iteration when num_iters is set
-  double min_temp_ = 1e-3;                 // Minimum temperature floor
-  bool auto_initial_temp_ = false;         // Calibrate initial_temp from positive delta samples
-  double initial_acceptance_prob_ = 0.8;   // Target acceptance probability for auto_initial_temp
-  std::optional<int> reheat_patience_;     // Non-improving steps before reheating (nullopt = off)
-  double reheat_factor_ = 0.5;             // Fraction of initial_temp restored on reheat
+  std::optional<int> num_iters_ = 10'000;      // Max SA iterations (nullopt = budget-only)
+  double initial_temp_ = 100.0;                // Starting Metropolis temperature
+  std::optional<double> cooling_rate_ = 0.999; // Geometric factor (nullopt = auto from num_iters)
+  double min_temp_ = 1e-3;                     // Minimum temperature floor
+  bool auto_initial_temp_ = false;             // Calibrate initial_temp from positive delta samples
+  double initial_acceptance_prob_ = 0.8;       // Target acceptance probability for auto_initial_temp
+  std::optional<int> reheat_patience_;         // Non-improving steps before reheating (nullopt = off)
+  double reheat_factor_ = 0.5;                 // Fraction of initial_temp restored on reheat
   MoveProbabilities move_probabilities_{.prob_1_move = 0.7, .prob_kempe = 0.15};
   // NOLINTEND(*-magic-numbers)
 };

@@ -68,12 +68,17 @@ void restart_from_incumbent(
   if (run.has_incumbent()) {
     state.load(run.best_schedule());
   }
-  const MoveProbabilities kempe_first{.prob_1_move = 0.0, .prob_kempe = 1.0};
+  const bool allow_kempe = params.prob_kempe() > 0.0;
+  const MoveProbabilities kempe_first{
+      .prob_1_move = 0.0,
+      .prob_kempe = 1.0,
+      .guided_prob = params.guided_prob(),
+  };
   int applied = 0;
   for (int attempt = 0; attempt < RESTART_MAX_ATTEMPTS && applied < RESTART_PERTURB_MOVES;
        ++attempt) {
-    const MoveProbabilities& probs =
-        attempt < (RESTART_MAX_ATTEMPTS / 2) ? kempe_first : params.move_probabilities();
+    const bool try_kempe = allow_kempe && attempt < (RESTART_MAX_ATTEMPTS / 2);
+    const MoveProbabilities& probs = try_kempe ? kempe_first : params.move_probabilities();
     const std::optional<NeighborhoodMove> move =
         sample_neighborhood_move(state, probs, random_engine);
     if (move.has_value()) {

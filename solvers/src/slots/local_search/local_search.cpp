@@ -20,6 +20,8 @@
 namespace cetp::slots::local_search {
 namespace {
 
+constexpr double SWAP_PROB_EPSILON = 1e-12;
+
 struct LoopProgress {
   // NOLINTBEGIN(*-non-private-*)
   std::optional<int> max_improvements;
@@ -120,7 +122,8 @@ void run_stochastic_local_search_loop(
   std::ranges::shuffle(context.candidate_slots, context.random_engine);
 
   for (int new_slot : context.candidate_slots) {
-    if (!can_continue(context.run, context.progress)) {
+    if (context.run.check_budget()) {
+      context.progress.stopped = true;
       return false;
     }
     const double delta = context.state.delta_penalty(exam, new_slot);
@@ -130,8 +133,8 @@ void run_stochastic_local_search_loop(
       record_improvement(context.state, context.run, context.progress);
       return true;
     }
-    record_failure(context.run, context.progress);
   }
+  record_failure(context.run, context.progress);
   return false;
 }
 
@@ -146,7 +149,8 @@ void run_stochastic_local_search_loop(
   std::ranges::shuffle(context.candidate_slots, context.random_engine);
 
   for (int target_slot : context.candidate_slots) {
-    if (!can_continue(context.run, context.progress)) {
+    if (context.run.check_budget()) {
+      context.progress.stopped = true;
       return false;
     }
     const std::optional<double> delta = context.state.prepare_kempe_chain(exam, target_slot);
@@ -156,8 +160,36 @@ void run_stochastic_local_search_loop(
       record_improvement(context.state, context.run, context.progress);
       return true;
     }
-    record_failure(context.run, context.progress);
   }
+  record_failure(context.run, context.progress);
+  return false;
+}
+
+[[nodiscard]] auto try_exam_swap(
+    SystematicContext& context,
+    const Vector<int>& exam_order,
+    int first_index
+) -> bool {
+  const int exam_1 = exam_order[first_index];
+  const int slot_1 = context.state.assigned_slot(exam_1);
+  for (int second_index = first_index + 1; second_index < exam_order.size(); ++second_index) {
+    if (context.run.check_budget()) {
+      context.progress.stopped = true;
+      return false;
+    }
+    const int exam_2 = exam_order[second_index];
+    if (context.state.assigned_slot(exam_2) == slot_1 || !context.state.can_swap(exam_1, exam_2)) {
+      continue;
+    }
+    const double delta = context.state.delta_swap(exam_1, exam_2);
+    const double tolerance = SearchRun::improvement_tolerance(context.state.penalty());
+    if (delta < -tolerance) {
+      context.state.apply_swap(exam_1, exam_2, delta);
+      record_improvement(context.state, context.run, context.progress);
+      return true;
+    }
+  }
+  record_failure(context.run, context.progress);
   return false;
 }
 
@@ -188,6 +220,19 @@ void run_stochastic_local_search_loop(
   return false;
 }
 
+[[nodiscard]] auto run_swap_pass(SystematicContext& context, const Vector<int>& exam_order)
+    -> bool {
+  for (int index = 0; index + 1 < exam_order.size(); ++index) {
+    if (!can_continue(context.run, context.progress)) {
+      return false;
+    }
+    if (try_exam_swap(context, exam_order, index)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void run_systematic_local_search_loop(
     SlotState& state,
     const Params& params,
@@ -197,6 +242,11 @@ void run_systematic_local_search_loop(
   const ProblemData& problem = state.problem();
   const bool allow_1_move = params.prob_1_move() > 0.0;
   const bool allow_kempe = params.prob_kempe() > 0.0;
+  const bool allow_swap = (1.0 - params.prob_1_move() - params.prob_kempe()) > SWAP_PROB_EPSILON;
+  if (allow_1_move) {
+    state.enable_delta_table();
+  }
+
   LoopProgress progress{
       .max_improvements = params.max_improvements(),
       .patience = params.patience(),
@@ -220,6 +270,9 @@ void run_systematic_local_search_loop(
     bool pass_improved = allow_1_move && run_1_move_pass(context, exam_order);
     if (!progress.stopped && !pass_improved && allow_kempe) {
       pass_improved = run_kempe_pass(context, exam_order);
+    }
+    if (!progress.stopped && !pass_improved && allow_swap) {
+      pass_improved = run_swap_pass(context, exam_order);
     }
     if (!pass_improved) {
       break;

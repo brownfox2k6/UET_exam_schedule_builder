@@ -25,6 +25,9 @@ public:
   [[nodiscard]] auto prob_kempe() const noexcept -> double {
     return move_probabilities_.prob_kempe;
   }
+  [[nodiscard]] auto guided_prob() const noexcept -> double {
+    return move_probabilities_.guided_prob;
+  }
 
   void set_num_iters(std::optional<int> num_iters) {
     if (num_iters.has_value() && *num_iters < 0) {
@@ -61,6 +64,10 @@ public:
 
   void set_move_probs(double prob_1_move, double prob_kempe) {
     move_probabilities_.set_both(prob_1_move, prob_kempe, "LAHC");
+  }
+
+  void set_guided_prob(double guided_prob) {
+    move_probabilities_.set_guided_prob(guided_prob, "LAHC");
   }
 
 private:

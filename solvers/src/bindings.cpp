@@ -167,6 +167,7 @@ template <typename Params>
 void bind_move_probability_methods(nb::class_<Params>& bound_class) {
   bound_class.def_prop_rw("prob_1_move", &Params::prob_1_move, &Params::set_prob_1_move)
       .def_prop_rw("prob_kempe", &Params::prob_kempe, &Params::set_prob_kempe)
+      .def_prop_rw("guided_prob", &Params::guided_prob, &Params::set_guided_prob)
       .def("set_move_probs", &Params::set_move_probs, "prob_1_move"_a, "prob_kempe"_a);
 }
 
@@ -364,19 +365,22 @@ void bind_params(nb::module_& module) {
                               double prob_kempe,
                               std::optional<int> max_improvements,
                               std::optional<int> patience,
-                              bool systematic) -> void {
+                              bool systematic,
+                              double guided_prob) -> void {
                              // NOLINTEND(bugprone-easily-swappable-parameters)
                              new (self) local_search::Params();
                              self->set_move_probs(prob_1_move, prob_kempe);
                              self->set_max_improvements(max_improvements);
                              self->set_patience(patience);
                              self->set_systematic(systematic);
+                             self->set_guided_prob(guided_prob);
                            },
                            "prob_1_move"_a = default_local_search_params.prob_1_move(),
                            "prob_kempe"_a = default_local_search_params.prob_kempe(),
                            "max_improvements"_a = default_local_search_params.max_improvements(),
                            "patience"_a = default_local_search_params.patience(),
-                           "systematic"_a = default_local_search_params.systematic()
+                           "systematic"_a = default_local_search_params.systematic(),
+                           "guided_prob"_a = default_local_search_params.guided_prob()
                        )
                        .def_prop_rw(
                            "max_improvements",
@@ -409,7 +413,9 @@ void bind_params(nb::module_& module) {
                  int candidate_list_size,
                  double prob_1_move,
                  double prob_kempe,
-                 std::optional<int> diversification_patience) -> void {
+                 std::optional<int> diversification_patience,
+                 bool reactive_tenure,
+                 double guided_prob) -> void {
                 // NOLINTEND(bugprone-easily-swappable-parameters)
                 new (self) tabu_search::Params();
                 self->set_num_iters(num_iters);
@@ -417,6 +423,8 @@ void bind_params(nb::module_& module) {
                 self->set_candidate_list_size(candidate_list_size);
                 self->set_move_probs(prob_1_move, prob_kempe);
                 self->set_diversification_patience(diversification_patience);
+                self->set_reactive_tenure(reactive_tenure);
+                self->set_guided_prob(guided_prob);
               },
               "num_iters"_a = default_tabu_params.num_iters(),
               "min_tenure"_a = default_tabu_params.min_tenure(),
@@ -424,7 +432,9 @@ void bind_params(nb::module_& module) {
               "candidate_list_size"_a = default_tabu_params.candidate_list_size(),
               "prob_1_move"_a = default_tabu_params.prob_1_move(),
               "prob_kempe"_a = default_tabu_params.prob_kempe(),
-              "diversification_patience"_a = default_tabu_params.diversification_patience()
+              "diversification_patience"_a = default_tabu_params.diversification_patience(),
+              "reactive_tenure"_a = default_tabu_params.reactive_tenure(),
+              "guided_prob"_a = default_tabu_params.guided_prob()
           )
           .def_prop_rw(
               "num_iters",
@@ -451,6 +461,11 @@ void bind_params(nb::module_& module) {
               &tabu_search::Params::diversification_patience,
               &tabu_search::Params::set_diversification_patience
           )
+          .def_prop_rw(
+              "reactive_tenure",
+              &tabu_search::Params::reactive_tenure,
+              &tabu_search::Params::set_reactive_tenure
+          )
           .def(
               "set_tenure_bounds",
               &tabu_search::Params::set_tenure_bounds,
@@ -469,14 +484,15 @@ void bind_params(nb::module_& module) {
               [](simulated_annealing::Params* self,
                  std::optional<int> num_iters,
                  double initial_temp,
-                 double cooling_rate,
+                 std::optional<double> cooling_rate,
                  double min_temp,
                  double prob_1_move,
                  double prob_kempe,
                  bool auto_initial_temp,
                  double initial_acceptance_prob,
                  std::optional<int> reheat_patience,
-                 double reheat_factor) -> void {
+                 double reheat_factor,
+                 double guided_prob) -> void {
                 // NOLINTEND(bugprone-easily-swappable-parameters)
                 new (self) simulated_annealing::Params();
                 self->set_num_iters(num_iters);
@@ -487,6 +503,7 @@ void bind_params(nb::module_& module) {
                 self->set_initial_acceptance_prob(initial_acceptance_prob);
                 self->set_reheat_patience(reheat_patience);
                 self->set_reheat_factor(reheat_factor);
+                self->set_guided_prob(guided_prob);
               },
               "num_iters"_a = default_sa_params.num_iters(),
               "initial_temp"_a = default_sa_params.initial_temp(),
@@ -497,7 +514,8 @@ void bind_params(nb::module_& module) {
               "auto_initial_temp"_a = default_sa_params.auto_initial_temp(),
               "initial_acceptance_prob"_a = default_sa_params.initial_acceptance_prob(),
               "reheat_patience"_a = default_sa_params.reheat_patience(),
-              "reheat_factor"_a = default_sa_params.reheat_factor()
+              "reheat_factor"_a = default_sa_params.reheat_factor(),
+              "guided_prob"_a = default_sa_params.guided_prob()
           )
           .def_prop_rw(
               "num_iters",
@@ -558,19 +576,22 @@ void bind_params(nb::module_& module) {
                                 int history_length,
                                 double prob_1_move,
                                 double prob_kempe,
-                                std::optional<int> restart_patience) -> void {
+                                std::optional<int> restart_patience,
+                                double guided_prob) -> void {
                                // NOLINTEND(bugprone-easily-swappable-parameters)
                                new (self) late_acceptance::Params();
                                self->set_num_iters(num_iters);
                                self->set_history_length(history_length);
                                self->set_move_probs(prob_1_move, prob_kempe);
                                self->set_restart_patience(restart_patience);
+                               self->set_guided_prob(guided_prob);
                              },
                              "num_iters"_a = default_lahc_params.num_iters(),
                              "history_length"_a = default_lahc_params.history_length(),
                              "prob_1_move"_a = default_lahc_params.prob_1_move(),
                              "prob_kempe"_a = default_lahc_params.prob_kempe(),
-                             "restart_patience"_a = default_lahc_params.restart_patience()
+                             "restart_patience"_a = default_lahc_params.restart_patience(),
+                             "guided_prob"_a = default_lahc_params.guided_prob()
                          )
                          .def_prop_rw(
                              "num_iters",
@@ -604,7 +625,8 @@ void bind_params(nb::module_& module) {
                  double prob_kempe,
                  double final_level_factor,
                  double decay_exponent,
-                 std::optional<int> reheat_patience) -> void {
+                 std::optional<int> reheat_patience,
+                 double guided_prob) -> void {
                 // NOLINTEND(bugprone-easily-swappable-parameters)
                 new (self) great_deluge::Params();
                 self->set_num_iters(num_iters);
@@ -614,6 +636,7 @@ void bind_params(nb::module_& module) {
                 self->set_final_level_factor(final_level_factor);
                 self->set_decay_exponent(decay_exponent);
                 self->set_reheat_patience(reheat_patience);
+                self->set_guided_prob(guided_prob);
               },
               "num_iters"_a = default_gd_params.num_iters(),
               "initial_level_factor"_a = default_gd_params.initial_level_factor(),
@@ -622,7 +645,8 @@ void bind_params(nb::module_& module) {
               "prob_kempe"_a = default_gd_params.prob_kempe(),
               "final_level_factor"_a = default_gd_params.final_level_factor(),
               "decay_exponent"_a = default_gd_params.decay_exponent(),
-              "reheat_patience"_a = default_gd_params.reheat_patience()
+              "reheat_patience"_a = default_gd_params.reheat_patience(),
+              "guided_prob"_a = default_gd_params.guided_prob()
           )
           .def_prop_rw(
               "num_iters",

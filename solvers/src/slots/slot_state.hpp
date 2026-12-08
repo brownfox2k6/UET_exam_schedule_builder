@@ -19,8 +19,8 @@ namespace cetp::slots {
  * Mutable Stage-1 feasible schedule state used by slot-scheduling metaheuristics.
  *
  * Encapsulates student-conflict counts, per-exam conflict-free slots, unified Stage-1 capacity
- * loads (pool 0 = global, pools 1+ = restricted room subsets), exact incremental penalty, and
- * single/swap/Kempe-chain move operators.
+ * loads (pool 0 = global, pools 1+ = restricted room subsets), exact incremental penalty, optional
+ * O(1) 1-move delta table, and single/swap/Kempe-chain move operators.
  */
 class SlotState {
 public:
@@ -41,6 +41,7 @@ public:
 
   void reset();
   void load(const Vector<int>& schedule);
+  void enable_delta_table();
 
   void assign(int exam, int slot, double precomputed_delta);
 
@@ -78,6 +79,9 @@ public:
     return available_slots_by_exam_.get_random_option_excluding(exam, current_slot, random_engine);
   }
 
+  /** Current proximity-penalty contribution of `exam` in its assigned slot. */
+  [[nodiscard]] auto exam_penalty(int exam) const -> double;
+
   /** Penalty change of assigning or moving `exam` to `new_slot`. */
   [[nodiscard]] auto delta_penalty(int exam, int new_slot) const -> double;
 
@@ -112,6 +116,9 @@ private:
   };
 
   void invalidate_prepared_kempe() noexcept;
+  void rebuild_delta_table();
+  void update_delta_table_for_exam(int exam, int slot, double sign);
+  void update_slot_tightness(int slot, int pool, SlotLoad previous_load, SlotLoad new_load);
   void place_exam(int exam, int slot);
   void remove_exam(int exam);
   void record_penalty_delta(double delta);
@@ -133,6 +140,12 @@ private:
   Vector<int> assigned_slots_;
   AvailableSet available_slots_by_exam_;
   Matrix<SlotLoad> slot_loads_;
+  Vector<SlotLoad> pool_max_demands_;
+  Vector<int> slot_tight_pools_;
+  int tight_slot_count_ = 0;
+
+  bool delta_table_enabled_ = false;
+  Matrix<double> slot_penalties_;
 
   // NOLINTNEXTLINE(*-magic-numbers)
   static constexpr int64_t RECOMPUTE_PENALTY_MASK = 4095;

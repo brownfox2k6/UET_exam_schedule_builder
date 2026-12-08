@@ -23,10 +23,12 @@ namespace {
 
 constexpr int AUTO_TEMP_SAMPLES = 64;
 constexpr double MIN_PROGRESS_SPAN = 1e-12;
+constexpr double DEFAULT_FALLBACK_COOLING_RATE = 0.999;
 
 struct CoolingState {
   // NOLINTBEGIN(*-non-private-*)
   double effective_initial_temp = 0.0;
+  double effective_cooling_rate = DEFAULT_FALLBACK_COOLING_RATE;
   double log_min_temp = 0.0;
   double temperature = 0.0;
   double segment_start_log_temp = 0.0;
@@ -70,6 +72,21 @@ struct CoolingState {
     return params.initial_temp();
   }
   return std::max(params.min_temp(), calibrated);
+}
+
+[[nodiscard]] auto resolve_cooling_rate(const Params& params, double effective_initial_temp)
+    -> double {
+  if (params.cooling_rate().has_value()) {
+    return *params.cooling_rate();
+  }
+  const std::optional<int> num_iters = params.num_iters();
+  const double min_temp = params.min_temp();
+  if (!num_iters.has_value() || *num_iters <= 0 || effective_initial_temp <= min_temp) {
+    return DEFAULT_FALLBACK_COOLING_RATE;
+  }
+  const double ratio = min_temp / effective_initial_temp;
+  const double derived = std::pow(ratio, 1.0 / double(*num_iters));
+  return std::isfinite(derived) ? std::clamp(derived, 0.0, 1.0) : DEFAULT_FALLBACK_COOLING_RATE;
 }
 
 [[nodiscard]] auto maybe_reheat(
@@ -128,7 +145,7 @@ void update_temperature(
     cooling.temperature = compute_time_temperature(cooling, min_temp, current_time_progress);
     return;
   }
-  cooling.temperature = std::max(min_temp, cooling.temperature * params.cooling_rate());
+  cooling.temperature = std::max(min_temp, cooling.temperature * cooling.effective_cooling_rate);
   if (has_time_limit) {
     const double time_temp = compute_time_temperature(cooling, min_temp, current_time_progress);
     cooling.temperature = std::min(cooling.temperature, time_temp);
@@ -146,6 +163,7 @@ void run_sa_loop(
                                  : params.initial_temp();
   CoolingState cooling{
       .effective_initial_temp = effective_initial_temp,
+      .effective_cooling_rate = resolve_cooling_rate(params, effective_initial_temp),
       .log_min_temp = std::log(params.min_temp()),
       .temperature = effective_initial_temp,
       .segment_start_log_temp = std::log(effective_initial_temp),
