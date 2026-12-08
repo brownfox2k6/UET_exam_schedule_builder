@@ -3,11 +3,12 @@
 import pytest
 
 import solvers
-
 from tests.solvers.helpers import DAY, assert_valid_schedule, compute_exact_penalty
 
 
-def _build_funnel_local_minimum_problem() -> tuple[list[solvers.Exam], solvers.ProblemData]:
+def _build_funnel_local_minimum_problem() -> (
+    tuple[list[solvers.Exam], solvers.ProblemData]
+):
     pair_one_students = [f"s_{index}" for index in range(10)]
     pair_two_students = [f"u_{index}" for index in range(10)]
     exams = [

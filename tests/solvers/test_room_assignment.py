@@ -1,12 +1,11 @@
 """Room allocation contracts, checked against exhaustive search on small problems."""
 
-from itertools import combinations, product
 import random
+from itertools import combinations, product
 
 import pytest
 
 import solvers
-
 from tests.solvers.helpers import (
     TIMESTAMPS,
     Status,

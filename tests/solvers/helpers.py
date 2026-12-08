@@ -1,10 +1,10 @@
 """Shared factories, native crash guards, and exact-oracle helpers for solver tests."""
 
-from pathlib import Path
 import subprocess
 import sys
 import textwrap
 import threading
+from pathlib import Path
 
 import pytest
 

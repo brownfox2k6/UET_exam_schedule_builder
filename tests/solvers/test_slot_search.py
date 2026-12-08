@@ -1,13 +1,12 @@
 """Slot-solver contract suite plus Construction, Evaluator, SlotState, ACO, and LS tests."""
 
+import time
 from dataclasses import dataclass
 from math import inf, isfinite
-import time
 
 import pytest
 
 import solvers
-
 from tests.solvers.helpers import DAY, assert_valid_schedule, compute_exact_penalty
 
 
@@ -51,7 +50,9 @@ SLOT_SOLVERS = [
     pytest.param(
         SlotSolverSpec(
             solve_fn=solvers.construct_slots,
-            fast_params=lambda: solvers.ConstructionParams(candidate_list_size=1, max_retries=10),
+            fast_params=lambda: solvers.ConstructionParams(
+                candidate_list_size=1, max_retries=10
+            ),
             multi_iter_params=lambda: solvers.ConstructionParams(
                 candidate_list_size=3, max_retries=10
             ),
@@ -134,7 +135,9 @@ def test_slot_solver_history_is_monotone_and_matches_result(spec, large_problem_
     def python_callback(iteration, elapsed, best_cost):
         callback_events.append((iteration, elapsed, best_cost))
 
-    result = spec.solve_fn(problem, params, hp.eval, base_seed=999, callback=python_callback)
+    result = spec.solve_fn(
+        problem, params, hp.eval, base_seed=999, callback=python_callback
+    )
 
     assert result.found
     iterations, elapsed_times, callback_penalties = zip(*callback_events)
@@ -189,7 +192,9 @@ def test_slot_solver_callback_cancellation_and_none_return(spec, large_problem_d
         seen_continue.append(iteration)
         return None
 
-    full = spec.solve_fn(problem, params, hp.eval, base_seed=7, callback=continue_callback)
+    full = spec.solve_fn(
+        problem, params, hp.eval, base_seed=7, callback=continue_callback
+    )
     assert not full.stopped_early
     assert seen_continue == list(range(1, full.iterations + 1))
 
@@ -197,8 +202,12 @@ def test_slot_solver_callback_cancellation_and_none_return(spec, large_problem_d
         # Use infeasible multi-retry run to test mid-search cancellation on constructive solvers.
         infeasible = solvers.ProblemData(
             [
-                solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
-                solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]),
+                solvers.Exam(
+                    "E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]
+                ),
+                solvers.Exam(
+                    "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]
+                ),
             ],
             [solvers.Room("R0", 10)],
         )
@@ -227,7 +236,9 @@ def test_slot_solver_callback_cancellation_and_none_return(spec, large_problem_d
         seen_cancel.append(iteration)
         return iteration < 2
 
-    cancelled = spec.solve_fn(problem, params, hp.eval, base_seed=7, callback=cancel_callback)
+    cancelled = spec.solve_fn(
+        problem, params, hp.eval, base_seed=7, callback=cancel_callback
+    )
     assert cancelled.stopped_early
     assert cancelled.iterations == 2
     assert seen_cancel == [1, 2]
@@ -258,14 +269,22 @@ def test_slot_solver_callback_exception_propagates_and_remains_reusable(spec):
 def test_slot_solver_reports_not_found_on_infeasible_problems(spec, case):
     if case == "conflict":
         exams = [
-            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0", "R1"])], [0]),
-            solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0", "R1"])], [0]),
+            solvers.Exam(
+                "E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0", "R1"])], [0]
+            ),
+            solvers.Exam(
+                "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0", "R1"])], [0]
+            ),
         ]
         rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
     elif case == "capacity_seats":
         exams = [
-            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a0", "a1", "a2"], ["R0"])], [0]),
-            solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["b0", "b1", "b2"], ["R0"])], [0]),
+            solvers.Exam(
+                "E0", 3, [solvers.ExamSection("S0", ["a0", "a1", "a2"], ["R0"])], [0]
+            ),
+            solvers.Exam(
+                "E1", 3, [solvers.ExamSection("S1", ["b0", "b1", "b2"], ["R0"])], [0]
+            ),
         ]
         rooms = [solvers.Room("R0", 4)]
     else:
@@ -283,7 +302,9 @@ def test_slot_solver_reports_not_found_on_infeasible_problems(spec, case):
         problem,
         params,
         solvers.EvalParams(),
-        callback=lambda iteration, _elapsed, penalty: progress.append((iteration, penalty)),
+        callback=lambda iteration, _elapsed, penalty: progress.append(
+            (iteration, penalty)
+        ),
     )
     assert not result.found
     assert result.schedule == []
@@ -298,9 +319,18 @@ def test_slot_solver_handles_64bit_boundary_seeds(spec, base_seed):
     rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10), solvers.Room("R2", 10)]
     codes = [r.code for r in rooms]
     exams = [
-        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["s01", "s02"], codes)], [0, DAY, 3 * DAY]),
-        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["s01"], codes)], [0, DAY, 3 * DAY]),
-        solvers.Exam("E2", 3, [solvers.ExamSection("S2", ["s02"], codes)], [0, DAY, 3 * DAY]),
+        solvers.Exam(
+            "E0",
+            3,
+            [solvers.ExamSection("S0", ["s01", "s02"], codes)],
+            [0, DAY, 3 * DAY],
+        ),
+        solvers.Exam(
+            "E1", 3, [solvers.ExamSection("S1", ["s01"], codes)], [0, DAY, 3 * DAY]
+        ),
+        solvers.Exam(
+            "E2", 3, [solvers.ExamSection("S2", ["s02"], codes)], [0, DAY, 3 * DAY]
+        ),
     ]
     problem = solvers.ProblemData(exams, rooms)
     params = spec.fast_params()
@@ -308,7 +338,11 @@ def test_slot_solver_handles_64bit_boundary_seeds(spec, base_seed):
 
     first = spec.solve_fn(problem, params, eval_params, base_seed=base_seed)
     second = spec.solve_fn(problem, params, eval_params, base_seed=base_seed)
-    assert first.found and first.schedule == second.schedule and first.penalty == second.penalty
+    assert (
+        first.found
+        and first.schedule == second.schedule
+        and first.penalty == second.penalty
+    )
     assert_valid_schedule(problem, exams, first.schedule)
 
 
@@ -320,10 +354,16 @@ def test_construct_slots_breaks_equal_cost_ties_randomly_across_seeds():
     # A broken tie-break (like lexicographic pair sort) would always pick slot 0 for every seed.
     exams = [
         solvers.Exam(
-            "E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0, DAY, 2 * DAY, 3 * DAY]
+            "E0",
+            3,
+            [solvers.ExamSection("S0", ["a"], ["R0"])],
+            [0, DAY, 2 * DAY, 3 * DAY],
         ),
         solvers.Exam(
-            "E1", 3, [solvers.ExamSection("S1", ["b"], ["R0"])], [0, DAY, 2 * DAY, 3 * DAY]
+            "E1",
+            3,
+            [solvers.ExamSection("S1", ["b"], ["R0"])],
+            [0, DAY, 2 * DAY, 3 * DAY],
         ),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
@@ -331,7 +371,11 @@ def test_construct_slots_breaks_equal_cost_ties_randomly_across_seeds():
     eval_params = solvers.EvalParams()
 
     chosen_schedules = {
-        tuple(solvers.construct_slots(problem, params, eval_params, base_seed=seed).schedule)
+        tuple(
+            solvers.construct_slots(
+                problem, params, eval_params, base_seed=seed
+            ).schedule
+        )
         for seed in range(20)
     }
     assert len(chosen_schedules) > 1
@@ -385,14 +429,18 @@ def test_local_search_kempe_chain_rejects_ineligible_mid_chain_slot():
     exams = [
         solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["s01"], codes)], [0, DAY]),
         solvers.Exam("E1", 2, [solvers.ExamSection("S1", ["s01", "s12"], codes)], [0]),
-        solvers.Exam("E2", 6, [solvers.ExamSection("S2", ["s12", "s23"], codes)], [0, DAY]),
+        solvers.Exam(
+            "E2", 6, [solvers.ExamSection("S2", ["s12", "s23"], codes)], [0, DAY]
+        ),
         solvers.Exam("E3", 6, [solvers.ExamSection("S3", ["s23"], codes)], [10 * DAY]),
     ]
     problem = solvers.ProblemData(exams, rooms)
     result = solvers.improve_slots(
         problem,
         [1, 0, 1, 2],
-        solvers.LsParams(prob_1_move=0.0, prob_kempe=1.0, max_improvements=10, patience=100),
+        solvers.LsParams(
+            prob_1_move=0.0, prob_kempe=1.0, max_improvements=10, patience=100
+        ),
         solvers.EvalParams(),
         base_seed=42,
     )
@@ -406,7 +454,9 @@ def test_local_search_kempe_chain_respects_stage1_pool_capacity():
     rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
     exams = [
         solvers.Exam("E0", 6, [solvers.ExamSection("S0", ["s01"], ["R0"])], [0, DAY]),
-        solvers.Exam("E1", 6, [solvers.ExamSection("S1", ["s01", "s12"], ["R1"])], [0, DAY]),
+        solvers.Exam(
+            "E1", 6, [solvers.ExamSection("S1", ["s01", "s12"], ["R1"])], [0, DAY]
+        ),
         solvers.Exam("E2", 1, [solvers.ExamSection("S2", ["s2"], ["R0"])], [DAY]),
         solvers.Exam("E3", 6, [solvers.ExamSection("S3", ["s12"], ["R1"])], [10 * DAY]),
     ]
@@ -414,7 +464,9 @@ def test_local_search_kempe_chain_respects_stage1_pool_capacity():
     result = solvers.improve_slots(
         problem,
         [0, 1, 1, 2],
-        solvers.LsParams(prob_1_move=0.0, prob_kempe=1.0, max_improvements=10, patience=100),
+        solvers.LsParams(
+            prob_1_move=0.0, prob_kempe=1.0, max_improvements=10, patience=100
+        ),
         solvers.EvalParams(),
         base_seed=42,
     )
@@ -427,8 +479,12 @@ def test_local_search_kempe_operator_escapes_1_move_and_2_swap_dead_end():
     codes = ["R0", "R1"]
     exams = [
         solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["s01"], codes)], [0, DAY]),
-        solvers.Exam("E1", 2, [solvers.ExamSection("S1", ["s01", "s12"], codes)], [0, DAY]),
-        solvers.Exam("E2", 6, [solvers.ExamSection("S2", ["s12", "s23"], codes)], [0, DAY]),
+        solvers.Exam(
+            "E1", 2, [solvers.ExamSection("S1", ["s01", "s12"], codes)], [0, DAY]
+        ),
+        solvers.Exam(
+            "E2", 6, [solvers.ExamSection("S2", ["s12", "s23"], codes)], [0, DAY]
+        ),
         solvers.Exam("E3", 6, [solvers.ExamSection("S3", ["s23"], codes)], [10 * DAY]),
     ]
     problem = solvers.ProblemData(exams, rooms)
@@ -438,7 +494,9 @@ def test_local_search_kempe_operator_escapes_1_move_and_2_swap_dead_end():
     stalled = solvers.improve_slots(
         problem,
         [1, 0, 1, 2],
-        solvers.LsParams(prob_1_move=0.5, prob_kempe=0.0, max_improvements=10, patience=100),
+        solvers.LsParams(
+            prob_1_move=0.5, prob_kempe=0.0, max_improvements=10, patience=100
+        ),
         eval_params,
         base_seed=42,
     )
@@ -448,14 +506,18 @@ def test_local_search_kempe_operator_escapes_1_move_and_2_swap_dead_end():
     improved = solvers.improve_slots(
         problem,
         [1, 0, 1, 2],
-        solvers.LsParams(prob_1_move=0.0, prob_kempe=1.0, max_improvements=10, patience=100),
+        solvers.LsParams(
+            prob_1_move=0.0, prob_kempe=1.0, max_improvements=10, patience=100
+        ),
         eval_params,
         base_seed=42,
     )
     assert improved.schedule == [0, 1, 0, 2]
     assert improved.penalty < stalled.penalty
     assert improved.penalty == pytest.approx(
-        compute_exact_penalty(problem, exams, improved.schedule, eval_params.penalty_decay_base)
+        compute_exact_penalty(
+            problem, exams, improved.schedule, eval_params.penalty_decay_base
+        )
     )
 
 
@@ -539,7 +601,9 @@ def test_aco_log_space_weights_handle_extreme_parameters(tau_bounds, alpha, beta
     assert isfinite(result.penalty)
     assert_valid_schedule(problem, exams, result.schedule)
     assert result.penalty == pytest.approx(
-        compute_exact_penalty(problem, exams, result.schedule, eval_p.penalty_decay_base)
+        compute_exact_penalty(
+            problem, exams, result.schedule, eval_p.penalty_decay_base
+        )
     )
     if beta >= 200.0:
         assert result.schedule == [0, 2]
@@ -587,7 +651,9 @@ def test_aco_solves_tight_graph_coloring_with_multi_section_conflicts():
     assert len(set(result.schedule)) == 3
     assert_valid_schedule(problem, exams, result.schedule)
     assert result.penalty == pytest.approx(
-        compute_exact_penalty(problem, exams, result.schedule, eval_p.penalty_decay_base)
+        compute_exact_penalty(
+            problem, exams, result.schedule, eval_p.penalty_decay_base
+        )
     )
 
 
@@ -598,7 +664,9 @@ def test_aco_respects_stage1_room_pool_capacity_even_when_penalty_favors_packing
         solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0, DAY]),
         solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["b"], ["R0"])], [0, DAY]),
     ]
-    problem = solvers.ProblemData(exams, [solvers.Room("R0", 10), solvers.Room("R1", 50)])
+    problem = solvers.ProblemData(
+        exams, [solvers.Room("R0", 10), solvers.Room("R1", 50)]
+    )
     aco = _make_aco_params(num_iters=5, num_ants=4)
 
     result = solvers.solve_slots_aco(problem, aco, solvers.EvalParams(), base_seed=42)
@@ -611,8 +679,12 @@ def test_scoring_handles_large_64bit_timestamp_gaps_without_overflow():
     far_past = -(10**12)
     far_future = 10**12
     exams = [
-        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [far_past]),
-        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [far_future]),
+        solvers.Exam(
+            "E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [far_past]
+        ),
+        solvers.Exam(
+            "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [far_future]
+        ),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
     penalty = solvers.evaluate_schedule(problem, [0, 1], solvers.EvalParams())
@@ -625,21 +697,39 @@ def test_aco_and_local_search_handle_param_extremes(alpha, beta, rho):
     rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10), solvers.Room("R2", 10)]
     codes = [r.code for r in rooms]
     exams = [
-        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["s01", "s02"], codes)], [0, DAY, 3 * DAY]),
-        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["s01"], codes)], [0, DAY, 3 * DAY]),
-        solvers.Exam("E2", 3, [solvers.ExamSection("S2", ["s02"], codes)], [0, DAY, 3 * DAY]),
+        solvers.Exam(
+            "E0",
+            3,
+            [solvers.ExamSection("S0", ["s01", "s02"], codes)],
+            [0, DAY, 3 * DAY],
+        ),
+        solvers.Exam(
+            "E1", 3, [solvers.ExamSection("S1", ["s01"], codes)], [0, DAY, 3 * DAY]
+        ),
+        solvers.Exam(
+            "E2", 3, [solvers.ExamSection("S2", ["s02"], codes)], [0, DAY, 3 * DAY]
+        ),
     ]
     problem = solvers.ProblemData(exams, rooms)
     eval_p = solvers.EvalParams()
-    aco_p = _make_aco_params(num_iters=3, num_ants=8, max_retries=1, alpha=alpha, beta=beta, rho=rho)
+    aco_p = _make_aco_params(
+        num_iters=3, num_ants=8, max_retries=1, alpha=alpha, beta=beta, rho=rho
+    )
 
     first = solvers.solve_slots_aco(problem, aco_p, eval_p, base_seed=42)
     assert first.found
     assert_valid_schedule(problem, exams, first.schedule)
 
-    ls_first = solvers.improve_slots(problem, first.schedule, solvers.LsParams(), eval_p, base_seed=42)
-    ls_second = solvers.improve_slots(problem, first.schedule, solvers.LsParams(), eval_p, base_seed=42)
-    assert ls_first.schedule == ls_second.schedule and ls_first.penalty == ls_second.penalty
+    ls_first = solvers.improve_slots(
+        problem, first.schedule, solvers.LsParams(), eval_p, base_seed=42
+    )
+    ls_second = solvers.improve_slots(
+        problem, first.schedule, solvers.LsParams(), eval_p, base_seed=42
+    )
+    assert (
+        ls_first.schedule == ls_second.schedule
+        and ls_first.penalty == ls_second.penalty
+    )
     assert ls_first.penalty <= first.penalty + 1e-12
     assert_valid_schedule(problem, exams, ls_first.schedule)
 
@@ -666,7 +756,9 @@ def test_local_search_1_move_improves_schedule_and_matches_exact_penalty():
     assert improved.schedule == [0, 2]
     assert_valid_schedule(problem, exams, improved.schedule)
     assert improved.penalty == pytest.approx(
-        compute_exact_penalty(problem, exams, improved.schedule, eval_p.penalty_decay_base)
+        compute_exact_penalty(
+            problem, exams, improved.schedule, eval_p.penalty_decay_base
+        )
     )
 
 
@@ -674,9 +766,13 @@ def test_local_search_2_swap_improves_conflicting_exams():
     rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
     codes = ["R0", "R1"]
     exams = [
-        solvers.Exam("E0", 10, [solvers.ExamSection("S0", ["s01", "s02"], codes)], [0, 9 * DAY]),
+        solvers.Exam(
+            "E0", 10, [solvers.ExamSection("S0", ["s01", "s02"], codes)], [0, 9 * DAY]
+        ),
         solvers.Exam("E1", 10, [solvers.ExamSection("S1", ["s01"], codes)], [10 * DAY]),
-        solvers.Exam("E2", 1, [solvers.ExamSection("S2", ["s02"], codes)], [0, 9 * DAY]),
+        solvers.Exam(
+            "E2", 1, [solvers.ExamSection("S2", ["s02"], codes)], [0, 9 * DAY]
+        ),
     ]
     problem = solvers.ProblemData(exams, rooms)
     ls = solvers.LsParams()
@@ -685,7 +781,9 @@ def test_local_search_2_swap_improves_conflicting_exams():
     ls.patience = 200
     eval_p = solvers.EvalParams()
 
-    initial_penalty = compute_exact_penalty(problem, exams, [1, 2, 0], eval_p.penalty_decay_base)
+    initial_penalty = compute_exact_penalty(
+        problem, exams, [1, 2, 0], eval_p.penalty_decay_base
+    )
     improved = solvers.improve_slots(problem, [1, 2, 0], ls, eval_p, base_seed=42)
 
     assert improved.found
@@ -693,7 +791,9 @@ def test_local_search_2_swap_improves_conflicting_exams():
     assert improved.penalty < initial_penalty
     assert_valid_schedule(problem, exams, improved.schedule)
     assert improved.penalty == pytest.approx(
-        compute_exact_penalty(problem, exams, improved.schedule, eval_p.penalty_decay_base)
+        compute_exact_penalty(
+            problem, exams, improved.schedule, eval_p.penalty_decay_base
+        )
     )
 
 
@@ -702,8 +802,12 @@ def test_local_search_2_swap_improves_non_conflicting_exams():
     codes = ["R0", "R1"]
     exams = [
         solvers.Exam("E0", 1, [solvers.ExamSection("S0", ["s1", "s2"], codes)], [0]),
-        solvers.Exam("E1", 10, [solvers.ExamSection("S1", ["s1"], codes)], [DAY, 10 * DAY]),
-        solvers.Exam("E2", 1, [solvers.ExamSection("S2", ["s2"], codes)], [DAY, 10 * DAY]),
+        solvers.Exam(
+            "E1", 10, [solvers.ExamSection("S1", ["s1"], codes)], [DAY, 10 * DAY]
+        ),
+        solvers.Exam(
+            "E2", 1, [solvers.ExamSection("S2", ["s2"], codes)], [DAY, 10 * DAY]
+        ),
     ]
     problem = solvers.ProblemData(exams, rooms)
     ls = solvers.LsParams()
@@ -717,7 +821,9 @@ def test_local_search_2_swap_improves_non_conflicting_exams():
     assert improved.schedule == [0, 2, 1]
     assert_valid_schedule(problem, exams, improved.schedule)
     assert improved.penalty == pytest.approx(
-        compute_exact_penalty(problem, exams, improved.schedule, eval_p.penalty_decay_base)
+        compute_exact_penalty(
+            problem, exams, improved.schedule, eval_p.penalty_decay_base
+        )
     )
 
 
@@ -726,33 +832,60 @@ def test_local_search_respects_stage1_capacity_in_moves_and_swaps():
     # would reduce penalty, except slot 2 already holds E_cap (3 students) and R0 has 4 seats.
     rooms = [solvers.Room("R0", 4)]
     exams_move = [
-        solvers.Exam("E_ANCHOR", 4, [solvers.ExamSection("SA", ["s_anc"], ["R0"])], [0]),
-        solvers.Exam("E0", 4, [solvers.ExamSection("S0", ["s_anc", "x1", "x2"], ["R0"])], [DAY, 10 * DAY]),
-        solvers.Exam("E_CAP", 1, [solvers.ExamSection("SC", ["c1", "c2", "c3"], ["R0"])], [10 * DAY]),
+        solvers.Exam(
+            "E_ANCHOR", 4, [solvers.ExamSection("SA", ["s_anc"], ["R0"])], [0]
+        ),
+        solvers.Exam(
+            "E0",
+            4,
+            [solvers.ExamSection("S0", ["s_anc", "x1", "x2"], ["R0"])],
+            [DAY, 10 * DAY],
+        ),
+        solvers.Exam(
+            "E_CAP",
+            1,
+            [solvers.ExamSection("SC", ["c1", "c2", "c3"], ["R0"])],
+            [10 * DAY],
+        ),
     ]
     p_move = solvers.ProblemData(exams_move, rooms)
     ls_move = solvers.LsParams()
     ls_move.prob_1_move = 1.0
     ls_move.max_improvements = 20
     ls_move.patience = 100
-    res_move = solvers.improve_slots(p_move, [0, 1, 2], ls_move, solvers.EvalParams(), base_seed=42)
+    res_move = solvers.improve_slots(
+        p_move, [0, 1, 2], ls_move, solvers.EvalParams(), base_seed=42
+    )
     assert res_move.schedule == [0, 1, 2]
 
     # Swap test: E0 (slot 0, 2 students, pool {R0}) and E1 (slot 1, 2 students, pool {R1})
     # would improve penalty by swapping, except E2 (slot 1, 2 students, pool {R0}) already fills R0!
     rooms_swap = [solvers.Room("R0", 3), solvers.Room("R1", 3)]
     exams_swap = [
-        solvers.Exam("E_ANCHOR", 5, [solvers.ExamSection("SA", ["s0", "s1"], ["R0", "R1"])], [10 * DAY]),
-        solvers.Exam("E0", 5, [solvers.ExamSection("S0", ["s0", "x0"], ["R0"])], [0, 9 * DAY]),
-        solvers.Exam("E1", 1, [solvers.ExamSection("S1", ["s1", "x1"], ["R1"])], [0, 9 * DAY]),
-        solvers.Exam("E2", 1, [solvers.ExamSection("S2", ["c0", "c1"], ["R0"])], [9 * DAY]),
+        solvers.Exam(
+            "E_ANCHOR",
+            5,
+            [solvers.ExamSection("SA", ["s0", "s1"], ["R0", "R1"])],
+            [10 * DAY],
+        ),
+        solvers.Exam(
+            "E0", 5, [solvers.ExamSection("S0", ["s0", "x0"], ["R0"])], [0, 9 * DAY]
+        ),
+        solvers.Exam(
+            "E1", 1, [solvers.ExamSection("S1", ["s1", "x1"], ["R1"])], [0, 9 * DAY]
+        ),
+        solvers.Exam(
+            "E2", 1, [solvers.ExamSection("S2", ["c0", "c1"], ["R0"])], [9 * DAY]
+        ),
     ]
     p_swap = solvers.ProblemData(exams_swap, rooms_swap)
     ls_swap = solvers.LsParams()
     ls_swap.prob_1_move = 0.0
     ls_swap.max_improvements = 20
     ls_swap.patience = 200
-    res_swap = solvers.improve_slots(p_swap, [2, 0, 1, 1], ls_swap, solvers.EvalParams(), base_seed=42)
+    res_swap = solvers.improve_slots(
+        p_swap, [2, 0, 1, 1], ls_swap, solvers.EvalParams(), base_seed=42
+    )
     assert res_swap.schedule == [2, 0, 1, 1]
     assert_valid_schedule(p_swap, exams_swap, res_swap.schedule)
 
@@ -760,10 +893,16 @@ def test_local_search_respects_stage1_capacity_in_moves_and_swaps():
 @pytest.mark.parametrize("prob_1_move", [1.0, 0.0])
 def test_local_search_rejects_flat_zero_delta_moves(prob_1_move):
     exams = [
-        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0", "R1"])], [0, DAY]),
-        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["b"], ["R0", "R1"])], [0, DAY]),
+        solvers.Exam(
+            "E0", 3, [solvers.ExamSection("S0", ["a"], ["R0", "R1"])], [0, DAY]
+        ),
+        solvers.Exam(
+            "E1", 3, [solvers.ExamSection("S1", ["b"], ["R0", "R1"])], [0, DAY]
+        ),
     ]
-    problem = solvers.ProblemData(exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)])
+    problem = solvers.ProblemData(
+        exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)]
+    )
     ls = solvers.LsParams()
     ls.prob_1_move = prob_1_move
     ls.max_improvements = 20
@@ -816,8 +955,12 @@ def test_local_search_2_swap_rejects_swaps_violating_third_party_conflicts_or_fe
     rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
     codes = ["R0", "R1"]
     exams_conflict = [
-        solvers.Exam("E0", 10, [solvers.ExamSection("S0", ["s02", "s03"], codes)], [0, 9 * DAY]),
-        solvers.Exam("E1", 1, [solvers.ExamSection("S1", ["s1_only"], codes)], [0, 9 * DAY]),
+        solvers.Exam(
+            "E0", 10, [solvers.ExamSection("S0", ["s02", "s03"], codes)], [0, 9 * DAY]
+        ),
+        solvers.Exam(
+            "E1", 1, [solvers.ExamSection("S1", ["s1_only"], codes)], [0, 9 * DAY]
+        ),
         solvers.Exam("E2", 1, [solvers.ExamSection("S2", ["s02"], codes)], [9 * DAY]),
         solvers.Exam("E3", 10, [solvers.ExamSection("S3", ["s03"], codes)], [DAY]),
     ]
@@ -828,17 +971,25 @@ def test_local_search_2_swap_rejects_swaps_violating_third_party_conflicts_or_fe
     ls.patience = 200
     eval_p = solvers.EvalParams()
 
-    res_conflict = solvers.improve_slots(problem_conflict, [0, 2, 2, 1], ls, eval_p, base_seed=42)
+    res_conflict = solvers.improve_slots(
+        problem_conflict, [0, 2, 2, 1], ls, eval_p, base_seed=42
+    )
     assert res_conflict.schedule == [0, 2, 2, 1]
     assert_valid_schedule(problem_conflict, exams_conflict, res_conflict.schedule)
 
     exams_infeasible = [
-        solvers.Exam("E0", 10, [solvers.ExamSection("S0", ["s03"], codes)], [0, 9 * DAY]),
-        solvers.Exam("E1", 1, [solvers.ExamSection("S1", ["s1_only"], codes)], [9 * DAY]),
+        solvers.Exam(
+            "E0", 10, [solvers.ExamSection("S0", ["s03"], codes)], [0, 9 * DAY]
+        ),
+        solvers.Exam(
+            "E1", 1, [solvers.ExamSection("S1", ["s1_only"], codes)], [9 * DAY]
+        ),
         solvers.Exam("E3", 10, [solvers.ExamSection("S3", ["s03"], codes)], [DAY]),
     ]
     problem_infeasible = solvers.ProblemData(exams_infeasible, rooms)
-    res_infeasible = solvers.improve_slots(problem_infeasible, [0, 2, 1], ls, eval_p, base_seed=42)
+    res_infeasible = solvers.improve_slots(
+        problem_infeasible, [0, 2, 1], ls, eval_p, base_seed=42
+    )
     assert res_infeasible.schedule == [0, 2, 1]
     assert_valid_schedule(problem_infeasible, exams_infeasible, res_infeasible.schedule)
 
@@ -848,16 +999,22 @@ def test_local_search_respects_budget_limits_and_single_exam_swap_edge_case():
     codes = ["R0", "R1"]
     exams = [
         solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], codes)], [0]),
-        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["a"], codes)], [DAY, 10 * DAY]),
+        solvers.Exam(
+            "E1", 3, [solvers.ExamSection("S1", ["a"], codes)], [DAY, 10 * DAY]
+        ),
         solvers.Exam("E2", 3, [solvers.ExamSection("S2", ["b"], codes)], [0]),
-        solvers.Exam("E3", 3, [solvers.ExamSection("S3", ["b"], codes)], [DAY, 10 * DAY]),
+        solvers.Exam(
+            "E3", 3, [solvers.ExamSection("S3", ["b"], codes)], [DAY, 10 * DAY]
+        ),
     ]
     problem = solvers.ProblemData(exams, rooms)
     eval_p = solvers.EvalParams()
 
     ls_zero = solvers.LsParams()
     ls_zero.max_improvements = 0
-    res_zero = solvers.improve_slots(problem, [0, 1, 0, 1], ls_zero, eval_p, base_seed=1)
+    res_zero = solvers.improve_slots(
+        problem, [0, 1, 0, 1], ls_zero, eval_p, base_seed=1
+    )
     assert res_zero.schedule == [0, 1, 0, 1]
     assert res_zero.penalty == pytest.approx(
         compute_exact_penalty(problem, exams, [0, 1, 0, 1], eval_p.penalty_decay_base)
@@ -871,7 +1028,9 @@ def test_local_search_respects_budget_limits_and_single_exam_swap_edge_case():
     changed = sum(a != b for a, b in zip([0, 1, 0, 1], res_one.schedule))
     assert changed == 1
     assert res_one.penalty == pytest.approx(
-        compute_exact_penalty(problem, exams, res_one.schedule, eval_p.penalty_decay_base)
+        compute_exact_penalty(
+            problem, exams, res_one.schedule, eval_p.penalty_decay_base
+        )
     )
 
     single = solvers.ProblemData(
@@ -886,7 +1045,9 @@ def test_local_search_respects_budget_limits_and_single_exam_swap_edge_case():
     assert res_single.penalty == 0.0
 
 
-def test_local_search_respects_time_budget_and_callback_cancellation(large_problem_data):
+def test_local_search_respects_time_budget_and_callback_cancellation(
+    large_problem_data,
+):
     exams, _, rooms, hp = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
     hp.aco.num_ants = 10
@@ -970,7 +1131,10 @@ def test_penalty_decay_base_steers_local_search_direction():
             [DAY, 2 * DAY],
         ),
         solvers.Exam(
-            "E_RIGHT", 2, [solvers.ExamSection("SR", ["u1", "u2", "u3"], ["R0"])], [4 * DAY]
+            "E_RIGHT",
+            2,
+            [solvers.ExamSection("SR", ["u1", "u2", "u3"], ["R0"])],
+            [4 * DAY],
         ),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
@@ -996,7 +1160,9 @@ def test_zero_conflict_exams_with_disjoint_windows_score_zero_penalty():
     exams = [
         solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [-2 * DAY]),
         solvers.Exam("E1", 2, [solvers.ExamSection("S1", ["b"], ["R0"])], [0]),
-        solvers.Exam("E2", 4, [solvers.ExamSection("S2", ["c"], ["R0"])], [DAY, 2 * DAY]),
+        solvers.Exam(
+            "E2", 4, [solvers.ExamSection("S2", ["c"], ["R0"])], [DAY, 2 * DAY]
+        ),
         solvers.Exam("E3", 1, [solvers.ExamSection("S3", ["d"], ["R0"])], [5 * DAY]),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
@@ -1008,7 +1174,9 @@ def test_zero_conflict_exams_with_disjoint_windows_score_zero_penalty():
     assert aco_res.penalty == 0.0
     assert_valid_schedule(problem, exams, aco_res.schedule)
 
-    ls_res = solvers.improve_slots(problem, aco_res.schedule, solvers.LsParams(), eval_p, base_seed=7)
+    ls_res = solvers.improve_slots(
+        problem, aco_res.schedule, solvers.LsParams(), eval_p, base_seed=7
+    )
     assert ls_res.found
     assert ls_res.penalty == 0.0
     assert_valid_schedule(problem, exams, ls_res.schedule)
@@ -1017,7 +1185,9 @@ def test_zero_conflict_exams_with_disjoint_windows_score_zero_penalty():
 def test_local_search_patience_zero_performs_no_improvements():
     exams = [
         solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
-        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [DAY, 10 * DAY]),
+        solvers.Exam(
+            "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [DAY, 10 * DAY]
+        ),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
     ls = solvers.LsParams()
@@ -1036,8 +1206,12 @@ def test_local_search_patience_zero_performs_no_improvements():
 
 def test_improve_slots_tabu_rejects_invalid_schedule():
     exams = [
-        solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, DAY]),
-        solvers.Exam("E1", 2, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0, DAY]),
+        solvers.Exam(
+            "E0", 2, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, DAY]
+        ),
+        solvers.Exam(
+            "E1", 2, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0, DAY]
+        ),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
     tabu_params = solvers.TabuParams(num_iters=2)
@@ -1074,7 +1248,9 @@ def test_improve_slots_tabu_escapes_strict_local_minimum():
     rooms = [solvers.Room("R0", 30)]
     shared_01 = [f"s{index:02d}" for index in range(10)]
     exams = [
-        solvers.Exam("E0", 1, [solvers.ExamSection("S0", [*shared_01, "s10"], ["R0"])], [0]),
+        solvers.Exam(
+            "E0", 1, [solvers.ExamSection("S0", [*shared_01, "s10"], ["R0"])], [0]
+        ),
         solvers.Exam(
             "E1",
             1,
@@ -1092,7 +1268,9 @@ def test_improve_slots_tabu_escapes_strict_local_minimum():
     eval_params = solvers.EvalParams()
     initial_schedule = [0, 1, 3]
 
-    greedy_params = solvers.LsParams(prob_1_move=1.0, prob_kempe=0.0, max_improvements=20, patience=100)
+    greedy_params = solvers.LsParams(
+        prob_1_move=1.0, prob_kempe=0.0, max_improvements=20, patience=100
+    )
     greedy_result = solvers.improve_slots(
         problem, initial_schedule, greedy_params, eval_params, base_seed=42
     )
@@ -1152,7 +1330,9 @@ def test_improve_slots_tabu_overrides_tabu_via_aspiration_criterion():
         prob_1_move=1.0,
         prob_kempe=0.0,
     )
-    result = solvers.improve_slots_tabu(problem, [0, 1, 3], tabu_params, eval_params, base_seed=42)
+    result = solvers.improve_slots_tabu(
+        problem, [0, 1, 3], tabu_params, eval_params, base_seed=42
+    )
     assert result.found
     assert result.schedule == [0, 3, 1]
     expected = compute_exact_penalty(
@@ -1166,9 +1346,15 @@ def test_improve_slots_tabu_two_swap_and_kempe_neighborhoods():
     e0_students = [f"a{index}" for index in range(6)]
     e1_students = [f"b{index}" for index in range(6)]
     exams_swap = [
-        solvers.Exam("E0", 2, [solvers.ExamSection("S0", e0_students, ["R0"])], [0, DAY]),
-        solvers.Exam("E1", 2, [solvers.ExamSection("S1", e1_students, ["R0"])], [0, DAY]),
-        solvers.Exam("E2", 2, [solvers.ExamSection("S2", e0_students[:2], ["R0"])], [5 * DAY]),
+        solvers.Exam(
+            "E0", 2, [solvers.ExamSection("S0", e0_students, ["R0"])], [0, DAY]
+        ),
+        solvers.Exam(
+            "E1", 2, [solvers.ExamSection("S1", e1_students, ["R0"])], [0, DAY]
+        ),
+        solvers.Exam(
+            "E2", 2, [solvers.ExamSection("S2", e0_students[:2], ["R0"])], [5 * DAY]
+        ),
     ]
     problem_swap = solvers.ProblemData(exams_swap, rooms)
     eval_params = solvers.EvalParams()
@@ -1196,8 +1382,12 @@ def test_improve_slots_tabu_two_swap_and_kempe_neighborhoods():
             [solvers.ExamSection("S0", ["bridge", "c0", "c1"], ["R0"])],
             [0, DAY],
         ),
-        solvers.Exam("E1", 2, [solvers.ExamSection("S1", ["bridge"], ["R0"])], [0, DAY]),
-        solvers.Exam("E2", 2, [solvers.ExamSection("S2", ["c0", "c1"], ["R0"])], [5 * DAY]),
+        solvers.Exam(
+            "E1", 2, [solvers.ExamSection("S1", ["bridge"], ["R0"])], [0, DAY]
+        ),
+        solvers.Exam(
+            "E2", 2, [solvers.ExamSection("S2", ["c0", "c1"], ["R0"])], [5 * DAY]
+        ),
     ]
     problem_kempe = solvers.ProblemData(exams_kempe, [solvers.Room("R0", 20)])
     kempe_only = solvers.TabuParams(
@@ -1221,15 +1411,23 @@ def test_random_1_move_and_kempe_sampling_exclude_current_slot():
     # conflict-free slots (current slot and slot 2); excluding current guarantees improvement
     # in 1 step even with patience=1.
     move_exams = [
-        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, DAY, 10 * DAY]),
-        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0, DAY, 10 * DAY]),
+        solvers.Exam(
+            "E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, DAY, 10 * DAY]
+        ),
+        solvers.Exam(
+            "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0, DAY, 10 * DAY]
+        ),
     ]
     move_problem = solvers.ProblemData(move_exams, [solvers.Room("R0", 10)])
     eval_params = solvers.EvalParams()
-    ls_params = solvers.LsParams(prob_1_move=1.0, prob_kempe=0.0, max_improvements=1, patience=1)
+    ls_params = solvers.LsParams(
+        prob_1_move=1.0, prob_kempe=0.0, max_improvements=1, patience=1
+    )
 
     for seed in range(20):
-        result = solvers.improve_slots(move_problem, [0, 1], ls_params, eval_params, base_seed=seed)
+        result = solvers.improve_slots(
+            move_problem, [0, 1], ls_params, eval_params, base_seed=seed
+        )
         assert result.found
         assert result.iterations == 1
         assert result.schedule in ([2, 1], [0, 2])
@@ -1240,16 +1438,26 @@ def test_random_1_move_and_kempe_sampling_exclude_current_slot():
     # non-current draw produces a strictly improving Kempe move on iteration 1 even with patience=1.
     kempe_rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
     kempe_exams = [
-        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["bridge"], ["R0", "R1"])], [0, DAY]),
         solvers.Exam(
-            "E1", 3, [solvers.ExamSection("S1", ["bridge", "x12"], ["R0", "R1"])], [0, DAY]
+            "E0", 3, [solvers.ExamSection("S0", ["bridge"], ["R0", "R1"])], [0, DAY]
         ),
         solvers.Exam(
-            "E2", 3, [solvers.ExamSection("S2", ["x12"], ["R0", "R1"])], [-DAY, 10 * DAY]
+            "E1",
+            3,
+            [solvers.ExamSection("S1", ["bridge", "x12"], ["R0", "R1"])],
+            [0, DAY],
+        ),
+        solvers.Exam(
+            "E2",
+            3,
+            [solvers.ExamSection("S2", ["x12"], ["R0", "R1"])],
+            [-DAY, 10 * DAY],
         ),
     ]
     kempe_problem = solvers.ProblemData(kempe_exams, kempe_rooms)
-    kempe_params = solvers.LsParams(prob_1_move=0.0, prob_kempe=1.0, max_improvements=1, patience=1)
+    kempe_params = solvers.LsParams(
+        prob_1_move=0.0, prob_kempe=1.0, max_improvements=1, patience=1
+    )
 
     for seed in range(20):
         result = solvers.improve_slots(
@@ -1299,7 +1507,10 @@ def test_local_search_does_not_mark_stopped_early_on_final_allowed_improvement()
         [
             solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
             solvers.Exam(
-                "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [DAY, 10 * DAY]
+                "E1",
+                3,
+                [solvers.ExamSection("S1", ["shared"], ["R0"])],
+                [DAY, 10 * DAY],
             ),
         ],
         [solvers.Room("R0", 10)],
@@ -1323,13 +1534,23 @@ def test_local_search_does_not_mark_stopped_early_on_final_allowed_improvement()
 
     two_pairs = solvers.ProblemData(
         [
-            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0", "R1"])], [0]),
             solvers.Exam(
-                "E1", 3, [solvers.ExamSection("S1", ["a"], ["R0", "R1"])], [DAY, 10 * DAY]
+                "E0", 3, [solvers.ExamSection("S0", ["a"], ["R0", "R1"])], [0]
             ),
-            solvers.Exam("E2", 3, [solvers.ExamSection("S2", ["b"], ["R0", "R1"])], [0]),
             solvers.Exam(
-                "E3", 3, [solvers.ExamSection("S3", ["b"], ["R0", "R1"])], [DAY, 10 * DAY]
+                "E1",
+                3,
+                [solvers.ExamSection("S1", ["a"], ["R0", "R1"])],
+                [DAY, 10 * DAY],
+            ),
+            solvers.Exam(
+                "E2", 3, [solvers.ExamSection("S2", ["b"], ["R0", "R1"])], [0]
+            ),
+            solvers.Exam(
+                "E3",
+                3,
+                [solvers.ExamSection("S3", ["b"], ["R0", "R1"])],
+                [DAY, 10 * DAY],
             ),
         ],
         [solvers.Room("R0", 10), solvers.Room("R1", 10)],
@@ -1457,8 +1678,12 @@ def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
 def test_trajectory_improvers_throttle_progress_callbacks():
     optimal_problem = solvers.ProblemData(
         [
-            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0", "R1"])], [0]),
-            solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["b"], ["R0", "R1"])], [DAY]),
+            solvers.Exam(
+                "E0", 3, [solvers.ExamSection("S0", ["a"], ["R0", "R1"])], [0]
+            ),
+            solvers.Exam(
+                "E1", 3, [solvers.ExamSection("S1", ["b"], ["R0", "R1"])], [DAY]
+            ),
         ],
         [solvers.Room("R0", 10), solvers.Room("R1", 10)],
     )

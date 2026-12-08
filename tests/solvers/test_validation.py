@@ -3,7 +3,6 @@
 import pytest
 
 import solvers
-
 from tests.solvers.helpers import (
     TIMESTAMPS,
     assert_native_rejects,
@@ -156,10 +155,7 @@ def test_tabu_set_move_probs_rejects_sum_above_one_without_mutating():
         ("cooling_rate", value)
         for value in (0.0, -0.1, 1.0, 1.1, float("nan"), float("inf"))
     ]
-    + [
-        ("min_temp", value)
-        for value in (0.0, -1.0, 200.0, float("nan"), float("inf"))
-    ]
+    + [("min_temp", value) for value in (0.0, -1.0, 200.0, float("nan"), float("inf"))]
     + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
     + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],
 )

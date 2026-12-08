@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 
 import solvers
-
 from tests.solvers.helpers import (
     DAY,
     assert_allocation,
@@ -144,9 +143,7 @@ def test_slot_improver_rejects_invalid_schedules(spec):
             solvers.Exam(
                 "E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, DAY]
             ),
-            solvers.Exam(
-                "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]
-            ),
+            solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]),
         ],
         [solvers.Room("R0", 20)],
     )
@@ -437,7 +434,10 @@ def test_slot_improver_handles_64bit_boundary_seeds(spec, base_seed):
     codes = [room.code for room in rooms]
     exams = [
         solvers.Exam(
-            "E0", 3, [solvers.ExamSection("S0", ["s01", "s02"], codes)], [0, DAY, 3 * DAY]
+            "E0",
+            3,
+            [solvers.ExamSection("S0", ["s01", "s02"], codes)],
+            [0, DAY, 3 * DAY],
         ),
         solvers.Exam(
             "E1", 3, [solvers.ExamSection("S1", ["s01"], codes)], [0, DAY, 3 * DAY]

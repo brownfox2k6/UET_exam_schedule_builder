@@ -1,8 +1,8 @@
 """Multithreading, OpenMP parallelism, and GIL-release tests for Python bindings."""
 
-from concurrent.futures import ThreadPoolExecutor
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 

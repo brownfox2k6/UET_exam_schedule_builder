@@ -3,7 +3,6 @@
 import copy
 
 import solvers
-
 from tests.solvers.helpers import DAY
 
 

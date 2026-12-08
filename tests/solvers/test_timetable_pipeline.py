@@ -5,7 +5,6 @@ from math import inf
 import pytest
 
 import solvers
-
 from tests.solvers.helpers import (
     DAY,
     TIMESTAMPS,
@@ -145,7 +144,10 @@ def test_pipeline_cancellation_during_local_search_stops_early_and_assigns_rooms
     assert_valid_schedule(problem, exams, timetable.slots.schedule)
     assert timetable.slots.penalty == pytest.approx(
         compute_exact_penalty(
-            problem, exams, timetable.slots.schedule, helper_params.eval.penalty_decay_base
+            problem,
+            exams,
+            timetable.slots.schedule,
+            helper_params.eval.penalty_decay_base,
         )
     )
     assert timetable.rooms is not None
@@ -775,12 +777,14 @@ def test_solve_timetable_composes_all_constructors_and_improvers(
 ):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
-    slot_constructor, slot_params, improver, improver_params = (
-        _make_stage_components(constructor_kind, improver_kind)
+    slot_constructor, slot_params, improver, improver_params = _make_stage_components(
+        constructor_kind, improver_kind
     )
     seed = 77
 
-    stage_1a = slot_constructor(problem, slot_params, helper_params.eval, base_seed=seed)
+    stage_1a = slot_constructor(
+        problem, slot_params, helper_params.eval, base_seed=seed
+    )
     assert stage_1a.found
     stage_1b = improver(
         problem,
@@ -871,9 +875,7 @@ def test_pipeline_stage_1a_cancellation_skips_improver_and_assigns_rooms(
 ):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
-    _, _, improver, improver_params = _make_stage_components(
-        "construct", improver_kind
-    )
+    _, _, improver, improver_params = _make_stage_components("construct", improver_kind)
     seen_iterations = []
 
     def cancel_after_first(iteration, _elapsed, _penalty):

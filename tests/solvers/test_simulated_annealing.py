@@ -3,7 +3,6 @@
 import pytest
 
 import solvers
-
 from tests.solvers.helpers import DAY, assert_valid_schedule, compute_exact_penalty
 
 
