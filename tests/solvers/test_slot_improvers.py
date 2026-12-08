@@ -118,6 +118,26 @@ SLOT_IMPROVERS = [
         ),
         id="late_acceptance",
     ),
+    pytest.param(
+        SlotImproverSpec(
+            improve_function=solvers.improve_slots_gd,
+            fast_params=lambda: solvers.GdParams(
+                num_iters=1500, initial_level_factor=1.1, flexibility=0.2
+            ),
+            stochastic_params=lambda: solvers.GdParams(
+                num_iters=1500, initial_level_factor=1.1, flexibility=0.2
+            ),
+            long_params=lambda: solvers.GdParams(
+                num_iters=10_000_000, initial_level_factor=1.1, flexibility=0.2
+            ),
+            unbounded_params=lambda: solvers.GdParams(
+                num_iters=None, initial_level_factor=1.1, flexibility=0.2
+            ),
+            expected_fast_iterations=1500,
+            expected_long_max_iterations=10_000_000,
+        ),
+        id="great_deluge",
+    ),
 ]
 
 

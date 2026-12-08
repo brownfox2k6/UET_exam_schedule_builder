@@ -114,6 +114,8 @@ def test_solver_param_defaults_kwargs_and_copying():
     assert solvers.SaParams(num_iters=0).num_iters == 0
     assert solvers.LahcParams(num_iters=None).num_iters is None
     assert solvers.LahcParams(num_iters=0).num_iters == 0
+    assert solvers.GdParams(num_iters=None).num_iters is None
+    assert solvers.GdParams(num_iters=0).num_iters == 0
 
     ls_custom = solvers.LsParams(
         prob_1_move=0.2, prob_kempe=0.8, max_improvements=5, patience=20
@@ -265,6 +267,43 @@ def test_lahc_params_defaults_kwargs_and_copying():
             copied.prob_1_move,
             copied.prob_kempe,
         ) == (250, 25, 0.6, 0.2)
+
+
+def test_gd_params_defaults_kwargs_and_copying():
+    gd_params = solvers.GdParams()
+    assert (
+        gd_params.num_iters,
+        gd_params.initial_level_factor,
+        gd_params.flexibility,
+        gd_params.prob_1_move,
+        gd_params.prob_kempe,
+    ) == (10_000, 1.05, 0.0, 0.7, 0.15)
+    assert {"GdParams", "improve_slots_gd"}.issubset(solvers.__all__)
+
+    boundary = solvers.GdParams(initial_level_factor=1.0, flexibility=1.0)
+    assert (boundary.initial_level_factor, boundary.flexibility) == (1.0, 1.0)
+
+    gd_custom = solvers.GdParams(
+        num_iters=250,
+        initial_level_factor=1.25,
+        flexibility=0.4,
+        prob_1_move=0.6,
+        prob_kempe=0.2,
+    )
+    gd_copy = copy.copy(gd_custom)
+    gd_deep_copy = copy.deepcopy(gd_custom)
+    gd_custom.num_iters = 999
+    gd_custom.initial_level_factor = 2.0
+    gd_custom.flexibility = 0.9
+    gd_custom.set_move_probs(0.1, 0.1)
+    for copied in (gd_copy, gd_deep_copy):
+        assert (
+            copied.num_iters,
+            copied.initial_level_factor,
+            copied.flexibility,
+            copied.prob_1_move,
+            copied.prob_kempe,
+        ) == (250, 1.25, 0.4, 0.6, 0.2)
 
 
 def test_returned_collections_are_defensive_copies():

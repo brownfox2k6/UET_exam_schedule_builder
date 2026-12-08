@@ -1,0 +1,194 @@
+"""Behavioral TDD tests for the Great Deluge and Flex-Deluge slot improver."""
+
+import pytest
+
+import solvers
+from tests.solvers.helpers import DAY, assert_valid_schedule, compute_exact_penalty
+
+
+def _build_local_minimum_pair() -> tuple[list[solvers.Exam], solvers.ProblemData]:
+    students = [f"s_{index}" for index in range(10)]
+    exams = [
+        solvers.Exam(
+            "E0",
+            3,
+            [solvers.ExamSection("S0", students, ["R0"])],
+            [2 * DAY, 5 * DAY],
+        ),
+        solvers.Exam(
+            "E1",
+            3,
+            [solvers.ExamSection("S1", students, ["R0"])],
+            [DAY, 4 * DAY],
+        ),
+    ]
+    return exams, solvers.ProblemData(exams, [solvers.Room("R0", 100)])
+
+
+def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck():
+    exams, problem = _build_local_minimum_pair()
+    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    # Sorted union timestamps: [DAY, 2*DAY, 4*DAY, 5*DAY].
+    # Starting [1, 2] has penalty 15.0; both feasible 1-moves ([3, 2], [1, 0]) sit at
+    # penalty 30.0 (delta = +15.0), and global optimum [3, 0] sits at penalty 3.75.
+    initial_schedule = [1, 2]
+
+    for ls_params in (
+        solvers.LsParams(
+            prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=1000
+        ),
+        solvers.LsParams(
+            prob_1_move=0.5, prob_kempe=0.25, max_improvements=100, patience=1000
+        ),
+    ):
+        stuck = solvers.improve_slots(
+            problem, initial_schedule, ls_params, eval_params, base_seed=42
+        )
+        assert stuck.found
+        assert stuck.schedule == initial_schedule
+        assert stuck.penalty == pytest.approx(15.0)
+
+    # Insufficient water-level headroom (1.5 * 15 = 22.5 < 30.0) stays at [1, 2].
+    low_level = solvers.improve_slots_gd(
+        problem,
+        initial_schedule,
+        solvers.GdParams(
+            num_iters=500,
+            initial_level_factor=1.5,
+            flexibility=0.0,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert low_level.found
+    assert low_level.iterations == 500
+    assert low_level.schedule == initial_schedule
+    assert low_level.penalty == pytest.approx(15.0)
+
+    # Classical GD (flexibility == 0.0) with water_level = 2.2 * 15 = 33.0 >= 30.0 escapes.
+    escaped = solvers.improve_slots_gd(
+        problem,
+        initial_schedule,
+        solvers.GdParams(
+            num_iters=500,
+            initial_level_factor=2.2,
+            flexibility=0.0,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert escaped.found
+    assert escaped.iterations == 500
+    assert escaped.schedule == [3, 0]
+    assert escaped.penalty == pytest.approx(3.75)
+    assert_valid_schedule(problem, exams, escaped.schedule)
+    assert escaped.penalty == pytest.approx(
+        compute_exact_penalty(problem, exams, escaped.schedule, 2.0)
+    )
+
+
+def test_flex_deluge_differs_from_classical_gd_by_tightening_uphill_acceptance():
+    exams, problem = _build_local_minimum_pair()
+    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+    initial_schedule = [1, 2]
+
+    # At water_level = 2.2 * 15 = 33.0:
+    # - classical GD (flexibility=0.0) allows <= 33.0 and escapes over the 30.0 barrier;
+    # - Flex-Deluge (flexibility=0.5) restricts acceptance to <= 33 + 0.5*(15 - 33) = 24.0 < 30.0.
+    tight_flex = solvers.improve_slots_gd(
+        problem,
+        initial_schedule,
+        solvers.GdParams(
+            num_iters=500,
+            initial_level_factor=2.2,
+            flexibility=0.5,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert tight_flex.found
+    assert tight_flex.schedule == initial_schedule
+    assert tight_flex.penalty == pytest.approx(15.0)
+
+    # Raising initial_level_factor to 3.2 gives acceptance level 48 + 0.5*(15 - 48) = 31.5 > 30.0.
+    warm_flex = solvers.improve_slots_gd(
+        problem,
+        initial_schedule,
+        solvers.GdParams(
+            num_iters=500,
+            initial_level_factor=3.2,
+            flexibility=0.5,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert warm_flex.found
+    assert warm_flex.schedule == [3, 0]
+    assert warm_flex.penalty == pytest.approx(3.75)
+    assert_valid_schedule(problem, exams, warm_flex.schedule)
+
+    # flexibility == 1.0 tightens acceptance all the way to current_penalty (no uphill moves).
+    rigid = solvers.improve_slots_gd(
+        problem,
+        initial_schedule,
+        solvers.GdParams(
+            num_iters=500,
+            initial_level_factor=10.0,
+            flexibility=1.0,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert rigid.found
+    assert rigid.schedule == initial_schedule
+    assert rigid.penalty == pytest.approx(15.0)
+
+
+def test_gd_handles_time_budget_decay_and_zero_iterations():
+    exams, problem = _build_local_minimum_pair()
+    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    timed = solvers.improve_slots_gd(
+        problem,
+        [1, 2],
+        solvers.GdParams(
+            num_iters=None,
+            initial_level_factor=2.2,
+            flexibility=0.0,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        eval_params,
+        budget=solvers.SearchBudget(time_limit=0.05),
+        base_seed=42,
+    )
+    assert timed.found
+    assert timed.stopped_early
+    assert timed.schedule == [3, 0]
+    assert timed.penalty == pytest.approx(3.75)
+    assert_valid_schedule(problem, exams, timed.schedule)
+
+    zero_iters = solvers.improve_slots_gd(
+        problem,
+        [1, 2],
+        solvers.GdParams(num_iters=0),
+        eval_params,
+        base_seed=42,
+    )
+    assert zero_iters.found
+    assert zero_iters.iterations == 0
+    assert not zero_iters.stopped_early
+    assert zero_iters.schedule == [1, 2]
+    assert zero_iters.penalty == pytest.approx(15.0)
+    assert len(zero_iters.history) == 1

@@ -23,6 +23,8 @@
 #include "slots/aco/ant_colony.hpp"
 #include "slots/aco/params.hpp"
 #include "slots/construction.hpp"
+#include "slots/great_deluge/great_deluge.hpp"
+#include "slots/great_deluge/params.hpp"
 #include "slots/late_acceptance/late_acceptance.hpp"
 #include "slots/late_acceptance/params.hpp"
 #include "slots/local_search/local_search.hpp"
@@ -61,6 +63,7 @@ namespace evaluation = cetp::evaluation;
 namespace rooms = cetp::rooms;
 namespace slots = cetp::slots;
 namespace aco = slots::aco;
+namespace great_deluge = slots::great_deluge;
 namespace late_acceptance = slots::late_acceptance;
 namespace local_search = slots::local_search;
 namespace simulated_annealing = slots::simulated_annealing;
@@ -505,6 +508,48 @@ void bind_params(nb::module_& module) {
   bind_move_probability_methods(lahc_params);
   bind_copy_methods(lahc_params);
 
+  const great_deluge::Params default_gd_params;
+  auto gd_params = nb::class_<great_deluge::Params>(module, "GdParams")
+                       .def(
+                           "__init__",
+                           // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+                           [](great_deluge::Params* self,
+                              std::optional<int> num_iters,
+                              double initial_level_factor,
+                              double flexibility,
+                              double prob_1_move,
+                              double prob_kempe) -> void {
+                             // NOLINTEND(bugprone-easily-swappable-parameters)
+                             new (self) great_deluge::Params();
+                             self->set_num_iters(num_iters);
+                             self->set_initial_level_factor(initial_level_factor);
+                             self->set_flexibility(flexibility);
+                             self->set_move_probs(prob_1_move, prob_kempe);
+                           },
+                           "num_iters"_a = default_gd_params.num_iters(),
+                           "initial_level_factor"_a = default_gd_params.initial_level_factor(),
+                           "flexibility"_a = default_gd_params.flexibility(),
+                           "prob_1_move"_a = default_gd_params.prob_1_move(),
+                           "prob_kempe"_a = default_gd_params.prob_kempe()
+                       )
+                       .def_prop_rw(
+                           "num_iters",
+                           &great_deluge::Params::num_iters,
+                           &great_deluge::Params::set_num_iters
+                       )
+                       .def_prop_rw(
+                           "initial_level_factor",
+                           &great_deluge::Params::initial_level_factor,
+                           &great_deluge::Params::set_initial_level_factor
+                       )
+                       .def_prop_rw(
+                           "flexibility",
+                           &great_deluge::Params::flexibility,
+                           &great_deluge::Params::set_flexibility
+                       );
+  bind_move_probability_methods(gd_params);
+  bind_copy_methods(gd_params);
+
   const rooms::Params default_room_params;
   auto room_params =
       nb::class_<rooms::Params>(module, "RoomAssignmentParams")
@@ -622,6 +667,12 @@ void bind_solvers(nb::module_& module) {
       "improve_slots_lahc",
       &late_acceptance::improve,
       "lahc_params"
+  );
+  bind_slot_improver<great_deluge::Params>(
+      module,
+      "improve_slots_gd",
+      &great_deluge::improve,
+      "gd_params"
   );
 
   module.def(

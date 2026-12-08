@@ -215,6 +215,36 @@ def test_lahc_set_move_probs_rejects_sum_above_one_without_mutating():
     assert (params.prob_1_move, params.prob_kempe) == (0.3, 0.5)
 
 
+@pytest.mark.parametrize(
+    "field,value",
+    [("num_iters", -1)]
+    + [
+        ("initial_level_factor", value)
+        for value in (0.99, 0.0, -1.0, float("nan"), float("inf"))
+    ]
+    + [
+        ("flexibility", value)
+        for value in (-0.1, 1.1, float("nan"), float("inf"))
+    ]
+    + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
+    + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],
+)
+def test_gd_params_rejects_invalid_values_without_mutating(field, value):
+    params = solvers.GdParams()
+    previous = getattr(params, field)
+    with pytest.raises(ValueError, match=field):
+        setattr(params, field, value)
+    assert getattr(params, field) == previous
+
+
+def test_gd_set_move_probs_rejects_sum_above_one_without_mutating():
+    params = solvers.GdParams()
+    params.set_move_probs(0.3, 0.5)
+    with pytest.raises(ValueError, match="sum to <= 1.0"):
+        params.set_move_probs(0.6, 0.5)
+    assert (params.prob_1_move, params.prob_kempe) == (0.3, 0.5)
+
+
 def test_unbounded_slot_solvers_require_time_limit_or_callback():
     exam = make_exam(0, 3, ["R0"], [0])
     problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
@@ -248,6 +278,11 @@ def test_unbounded_slot_solvers_require_time_limit_or_callback():
             problem, [0], solvers.LahcParams(num_iters=None), eval_params
         )
 
+    with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
+        solvers.improve_slots_gd(
+            problem, [0], solvers.GdParams(num_iters=None), eval_params
+        )
+
     assert solvers.improve_slots(
         problem, [0], solvers.LsParams(max_improvements=0, patience=None), eval_params
     ).schedule == [0]
@@ -259,6 +294,9 @@ def test_unbounded_slot_solvers_require_time_limit_or_callback():
     ).schedule == [0]
     assert solvers.improve_slots_lahc(
         problem, [0], solvers.LahcParams(num_iters=0), eval_params
+    ).schedule == [0]
+    assert solvers.improve_slots_gd(
+        problem, [0], solvers.GdParams(num_iters=0), eval_params
     ).schedule == [0]
 
 
