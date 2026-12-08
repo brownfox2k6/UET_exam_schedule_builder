@@ -29,6 +29,7 @@ auto improve(
 ) -> SlotResult {
   const int history_length = params.history_length();
   Vector<double> fitness_history;
+  int64_t valid_steps = 0;
 
   return run_single_move_trajectory(
       problem,
@@ -40,10 +41,10 @@ auto improve(
       base_seed,
       callback,
       "LAHC.num_iters",
-      [&fitness_history, history_length](
+      [&fitness_history, &valid_steps, history_length](
           SlotState& state,
           const std::optional<NeighborhoodMove>& move,
-          int64_t iteration,
+          int64_t,
           std::mt19937&,
           const SearchRun&
       ) -> bool {
@@ -51,17 +52,20 @@ auto improve(
           fitness_history.assign(history_length, state.penalty());
         }
 
-        const int history_index = int(iteration % int64_t(history_length));
+        if (!move.has_value()) {
+          return false;
+        }
+        const int history_index = int(valid_steps % int64_t(history_length));
+        ++valid_steps;
+
         bool accepted = false;
-        if (move.has_value()) {
-          const double current_penalty = state.penalty();
-          const double candidate_penalty = current_penalty + move->delta;
-          const double threshold = fitness_history[history_index];
-          const double tolerance = SearchRun::improvement_tolerance(threshold);
-          if (move->delta <= 0.0 || candidate_penalty <= threshold + tolerance) {
-            apply_neighborhood_move(state, *move);
-            accepted = true;
-          }
+        const double current_penalty = state.penalty();
+        const double candidate_penalty = current_penalty + move->delta;
+        const double threshold = fitness_history[history_index];
+        const double tolerance = SearchRun::improvement_tolerance(threshold);
+        if (move->delta <= 0.0 || candidate_penalty <= threshold + tolerance) {
+          apply_neighborhood_move(state, *move);
+          accepted = true;
         }
 
         fitness_history[history_index] = std::min(fitness_history[history_index], state.penalty());

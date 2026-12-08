@@ -30,8 +30,10 @@ auto improve(
 ) -> SlotResult {
   const std::optional<int> num_iters = params.num_iters();
   const double initial_level_factor = params.initial_level_factor();
+  const double final_level_factor = params.final_level_factor();
   const double flexibility = params.flexibility();
   std::optional<double> initial_level;
+  double final_level = 0.0;
 
   return run_single_move_trajectory(
       problem,
@@ -43,7 +45,12 @@ auto improve(
       base_seed,
       callback,
       "GD.num_iters",
-      [&initial_level, initial_level_factor, flexibility, num_iters](
+      [&initial_level,
+       &final_level,
+       initial_level_factor,
+       final_level_factor,
+       flexibility,
+       num_iters](
           SlotState& state,
           const std::optional<NeighborhoodMove>& move,
           int64_t iteration,
@@ -51,7 +58,9 @@ auto improve(
           const SearchRun& run
       ) -> bool {
         if (!initial_level.has_value()) {
-          initial_level = initial_level_factor * state.penalty();
+          const double initial_penalty = state.penalty();
+          initial_level = initial_level_factor * initial_penalty;
+          final_level = final_level_factor * initial_penalty;
           if (!std::isfinite(*initial_level)) {
             throw std::overflow_error("GD initial water level must be finite");
           }
@@ -60,7 +69,7 @@ auto improve(
           return false;
         }
         const double progress = run.budget_progress(iteration, num_iters);
-        const double water_level = *initial_level * (1.0 - progress);
+        const double water_level = *initial_level - ((*initial_level - final_level) * progress);
         const double current_penalty = state.penalty();
         const double candidate_penalty = current_penalty + move->delta;
         const double acceptance_level =

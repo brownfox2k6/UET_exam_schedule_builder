@@ -16,6 +16,7 @@ public:
   [[nodiscard]] auto initial_level_factor() const noexcept -> double {
     return initial_level_factor_;
   }
+  [[nodiscard]] auto final_level_factor() const noexcept -> double { return final_level_factor_; }
   [[nodiscard]] auto flexibility() const noexcept -> double { return flexibility_; }
   [[nodiscard]] auto move_probabilities() const noexcept -> const MoveProbabilities& {
     return move_probabilities_;
@@ -48,6 +49,19 @@ public:
     initial_level_factor_ = initial_level_factor;
   }
 
+  void set_final_level_factor(double final_level_factor) {
+    if (!std::isfinite(final_level_factor) || final_level_factor < 0.0
+        || final_level_factor > 1.0) {
+      throw std::invalid_argument(
+          std::format(
+              "GD.final_level_factor must be finite and in [0, 1] (got: {})",
+              final_level_factor
+          )
+      );
+    }
+    final_level_factor_ = final_level_factor;
+  }
+
   void set_flexibility(double flexibility) {
     if (!std::isfinite(flexibility) || flexibility < 0.0 || flexibility > 1.0) {
       throw std::invalid_argument(
@@ -71,6 +85,7 @@ private:
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> num_iters_ = 10'000;  // Max GD/Flex-Deluge iterations (nullopt = budget-only)
   double initial_level_factor_ = 1.05;     // Initial water level multiplier over initial penalty
+  double final_level_factor_ = 0.0;        // Final water level multiplier over initial penalty
   double flexibility_ = 0.0;               // Burke & Bykov flexibility (0 = classical GD)
   MoveProbabilities move_probabilities_{.prob_1_move = 0.7, .prob_kempe = 0.15};
   // NOLINTEND(*-magic-numbers)
