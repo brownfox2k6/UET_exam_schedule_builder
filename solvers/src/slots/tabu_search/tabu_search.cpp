@@ -204,9 +204,7 @@ void run_tabu_loop(
     bool improved = false;
     if (selection.best.has_value()) {
       const int tenure =
-          std::uniform_int_distribution<int>(params.min_tenure(), params.max_tenure())(
-              random_engine
-          );
+          random_int_inclusive(random_engine, params.min_tenure(), params.max_tenure());
       apply_selection(state, tabu_until, selection, iteration + int64_t(tenure));
       improved = run.record_candidate(state);
     }

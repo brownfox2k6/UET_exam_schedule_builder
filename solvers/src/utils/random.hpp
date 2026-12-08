@@ -32,6 +32,13 @@ inline constexpr uint64_t DEFAULT_BASE_SEED = 42;
   return std::uniform_int_distribution<int>(min_value, max_value - 1)(engine);
 }
 
+/** Returns a uniform random integer in the closed interval [min_value, max_value]. */
+[[nodiscard]] inline auto random_int_inclusive(std::mt19937& engine, int min_value, int max_value)
+    -> int {
+  assert(min_value <= max_value);
+  return std::uniform_int_distribution<int>(min_value, max_value)(engine);
+}
+
 /** Returns a uniform random double in the half-open interval [min_value, max_value). */
 [[nodiscard]] inline auto random_double(std::mt19937& engine, double min_value, double max_value)
     -> double {
