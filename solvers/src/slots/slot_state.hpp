@@ -90,6 +90,8 @@ public:
 
   /** Evaluates and caches a Kempe chain swapping `seed_exam` toward `target_slot`. */
   [[nodiscard]] auto prepare_kempe_chain(int seed_exam, int target_slot) -> std::optional<double>;
+  [[nodiscard]] auto prepared_kempe_exams() const -> Span<const int>;
+  [[nodiscard]] auto prepared_kempe_destination_slots() const -> Span<const int>;
   void copy_prepared_kempe_chain(KempeChain& destination) const;
   void apply_prepared_kempe_chain(double precomputed_delta);
   void apply_kempe_chain(const KempeChain& chain, double precomputed_delta);

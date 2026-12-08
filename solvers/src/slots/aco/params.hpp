@@ -18,6 +18,11 @@ public:
   [[nodiscard]] auto tau_max() const noexcept -> double { return tau_max_; }
   [[nodiscard]] auto max_retries() const noexcept -> int { return max_retries_; }
   [[nodiscard]] auto num_workers() const noexcept -> int { return num_workers_; }
+  [[nodiscard]] auto global_best_prob() const noexcept -> double { return global_best_prob_; }
+  [[nodiscard]] auto stagnation_limit() const noexcept -> std::optional<int> {
+    return stagnation_limit_;
+  }
+  [[nodiscard]] auto local_search_steps() const noexcept -> int { return local_search_steps_; }
 
   void set_num_iters(std::optional<int> num_iters) {
     if (num_iters.has_value() && *num_iters <= 0) {
@@ -121,17 +126,50 @@ public:
     num_workers_ = num_workers;
   }
 
+  void set_global_best_prob(double global_best_prob) {
+    if (!std::isfinite(global_best_prob) || global_best_prob < 0.0 || global_best_prob > 1.0) {
+      throw std::invalid_argument(
+          std::format(
+              "ACO.global_best_prob must be finite and in [0, 1] (got: {})",
+              global_best_prob
+          )
+      );
+    }
+    global_best_prob_ = global_best_prob;
+  }
+
+  void set_stagnation_limit(std::optional<int> stagnation_limit) {
+    if (stagnation_limit.has_value() && *stagnation_limit <= 0) {
+      throw std::invalid_argument(
+          std::format("ACO.stagnation_limit must be positive or None (got: {})", *stagnation_limit)
+      );
+    }
+    stagnation_limit_ = stagnation_limit;
+  }
+
+  void set_local_search_steps(int local_search_steps) {
+    if (local_search_steps < 0) {
+      throw std::invalid_argument(
+          std::format("ACO.local_search_steps must be non-negative (got: {})", local_search_steps)
+      );
+    }
+    local_search_steps_ = local_search_steps;
+  }
+
 private:
   // NOLINTBEGIN(*-magic-numbers)
-  std::optional<int> num_iters_ = 100;  // Number of iterations (nullopt = budget-only)
-  int num_ants_ = 10;                   // Number of ants used in each iteration
-  double alpha_ = 1.0;                  // Pheromone importance in selection probability
-  double beta_ = 2.0;                   // Heuristic importance in selection probability
-  double rho_ = 0.1;                    // Pheromone evaporation rate for global update
-  double tau_min_ = 0.01;               // Minimum pheromone trail limit
-  double tau_max_ = 1.0;                // Maximum pheromone trail limit
-  int max_retries_ = 100;               // Max retries allowed to generate a feasible solution
-  int num_workers_ = 1;                 // OpenMP thread limit across ant colony workers
+  std::optional<int> num_iters_ = 100;   // Number of iterations (nullopt = budget-only)
+  int num_ants_ = 10;                    // Number of ants used in each iteration
+  double alpha_ = 1.0;                   // Pheromone importance in selection probability
+  double beta_ = 2.0;                    // Heuristic importance in selection probability
+  double rho_ = 0.1;                     // Pheromone evaporation rate for global update
+  double tau_min_ = 0.01;                // Minimum pheromone trail limit
+  double tau_max_ = 1.0;                 // Maximum pheromone trail limit
+  int max_retries_ = 100;                // Max retries allowed to generate a feasible solution
+  int num_workers_ = 1;                  // OpenMP thread limit across ant colony workers
+  double global_best_prob_ = 0.0;        // Probability of depositing on incumbent vs. iter-best
+  std::optional<int> stagnation_limit_;  // Non-improving iterations before pheromone reset
+  int local_search_steps_ = 0;           // Optional first-improvement LS steps on iter-best ant
   // NOLINTEND(*-magic-numbers)
 };
 

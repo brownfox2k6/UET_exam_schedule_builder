@@ -23,6 +23,7 @@ public:
     return max_improvements_;
   }
   [[nodiscard]] auto patience() const noexcept -> std::optional<int> { return patience_; }
+  [[nodiscard]] auto systematic() const noexcept -> bool { return systematic_; }
 
   void set_prob_1_move(double prob_1_move) {
     move_probabilities_.set_prob_1_move(prob_1_move, "LS");
@@ -55,11 +56,14 @@ public:
     patience_ = patience;
   }
 
+  void set_systematic(bool systematic) noexcept { systematic_ = systematic; }
+
 private:
   // NOLINTBEGIN(*-magic-numbers)
   MoveProbabilities move_probabilities_{.prob_1_move = 0.5, .prob_kempe = 0.0};
   std::optional<int> max_improvements_ = 10;  // Max successful downhill moves (nullopt = unbounded)
   std::optional<int> patience_ = 100;         // Max non-improving steps (nullopt = budget-only)
+  bool systematic_ = false;                   // Full shuffled first-improvement passes vs. sampling
   // NOLINTEND(*-magic-numbers)
 };
 

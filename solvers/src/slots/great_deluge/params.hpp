@@ -18,6 +18,10 @@ public:
   }
   [[nodiscard]] auto final_level_factor() const noexcept -> double { return final_level_factor_; }
   [[nodiscard]] auto flexibility() const noexcept -> double { return flexibility_; }
+  [[nodiscard]] auto decay_exponent() const noexcept -> double { return decay_exponent_; }
+  [[nodiscard]] auto reheat_patience() const noexcept -> std::optional<int> {
+    return reheat_patience_;
+  }
   [[nodiscard]] auto move_probabilities() const noexcept -> const MoveProbabilities& {
     return move_probabilities_;
   }
@@ -71,6 +75,24 @@ public:
     flexibility_ = flexibility;
   }
 
+  void set_decay_exponent(double decay_exponent) {
+    if (!std::isfinite(decay_exponent) || decay_exponent <= 0.0) {
+      throw std::invalid_argument(
+          std::format("GD.decay_exponent must be finite and positive (got: {})", decay_exponent)
+      );
+    }
+    decay_exponent_ = decay_exponent;
+  }
+
+  void set_reheat_patience(std::optional<int> reheat_patience) {
+    if (reheat_patience.has_value() && *reheat_patience <= 0) {
+      throw std::invalid_argument(
+          std::format("GD.reheat_patience must be positive or None (got: {})", *reheat_patience)
+      );
+    }
+    reheat_patience_ = reheat_patience;
+  }
+
   void set_prob_1_move(double prob_1_move) {
     move_probabilities_.set_prob_1_move(prob_1_move, "GD");
   }
@@ -87,6 +109,8 @@ private:
   double initial_level_factor_ = 1.05;     // Initial water level multiplier over initial penalty
   double final_level_factor_ = 0.0;        // Final water level multiplier over initial penalty
   double flexibility_ = 0.0;               // Burke & Bykov flexibility (0 = classical GD)
+  double decay_exponent_ = 1.0;            // Water-level decay curve exponent (1.0 = linear)
+  std::optional<int> reheat_patience_;     // Non-improving steps before water-level reheat
   MoveProbabilities move_probabilities_{.prob_1_move = 0.7, .prob_kempe = 0.15};
   // NOLINTEND(*-magic-numbers)
 };

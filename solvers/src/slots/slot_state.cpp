@@ -262,6 +262,16 @@ auto SlotState::prepare_kempe_chain(int seed_exam, int target_slot) -> std::opti
   return delta;
 }
 
+auto SlotState::prepared_kempe_exams() const -> Span<const int> {
+  assert(kempe_scratch_ != nullptr && kempe_scratch_->prepared);
+  return kempe_scratch_->exams;
+}
+
+auto SlotState::prepared_kempe_destination_slots() const -> Span<const int> {
+  assert(kempe_scratch_ != nullptr && kempe_scratch_->prepared);
+  return kempe_scratch_->destination_slots;
+}
+
 void SlotState::copy_prepared_kempe_chain(KempeChain& destination) const {
   assert(kempe_scratch_ != nullptr && kempe_scratch_->prepared);
   const KempeScratch& scratch = *kempe_scratch_;

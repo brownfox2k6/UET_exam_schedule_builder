@@ -13,6 +13,9 @@ class Params {
 public:
   [[nodiscard]] auto num_iters() const noexcept -> std::optional<int> { return num_iters_; }
   [[nodiscard]] auto history_length() const noexcept -> int { return history_length_; }
+  [[nodiscard]] auto restart_patience() const noexcept -> std::optional<int> {
+    return restart_patience_;
+  }
   [[nodiscard]] auto move_probabilities() const noexcept -> const MoveProbabilities& {
     return move_probabilities_;
   }
@@ -41,6 +44,15 @@ public:
     history_length_ = history_length;
   }
 
+  void set_restart_patience(std::optional<int> restart_patience) {
+    if (restart_patience.has_value() && *restart_patience <= 0) {
+      throw std::invalid_argument(
+          std::format("LAHC.restart_patience must be positive or None (got: {})", *restart_patience)
+      );
+    }
+    restart_patience_ = restart_patience;
+  }
+
   void set_prob_1_move(double prob_1_move) {
     move_probabilities_.set_prob_1_move(prob_1_move, "LAHC");
   }
@@ -55,6 +67,7 @@ private:
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> num_iters_ = 10'000;  // Max LAHC iterations (nullopt = budget-only)
   int history_length_ = 50;                // Circular fitness comparison buffer length
+  std::optional<int> restart_patience_;    // Non-improving steps before restart/perturbation
   MoveProbabilities move_probabilities_{.prob_1_move = 0.7, .prob_kempe = 0.15};
   // NOLINTEND(*-magic-numbers)
 };

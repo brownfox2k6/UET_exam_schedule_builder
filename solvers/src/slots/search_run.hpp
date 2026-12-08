@@ -75,6 +75,7 @@ public:
   ) = delete;
 
   [[nodiscard]] auto clock() const noexcept -> const SearchClock& { return clock_; }
+  [[nodiscard]] auto best_schedule() const noexcept -> const Vector<int>& { return best_schedule_; }
   [[nodiscard]] auto best_penalty() const noexcept -> double { return best_penalty_; }
   [[nodiscard]] auto has_incumbent() const noexcept -> bool { return !std::isinf(best_penalty_); }
   [[nodiscard]] auto iterations() const noexcept -> int64_t { return iterations_; }
@@ -95,6 +96,14 @@ public:
       }
     }
     return false;
+  }
+
+  /** Fraction of active time budget consumed so far, clamped to [0, 1] (0 if no time limit). */
+  [[nodiscard]] auto time_progress() const noexcept -> double {
+    if (const std::optional<double> limit = clock_.time_limit(); limit.has_value()) {
+      return std::clamp(last_elapsed_seconds_ / *limit, 0.0, 1.0);
+    }
+    return 0.0;
   }
 
   /** Fraction of active iteration/time budget consumed so far, clamped to [0, 1]. */

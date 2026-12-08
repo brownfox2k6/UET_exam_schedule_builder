@@ -116,6 +116,8 @@ struct ScoredSlot {
 
 auto select_next_exam(const SlotState& state) -> int {
   // Ordering from van Bulck et al., DOI 10.1007/s10951-023-00799-1, tightened with capacity.
+  // Forward-checking dead-end short-circuit: if any unscheduled exam has 0 feasible slots,
+  // construction cannot succeed from this state so return it immediately.
   const ProblemData& problem = state.problem();
   int best_exam = -1;
   ExamPriority best_key{};
@@ -123,8 +125,15 @@ auto select_next_exam(const SlotState& state) -> int {
     if (state.assigned_slot(exam) != -1) {
       continue;
     }
+    if (state.conflict_free_count(exam) == 0) {
+      return exam;
+    }
+    const int feasible_count = state.count_feasible_slots(exam);
+    if (feasible_count == 0) {
+      return exam;
+    }
     const ExamPriority key{
-        .saturation_degree = -state.count_feasible_slots(exam),
+        .saturation_degree = -feasible_count,
         .conflict_degree = problem.conflicts_csr[exam].size(),
         .weighted_conflict_degree = problem.weighted_conflict_degrees[exam],
         .student_count = problem.exam_student_counts[exam],

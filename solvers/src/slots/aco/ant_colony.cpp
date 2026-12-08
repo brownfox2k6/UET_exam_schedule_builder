@@ -12,6 +12,8 @@
 #include "problem_data.hpp"
 #include "slots/aco/params.hpp"
 #include "slots/construction.hpp"
+#include "slots/move_probabilities.hpp"
+#include "slots/neighborhood.hpp"
 #include "slots/search_budget.hpp"
 #include "slots/search_run.hpp"
 #include "slots/slot_result.hpp"
@@ -23,6 +25,11 @@
 
 namespace cetp::slots::aco {
 namespace {
+
+constexpr int COLONY_RNG_STREAM = -1;
+// NOLINTBEGIN(*-magic-numbers)
+constexpr MoveProbabilities HYBRID_LS_MOVE_PROBS{.prob_1_move = 0.7, .prob_kempe = 0.15};
+// NOLINTEND(*-magic-numbers)
 
 // Per-ant mutable state and reusable scratch buffers so OpenMP threads never share or reallocate
 // per-slot arrays across iterations.
@@ -66,7 +73,8 @@ public:
   AntColony(const evaluation::SlotEvaluator& evaluator, const Params& params, uint64_t base_seed)
       : problem_(evaluator.problem()),
         params_(params),
-        pheromone_(problem_.num_exams, problem_.num_slots, params_.tau_max()) {
+        pheromone_(problem_.num_exams, problem_.num_slots, params_.tau_max()),
+        colony_random_engine_(make_random_engine(base_seed, COLONY_RNG_STREAM)) {
     const int num_ants = params_.num_ants();
     workers_.reserve(num_ants);
     for (int ant = 0; ant < num_ants; ++ant) {
@@ -76,6 +84,8 @@ public:
 
   [[nodiscard]] auto run(SearchRun& run) -> SlotResult {
     const std::optional<int> num_iters = params_.num_iters();
+    int64_t stagnation_iters = 0;
+
     for (int64_t iteration = 0; !num_iters.has_value() || iteration < *num_iters; ++iteration) {
       if (run.check_budget()) {
         break;
@@ -91,6 +101,7 @@ public:
       if (!run.step_iteration(outcome.improved)) {
         break;
       }
+      maybe_reset_pheromone(outcome.improved, stagnation_iters);
     }
     return run.finalize();
   }
@@ -108,6 +119,23 @@ private:
   Params params_;
   Matrix<double> pheromone_;
   Vector<AntWorker> workers_;
+  std::mt19937 colony_random_engine_;
+
+  void maybe_reset_pheromone(bool improved, int64_t& stagnation_iters) {
+    const std::optional<int> stagnation_limit = params_.stagnation_limit();
+    if (!stagnation_limit.has_value()) {
+      return;
+    }
+    if (improved) {
+      stagnation_iters = 0;
+      return;
+    }
+    ++stagnation_iters;
+    if (stagnation_iters >= *stagnation_limit) {
+      pheromone_.fill(params_.tau_max());
+      stagnation_iters = 0;
+    }
+  }
 
   // Scores each available slot in log-space (`alpha * log(tau) + beta * log(eta)`) and applies the
   // log-sum-exp shift before `exp()` to preserve exact probabilities without overflow or underflow.
@@ -152,6 +180,55 @@ private:
     return true;
   }
 
+  void run_ant_retries(
+      AntWorker& worker,
+      const SearchRun& run,
+      std::atomic<bool>& budget_expired
+  ) const {
+    worker.feasible = false;
+    if (budget_expired.load(std::memory_order_relaxed)) {
+      return;
+    }
+    bool is_feasible = false;
+    for (int retry = 0; !is_feasible && retry < params_.max_retries(); ++retry) {
+      if (run.clock().is_expired()) {
+        budget_expired.store(true, std::memory_order_relaxed);
+        break;
+      }
+      is_feasible = construct_ant(worker);
+    }
+    worker.feasible = is_feasible;
+  }
+
+  [[nodiscard]] auto find_best_worker() -> AntWorker* {
+    AntWorker* best_worker = nullptr;
+    for (AntWorker& worker : workers_) {
+      if (!worker.feasible) {
+        continue;
+      }
+      if (best_worker == nullptr || worker.state.penalty() < best_worker->state.penalty()) {
+        best_worker = &worker;
+      }
+    }
+    return best_worker;
+  }
+
+  auto polish_with_local_search(SlotState& state, const SearchRun& run) -> bool {
+    const int steps = params_.local_search_steps();
+    for (int step = 0; step < steps; ++step) {
+      if (run.clock().is_expired()) {
+        return true;
+      }
+      const std::optional<NeighborhoodMove> move =
+          sample_neighborhood_move(state, HYBRID_LS_MOVE_PROBS, colony_random_engine_);
+      const double tolerance = SearchRun::improvement_tolerance(state.penalty());
+      if (move.has_value() && move->delta < -tolerance) {
+        apply_neighborhood_move(state, *move);
+      }
+    }
+    return false;
+  }
+
   void update_pheromone(const Vector<int>& schedule) {
     const double retention = 1.0 - params_.rho();
     for (int exam : problem_.exams()) {
@@ -170,37 +247,26 @@ private:
 
 #pragma omp parallel for schedule(dynamic) if (workers > 1) num_threads(workers)
     for (int ant = 0; ant < params_.num_ants(); ++ant) {
-      workers_[ant].feasible = false;
-      if (budget_expired.load(std::memory_order_relaxed)) {
-        continue;
-      }
-      bool is_feasible = false;
-      for (int retry = 0; !is_feasible && retry < params_.max_retries(); ++retry) {
-        if (run.clock().is_expired()) {
-          budget_expired.store(true, std::memory_order_relaxed);
-          break;
-        }
-        is_feasible = construct_ant(workers_[ant]);
-      }
-      workers_[ant].feasible = is_feasible;
+      run_ant_retries(workers_[ant], run, budget_expired);
     }
 
-    AntWorker* best_worker = nullptr;
-    for (AntWorker& worker : workers_) {
-      if (!worker.feasible) {
-        continue;
-      }
-      if (best_worker == nullptr || worker.state.penalty() < best_worker->state.penalty()) {
-        best_worker = &worker;
-      }
-    }
-    const bool expired = budget_expired.load(std::memory_order_relaxed);
+    AntWorker* best_worker = find_best_worker();
+    bool expired = budget_expired.load(std::memory_order_relaxed);
     if (best_worker == nullptr) {
       return {.improved = false, .budget_expired = expired};
     }
 
+    if (!expired && params_.local_search_steps() > 0) {
+      expired = polish_with_local_search(best_worker->state, run);
+    }
+
     const bool improved = run.record_candidate(best_worker->state);
-    update_pheromone(best_worker->state.assigned_slots());
+    if (!expired) {
+      const bool use_global_best =
+          params_.global_best_prob() > 0.0 && run.has_incumbent()
+          && random_double(colony_random_engine_, 0.0, 1.0) < params_.global_best_prob();
+      update_pheromone(use_global_best ? run.best_schedule() : best_worker->state.assigned_slots());
+    }
     return {.improved = improved, .budget_expired = expired};
   }
 };

@@ -1787,3 +1787,132 @@ def test_tabu_handles_int_max_tenure_without_overflow():
     assert result.found
     assert result.schedule == [0, 2]
     assert result.iterations == 5
+
+
+def test_local_search_systematic_reaches_local_optimum_and_terminates_without_patience():
+    rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
+    codes = ["R0", "R1"]
+    exams = [
+        solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["s01"], codes)], [0, DAY]),
+        solvers.Exam(
+            "E1", 2, [solvers.ExamSection("S1", ["s01", "s12"], codes)], [0, DAY]
+        ),
+        solvers.Exam(
+            "E2", 6, [solvers.ExamSection("S2", ["s12", "s23"], codes)], [0, DAY]
+        ),
+        solvers.Exam("E3", 6, [solvers.ExamSection("S3", ["s23"], codes)], [10 * DAY]),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    eval_params = solvers.EvalParams()
+
+    # Systematic mode with patience=None and no time_limit terminates cleanly at a local optimum.
+    result = solvers.improve_slots(
+        problem,
+        [1, 0, 1, 2],
+        solvers.LsParams(
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+            max_improvements=None,
+            patience=None,
+            systematic=True,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert result.found
+    assert not result.stopped_early
+    assert result.schedule == [1, 0, 1, 2]
+
+    # Enabling prob_kempe > 0 in systematic mode escapes the 1-move dead-end via Kempe pass.
+    escaped = solvers.improve_slots(
+        problem,
+        [1, 0, 1, 2],
+        solvers.LsParams(
+            prob_1_move=0.5,
+            prob_kempe=0.5,
+            max_improvements=None,
+            patience=None,
+            systematic=True,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert escaped.found
+    assert not escaped.stopped_early
+    assert escaped.schedule == [0, 1, 0, 2]
+    assert escaped.penalty < result.penalty
+    assert_valid_schedule(problem, exams, escaped.schedule)
+
+
+def test_tabu_diversification_and_full_kempe_chain_tabu_enforcement(large_problem_data):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    initial = solvers.construct_slots(
+        problem,
+        solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
+        helper_params.eval,
+        base_seed=19,
+    )
+    assert initial.found
+
+    params = solvers.TabuParams(
+        num_iters=60,
+        min_tenure=5,
+        max_tenure=10,
+        candidate_list_size=32,
+        prob_1_move=0.5,
+        prob_kempe=0.3,
+        diversification_patience=15,
+    )
+    first = solvers.improve_slots_tabu(
+        problem, initial.schedule, params, helper_params.eval, base_seed=77
+    )
+    second = solvers.improve_slots_tabu(
+        problem, initial.schedule, params, helper_params.eval, base_seed=77
+    )
+    assert first.found
+    assert first.iterations == 60
+    assert first.schedule == second.schedule
+    assert first.penalty == second.penalty
+    assert first.penalty <= initial.penalty + 1e-12
+    assert_valid_schedule(problem, exams, first.schedule)
+    assert first.penalty == pytest.approx(
+        compute_exact_penalty(
+            problem, exams, first.schedule, helper_params.eval.penalty_decay_base
+        )
+    )
+
+
+def test_aco_global_best_stagnation_reset_and_hybrid_local_search(large_problem_data):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+
+    pure_params = solvers.AcoParams(num_iters=4, num_ants=8, num_workers=1)
+    hybrid_params = solvers.AcoParams(
+        num_iters=4,
+        num_ants=8,
+        num_workers=1,
+        global_best_prob=0.5,
+        stagnation_limit=2,
+        local_search_steps=100,
+    )
+    pure = solvers.solve_slots_aco(
+        problem, pure_params, helper_params.eval, base_seed=42
+    )
+    hybrid_first = solvers.solve_slots_aco(
+        problem, hybrid_params, helper_params.eval, base_seed=42
+    )
+    hybrid_second = solvers.solve_slots_aco(
+        problem, hybrid_params, helper_params.eval, base_seed=42
+    )
+
+    assert pure.found and hybrid_first.found
+    assert hybrid_first.schedule == hybrid_second.schedule
+    assert hybrid_first.penalty == hybrid_second.penalty
+    assert hybrid_first.penalty <= pure.penalty + 1e-12
+    assert_valid_schedule(problem, exams, hybrid_first.schedule)
+    assert hybrid_first.penalty == pytest.approx(
+        compute_exact_penalty(
+            problem, exams, hybrid_first.schedule, helper_params.eval.penalty_decay_base
+        )
+    )

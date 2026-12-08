@@ -21,6 +21,20 @@
 namespace cetp::slots::simulated_annealing {
 namespace {
 
+constexpr int AUTO_TEMP_SAMPLES = 64;
+constexpr double MIN_PROGRESS_SPAN = 1e-12;
+
+struct CoolingState {
+  // NOLINTBEGIN(*-non-private-*)
+  double effective_initial_temp = 0.0;
+  double log_min_temp = 0.0;
+  double temperature = 0.0;
+  double segment_start_log_temp = 0.0;
+  double segment_start_progress = 0.0;
+  int64_t stagnation_steps = 0;
+  // NOLINTEND(*-non-private-*)
+};
+
 [[nodiscard]] auto accept_move(
     const NeighborhoodMove& move,
     double temperature,
@@ -30,6 +44,139 @@ namespace {
     return true;
   }
   return random_double(random_engine, 0.0, 1.0) < std::exp(-move.delta / temperature);
+}
+
+[[nodiscard]] auto calibrate_initial_temperature(
+    SlotState& state,
+    const Params& params,
+    std::mt19937& random_engine
+) -> double {
+  double positive_delta_sum = 0.0;
+  int positive_count = 0;
+  for (int sample = 0; sample < AUTO_TEMP_SAMPLES; ++sample) {
+    const std::optional<NeighborhoodMove> move =
+        sample_neighborhood_move(state, params.move_probabilities(), random_engine);
+    if (move.has_value() && move->delta > 0.0) {
+      positive_delta_sum += move->delta;
+      ++positive_count;
+    }
+  }
+  if (positive_count == 0) {
+    return params.initial_temp();
+  }
+  const double mean_positive_delta = positive_delta_sum / double(positive_count);
+  const double calibrated = -mean_positive_delta / std::log(params.initial_acceptance_prob());
+  if (!std::isfinite(calibrated)) {
+    return params.initial_temp();
+  }
+  return std::max(params.min_temp(), calibrated);
+}
+
+[[nodiscard]] auto maybe_reheat(
+    CoolingState& cooling,
+    const Params& params,
+    bool improved,
+    double current_time_progress
+) -> bool {
+  const std::optional<int> reheat_patience = params.reheat_patience();
+  if (!reheat_patience.has_value()) {
+    return false;
+  }
+  if (improved) {
+    cooling.stagnation_steps = 0;
+    return false;
+  }
+  ++cooling.stagnation_steps;
+  if (cooling.stagnation_steps < *reheat_patience) {
+    return false;
+  }
+  const double min_temp = params.min_temp();
+  const double reheated =
+      min_temp + ((cooling.effective_initial_temp - min_temp) * params.reheat_factor());
+  cooling.temperature = std::max(cooling.temperature, reheated);
+  cooling.segment_start_log_temp = std::log(cooling.temperature);
+  cooling.segment_start_progress = current_time_progress;
+  cooling.stagnation_steps = 0;
+  return true;
+}
+
+[[nodiscard]] auto compute_time_temperature(
+    const CoolingState& cooling,
+    double min_temp,
+    double current_time_progress
+) -> double {
+  const double remaining_span = std::max(MIN_PROGRESS_SPAN, 1.0 - cooling.segment_start_progress);
+  const double local_progress = std::clamp(
+      (current_time_progress - cooling.segment_start_progress) / remaining_span,
+      0.0,
+      1.0
+  );
+  const double log_temperature =
+      cooling.segment_start_log_temp
+      + ((cooling.log_min_temp - cooling.segment_start_log_temp) * local_progress);
+  return std::max(min_temp, std::exp(log_temperature));
+}
+
+void update_temperature(
+    CoolingState& cooling,
+    const Params& params,
+    bool has_time_limit,
+    double current_time_progress
+) {
+  const double min_temp = params.min_temp();
+  if (!params.num_iters().has_value() && has_time_limit) {
+    cooling.temperature = compute_time_temperature(cooling, min_temp, current_time_progress);
+    return;
+  }
+  cooling.temperature = std::max(min_temp, cooling.temperature * params.cooling_rate());
+  if (has_time_limit) {
+    const double time_temp = compute_time_temperature(cooling, min_temp, current_time_progress);
+    cooling.temperature = std::min(cooling.temperature, time_temp);
+  }
+}
+
+void run_sa_loop(
+    SlotState& state,
+    const Params& params,
+    std::mt19937& random_engine,
+    SearchRun& run
+) {
+  const double effective_initial_temp =
+      params.auto_initial_temp() ? calibrate_initial_temperature(state, params, random_engine)
+                                 : params.initial_temp();
+  CoolingState cooling{
+      .effective_initial_temp = effective_initial_temp,
+      .log_min_temp = std::log(params.min_temp()),
+      .temperature = effective_initial_temp,
+      .segment_start_log_temp = std::log(effective_initial_temp),
+  };
+
+  const std::optional<int> num_iters = params.num_iters();
+  const bool has_time_limit = run.clock().time_limit().has_value();
+
+  for (int64_t iteration = 0; !num_iters.has_value() || iteration < *num_iters; ++iteration) {
+    if (run.check_budget()) {
+      break;
+    }
+
+    const std::optional<NeighborhoodMove> move =
+        sample_neighborhood_move(state, params.move_probabilities(), random_engine);
+    bool accepted = false;
+    if (move.has_value() && accept_move(*move, cooling.temperature, random_engine)) {
+      apply_neighborhood_move(state, *move);
+      accepted = true;
+    }
+
+    const bool improved = accepted && run.record_candidate(state);
+    if (!run.step_iteration(improved)) {
+      break;
+    }
+
+    const double current_time_progress = has_time_limit ? run.time_progress() : 0.0;
+    if (!maybe_reheat(cooling, params, improved, current_time_progress)) {
+      update_temperature(cooling, params, has_time_limit, current_time_progress);
+    }
+  }
 }
 
 }  // namespace
@@ -43,46 +190,22 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  double temperature = params.initial_temp();
-  const double initial_temp = params.initial_temp();
-  const double cooling_rate = params.cooling_rate();
-  const double min_temp = params.min_temp();
-  const std::optional<int> num_iters = params.num_iters();
-  const double log_initial_temp = std::log(initial_temp);
-  const double log_temp_span = std::log(min_temp) - log_initial_temp;
-
-  return run_single_move_trajectory(
+  validate_stopping_condition(
+      params.num_iters().has_value(),
+      budget,
+      bool(callback),
+      "SA.num_iters"
+  );
+  return run_trajectory_search(
       problem,
       schedule,
-      params.num_iters(),
-      params.move_probabilities(),
       eval_params,
       budget,
       base_seed,
       callback,
-      "SA.num_iters",
-      [&temperature, log_initial_temp, log_temp_span, cooling_rate, min_temp, num_iters](
-          SlotState& state,
-          const std::optional<NeighborhoodMove>& move,
-          int64_t iteration,
-          std::mt19937& random_engine,
-          const SearchRun& run
-      ) -> bool {
-        bool accepted = false;
-        if (move.has_value() && accept_move(*move, temperature, random_engine)) {
-          apply_neighborhood_move(state, *move);
-          accepted = true;
-        }
-        if (move.has_value()) {
-          if (!num_iters.has_value() && run.clock().time_limit().has_value()) {
-            const double progress = run.budget_progress(iteration + 1, num_iters);
-            const double log_temperature = log_initial_temp + (log_temp_span * progress);
-            temperature = std::max(min_temp, std::exp(log_temperature));
-          } else {
-            temperature = std::max(min_temp, temperature * cooling_rate);
-          }
-        }
-        return accepted;
+      DEFAULT_TRAJECTORY_POLLING,
+      [&params](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
+        run_sa_loop(state, params, random_engine, run);
       }
   );
 }

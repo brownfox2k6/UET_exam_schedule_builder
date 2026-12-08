@@ -192,3 +192,29 @@ def test_lahc_zero_iterations_returns_initial_schedule_without_searching():
     assert result.schedule == [2, 3, 1, 0]
     assert result.penalty == pytest.approx(55.0)
     assert len(result.history) == 1
+
+
+def test_lahc_restart_patience_escapes_local_minimum_starting_inside_basin():
+    exams, problem = _build_funnel_local_minimum_problem()
+    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+    local_minimum_schedule = [2, 3, 5, 0]
+
+    # Starting directly inside the strict local minimum with restart_patience enabled perturbs
+    # out of the basin and finds the global optimum [4, 1, 5, 0] (penalty 5.0).
+    restarted = solvers.improve_slots_lahc(
+        problem,
+        local_minimum_schedule,
+        solvers.LahcParams(
+            num_iters=1000,
+            history_length=20,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+            restart_patience=30,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert restarted.found
+    assert restarted.schedule == [4, 1, 5, 0]
+    assert restarted.penalty == pytest.approx(5.0)
+    assert_valid_schedule(problem, exams, restarted.schedule)

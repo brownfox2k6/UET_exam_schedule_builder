@@ -202,3 +202,65 @@ def test_gd_rejects_overflowed_initial_water_level():
         solvers.improve_slots_gd(
             problem, [1, 2], params, solvers.EvalParams(penalty_decay_base=2.0)
         )
+
+
+def test_gd_callback_only_mode_decays_water_level_and_escapes():
+    exams, problem = _build_local_minimum_pair()
+    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots_gd(
+        problem,
+        [1, 2],
+        solvers.GdParams(
+            num_iters=None,
+            initial_level_factor=2.2,
+            flexibility=0.0,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        eval_params,
+        base_seed=42,
+        callback=lambda iteration, _elapsed, _penalty: iteration < 2500,
+    )
+    assert result.found
+    assert result.stopped_early
+    assert result.schedule == [3, 0]
+    assert result.penalty == pytest.approx(3.75)
+    assert_valid_schedule(problem, exams, result.schedule)
+
+
+def test_gd_nonlinear_decay_and_reheat_patience(large_problem_data):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    initial = solvers.construct_slots(
+        problem,
+        solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
+        helper_params.eval,
+        base_seed=42,
+    )
+    assert initial.found
+
+    params = solvers.GdParams(
+        num_iters=2000,
+        initial_level_factor=1.1,
+        final_level_factor=0.2,
+        flexibility=0.1,
+        decay_exponent=2.0,
+        reheat_patience=250,
+    )
+    first = solvers.improve_slots_gd(
+        problem, initial.schedule, params, helper_params.eval, base_seed=42
+    )
+    second = solvers.improve_slots_gd(
+        problem, initial.schedule, params, helper_params.eval, base_seed=42
+    )
+    assert first.found
+    assert first.schedule == second.schedule
+    assert first.penalty == second.penalty
+    assert first.penalty <= initial.penalty + 1e-12
+    assert_valid_schedule(problem, exams, first.schedule)
+    assert first.penalty == pytest.approx(
+        compute_exact_penalty(
+            problem, exams, first.schedule, helper_params.eval.penalty_decay_base
+        )
+    )

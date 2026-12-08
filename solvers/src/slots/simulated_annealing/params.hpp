@@ -16,6 +16,14 @@ public:
   [[nodiscard]] auto initial_temp() const noexcept -> double { return initial_temp_; }
   [[nodiscard]] auto cooling_rate() const noexcept -> double { return cooling_rate_; }
   [[nodiscard]] auto min_temp() const noexcept -> double { return min_temp_; }
+  [[nodiscard]] auto auto_initial_temp() const noexcept -> bool { return auto_initial_temp_; }
+  [[nodiscard]] auto initial_acceptance_prob() const noexcept -> double {
+    return initial_acceptance_prob_;
+  }
+  [[nodiscard]] auto reheat_patience() const noexcept -> std::optional<int> {
+    return reheat_patience_;
+  }
+  [[nodiscard]] auto reheat_factor() const noexcept -> double { return reheat_factor_; }
   [[nodiscard]] auto move_probabilities() const noexcept -> const MoveProbabilities& {
     return move_probabilities_;
   }
@@ -86,6 +94,41 @@ public:
     initial_temp_ = initial_temp;
   }
 
+  void set_auto_initial_temp(bool auto_initial_temp) noexcept {
+    auto_initial_temp_ = auto_initial_temp;
+  }
+
+  void set_initial_acceptance_prob(double initial_acceptance_prob) {
+    if (!std::isfinite(initial_acceptance_prob) || initial_acceptance_prob <= 0.0
+        || initial_acceptance_prob >= 1.0) {
+      throw std::invalid_argument(
+          std::format(
+              "SA.initial_acceptance_prob must be finite and in (0, 1) (got: {})",
+              initial_acceptance_prob
+          )
+      );
+    }
+    initial_acceptance_prob_ = initial_acceptance_prob;
+  }
+
+  void set_reheat_patience(std::optional<int> reheat_patience) {
+    if (reheat_patience.has_value() && *reheat_patience <= 0) {
+      throw std::invalid_argument(
+          std::format("SA.reheat_patience must be positive or None (got: {})", *reheat_patience)
+      );
+    }
+    reheat_patience_ = reheat_patience;
+  }
+
+  void set_reheat_factor(double reheat_factor) {
+    if (!std::isfinite(reheat_factor) || reheat_factor <= 0.0 || reheat_factor > 1.0) {
+      throw std::invalid_argument(
+          std::format("SA.reheat_factor must be finite and in (0, 1] (got: {})", reheat_factor)
+      );
+    }
+    reheat_factor_ = reheat_factor;
+  }
+
   void set_prob_1_move(double prob_1_move) {
     move_probabilities_.set_prob_1_move(prob_1_move, "SA");
   }
@@ -102,6 +145,10 @@ private:
   double initial_temp_ = 100.0;            // Starting Metropolis temperature
   double cooling_rate_ = 0.999;            // Geometric factor per iteration when num_iters is set
   double min_temp_ = 1e-3;                 // Minimum temperature floor
+  bool auto_initial_temp_ = false;         // Calibrate initial_temp from positive delta samples
+  double initial_acceptance_prob_ = 0.8;   // Target acceptance probability for auto_initial_temp
+  std::optional<int> reheat_patience_;     // Non-improving steps before reheating (nullopt = off)
+  double reheat_factor_ = 0.5;             // Fraction of initial_temp restored on reheat
   MoveProbabilities move_probabilities_{.prob_1_move = 0.7, .prob_kempe = 0.15};
   // NOLINTEND(*-magic-numbers)
 };

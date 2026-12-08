@@ -296,7 +296,10 @@ void bind_params(nb::module_& module) {
                  double tau_min,
                  double tau_max,
                  int max_retries,
-                 int num_workers) -> void {
+                 int num_workers,
+                 double global_best_prob,
+                 std::optional<int> stagnation_limit,
+                 int local_search_steps) -> void {
                 // NOLINTEND(bugprone-easily-swappable-parameters)
                 new (self) aco::Params();
                 self->set_num_iters(num_iters);
@@ -307,6 +310,9 @@ void bind_params(nb::module_& module) {
                 self->set_tau_bounds(tau_min, tau_max);
                 self->set_max_retries(max_retries);
                 self->set_num_workers(num_workers);
+                self->set_global_best_prob(global_best_prob);
+                self->set_stagnation_limit(stagnation_limit);
+                self->set_local_search_steps(local_search_steps);
               },
               "num_iters"_a = default_aco_params.num_iters(),
               "num_ants"_a = default_aco_params.num_ants(),
@@ -316,7 +322,10 @@ void bind_params(nb::module_& module) {
               "tau_min"_a = default_aco_params.tau_min(),
               "tau_max"_a = default_aco_params.tau_max(),
               "max_retries"_a = default_aco_params.max_retries(),
-              "num_workers"_a = default_aco_params.num_workers()
+              "num_workers"_a = default_aco_params.num_workers(),
+              "global_best_prob"_a = default_aco_params.global_best_prob(),
+              "stagnation_limit"_a = default_aco_params.stagnation_limit(),
+              "local_search_steps"_a = default_aco_params.local_search_steps()
           )
           .def_prop_rw("num_iters", &aco::Params::num_iters, &aco::Params::set_num_iters)
           .def_prop_rw("num_ants", &aco::Params::num_ants, &aco::Params::set_num_ants)
@@ -327,6 +336,21 @@ void bind_params(nb::module_& module) {
           .def_prop_rw("tau_max", &aco::Params::tau_max, &aco::Params::set_tau_max)
           .def_prop_rw("max_retries", &aco::Params::max_retries, &aco::Params::set_max_retries)
           .def_prop_rw("num_workers", &aco::Params::num_workers, &aco::Params::set_num_workers)
+          .def_prop_rw(
+              "global_best_prob",
+              &aco::Params::global_best_prob,
+              &aco::Params::set_global_best_prob
+          )
+          .def_prop_rw(
+              "stagnation_limit",
+              &aco::Params::stagnation_limit,
+              &aco::Params::set_stagnation_limit
+          )
+          .def_prop_rw(
+              "local_search_steps",
+              &aco::Params::local_search_steps,
+              &aco::Params::set_local_search_steps
+          )
           .def("set_tau_bounds", &aco::Params::set_tau_bounds, "tau_min"_a, "tau_max"_a);
   bind_copy_methods(aco_params);
 
@@ -339,17 +363,20 @@ void bind_params(nb::module_& module) {
                               double prob_1_move,
                               double prob_kempe,
                               std::optional<int> max_improvements,
-                              std::optional<int> patience) -> void {
+                              std::optional<int> patience,
+                              bool systematic) -> void {
                              // NOLINTEND(bugprone-easily-swappable-parameters)
                              new (self) local_search::Params();
                              self->set_move_probs(prob_1_move, prob_kempe);
                              self->set_max_improvements(max_improvements);
                              self->set_patience(patience);
+                             self->set_systematic(systematic);
                            },
                            "prob_1_move"_a = default_local_search_params.prob_1_move(),
                            "prob_kempe"_a = default_local_search_params.prob_kempe(),
                            "max_improvements"_a = default_local_search_params.max_improvements(),
-                           "patience"_a = default_local_search_params.patience()
+                           "patience"_a = default_local_search_params.patience(),
+                           "systematic"_a = default_local_search_params.systematic()
                        )
                        .def_prop_rw(
                            "max_improvements",
@@ -360,117 +387,164 @@ void bind_params(nb::module_& module) {
                            "patience",
                            &local_search::Params::patience,
                            &local_search::Params::set_patience
+                       )
+                       .def_prop_rw(
+                           "systematic",
+                           &local_search::Params::systematic,
+                           &local_search::Params::set_systematic
                        );
   bind_move_probability_methods(ls_params);
   bind_copy_methods(ls_params);
 
   const tabu_search::Params default_tabu_params;
-  auto tabu_params = nb::class_<tabu_search::Params>(module, "TabuParams")
-                         .def(
-                             "__init__",
-                             // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-                             [](tabu_search::Params* self,
-                                std::optional<int> num_iters,
-                                int min_tenure,
-                                int max_tenure,
-                                int candidate_list_size,
-                                double prob_1_move,
-                                double prob_kempe) -> void {
-                               // NOLINTEND(bugprone-easily-swappable-parameters)
-                               new (self) tabu_search::Params();
-                               self->set_num_iters(num_iters);
-                               self->set_tenure_bounds(min_tenure, max_tenure);
-                               self->set_candidate_list_size(candidate_list_size);
-                               self->set_move_probs(prob_1_move, prob_kempe);
-                             },
-                             "num_iters"_a = default_tabu_params.num_iters(),
-                             "min_tenure"_a = default_tabu_params.min_tenure(),
-                             "max_tenure"_a = default_tabu_params.max_tenure(),
-                             "candidate_list_size"_a = default_tabu_params.candidate_list_size(),
-                             "prob_1_move"_a = default_tabu_params.prob_1_move(),
-                             "prob_kempe"_a = default_tabu_params.prob_kempe()
-                         )
-                         .def_prop_rw(
-                             "num_iters",
-                             &tabu_search::Params::num_iters,
-                             &tabu_search::Params::set_num_iters
-                         )
-                         .def_prop_rw(
-                             "min_tenure",
-                             &tabu_search::Params::min_tenure,
-                             &tabu_search::Params::set_min_tenure
-                         )
-                         .def_prop_rw(
-                             "max_tenure",
-                             &tabu_search::Params::max_tenure,
-                             &tabu_search::Params::set_max_tenure
-                         )
-                         .def_prop_rw(
-                             "candidate_list_size",
-                             &tabu_search::Params::candidate_list_size,
-                             &tabu_search::Params::set_candidate_list_size
-                         )
-                         .def(
-                             "set_tenure_bounds",
-                             &tabu_search::Params::set_tenure_bounds,
-                             "min_tenure"_a,
-                             "max_tenure"_a
-                         );
+  auto tabu_params =
+      nb::class_<tabu_search::Params>(module, "TabuParams")
+          .def(
+              "__init__",
+              // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+              [](tabu_search::Params* self,
+                 std::optional<int> num_iters,
+                 int min_tenure,
+                 int max_tenure,
+                 int candidate_list_size,
+                 double prob_1_move,
+                 double prob_kempe,
+                 std::optional<int> diversification_patience) -> void {
+                // NOLINTEND(bugprone-easily-swappable-parameters)
+                new (self) tabu_search::Params();
+                self->set_num_iters(num_iters);
+                self->set_tenure_bounds(min_tenure, max_tenure);
+                self->set_candidate_list_size(candidate_list_size);
+                self->set_move_probs(prob_1_move, prob_kempe);
+                self->set_diversification_patience(diversification_patience);
+              },
+              "num_iters"_a = default_tabu_params.num_iters(),
+              "min_tenure"_a = default_tabu_params.min_tenure(),
+              "max_tenure"_a = default_tabu_params.max_tenure(),
+              "candidate_list_size"_a = default_tabu_params.candidate_list_size(),
+              "prob_1_move"_a = default_tabu_params.prob_1_move(),
+              "prob_kempe"_a = default_tabu_params.prob_kempe(),
+              "diversification_patience"_a = default_tabu_params.diversification_patience()
+          )
+          .def_prop_rw(
+              "num_iters",
+              &tabu_search::Params::num_iters,
+              &tabu_search::Params::set_num_iters
+          )
+          .def_prop_rw(
+              "min_tenure",
+              &tabu_search::Params::min_tenure,
+              &tabu_search::Params::set_min_tenure
+          )
+          .def_prop_rw(
+              "max_tenure",
+              &tabu_search::Params::max_tenure,
+              &tabu_search::Params::set_max_tenure
+          )
+          .def_prop_rw(
+              "candidate_list_size",
+              &tabu_search::Params::candidate_list_size,
+              &tabu_search::Params::set_candidate_list_size
+          )
+          .def_prop_rw(
+              "diversification_patience",
+              &tabu_search::Params::diversification_patience,
+              &tabu_search::Params::set_diversification_patience
+          )
+          .def(
+              "set_tenure_bounds",
+              &tabu_search::Params::set_tenure_bounds,
+              "min_tenure"_a,
+              "max_tenure"_a
+          );
   bind_move_probability_methods(tabu_params);
   bind_copy_methods(tabu_params);
 
   const simulated_annealing::Params default_sa_params;
-  auto sa_params = nb::class_<simulated_annealing::Params>(module, "SaParams")
-                       .def(
-                           "__init__",
-                           // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-                           [](simulated_annealing::Params* self,
-                              std::optional<int> num_iters,
-                              double initial_temp,
-                              double cooling_rate,
-                              double min_temp,
-                              double prob_1_move,
-                              double prob_kempe) -> void {
-                             // NOLINTEND(bugprone-easily-swappable-parameters)
-                             new (self) simulated_annealing::Params();
-                             self->set_num_iters(num_iters);
-                             self->set_temp_bounds(min_temp, initial_temp);
-                             self->set_cooling_rate(cooling_rate);
-                             self->set_move_probs(prob_1_move, prob_kempe);
-                           },
-                           "num_iters"_a = default_sa_params.num_iters(),
-                           "initial_temp"_a = default_sa_params.initial_temp(),
-                           "cooling_rate"_a = default_sa_params.cooling_rate(),
-                           "min_temp"_a = default_sa_params.min_temp(),
-                           "prob_1_move"_a = default_sa_params.prob_1_move(),
-                           "prob_kempe"_a = default_sa_params.prob_kempe()
-                       )
-                       .def_prop_rw(
-                           "num_iters",
-                           &simulated_annealing::Params::num_iters,
-                           &simulated_annealing::Params::set_num_iters
-                       )
-                       .def_prop_rw(
-                           "initial_temp",
-                           &simulated_annealing::Params::initial_temp,
-                           &simulated_annealing::Params::set_initial_temp
-                       )
-                       .def_prop_rw(
-                           "cooling_rate",
-                           &simulated_annealing::Params::cooling_rate,
-                           &simulated_annealing::Params::set_cooling_rate
-                       )
-                       .def_prop_rw(
-                           "min_temp",
-                           &simulated_annealing::Params::min_temp,
-                           &simulated_annealing::Params::set_min_temp
-                       )
-                       .def(
-                           "set_temp_bounds",
-                           &simulated_annealing::Params::set_temp_bounds,
-                           "min_temp"_a,
-                           "initial_temp"_a
-                       );
+  auto sa_params =
+      nb::class_<simulated_annealing::Params>(module, "SaParams")
+          .def(
+              "__init__",
+              // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+              [](simulated_annealing::Params* self,
+                 std::optional<int> num_iters,
+                 double initial_temp,
+                 double cooling_rate,
+                 double min_temp,
+                 double prob_1_move,
+                 double prob_kempe,
+                 bool auto_initial_temp,
+                 double initial_acceptance_prob,
+                 std::optional<int> reheat_patience,
+                 double reheat_factor) -> void {
+                // NOLINTEND(bugprone-easily-swappable-parameters)
+                new (self) simulated_annealing::Params();
+                self->set_num_iters(num_iters);
+                self->set_temp_bounds(min_temp, initial_temp);
+                self->set_cooling_rate(cooling_rate);
+                self->set_move_probs(prob_1_move, prob_kempe);
+                self->set_auto_initial_temp(auto_initial_temp);
+                self->set_initial_acceptance_prob(initial_acceptance_prob);
+                self->set_reheat_patience(reheat_patience);
+                self->set_reheat_factor(reheat_factor);
+              },
+              "num_iters"_a = default_sa_params.num_iters(),
+              "initial_temp"_a = default_sa_params.initial_temp(),
+              "cooling_rate"_a = default_sa_params.cooling_rate(),
+              "min_temp"_a = default_sa_params.min_temp(),
+              "prob_1_move"_a = default_sa_params.prob_1_move(),
+              "prob_kempe"_a = default_sa_params.prob_kempe(),
+              "auto_initial_temp"_a = default_sa_params.auto_initial_temp(),
+              "initial_acceptance_prob"_a = default_sa_params.initial_acceptance_prob(),
+              "reheat_patience"_a = default_sa_params.reheat_patience(),
+              "reheat_factor"_a = default_sa_params.reheat_factor()
+          )
+          .def_prop_rw(
+              "num_iters",
+              &simulated_annealing::Params::num_iters,
+              &simulated_annealing::Params::set_num_iters
+          )
+          .def_prop_rw(
+              "initial_temp",
+              &simulated_annealing::Params::initial_temp,
+              &simulated_annealing::Params::set_initial_temp
+          )
+          .def_prop_rw(
+              "cooling_rate",
+              &simulated_annealing::Params::cooling_rate,
+              &simulated_annealing::Params::set_cooling_rate
+          )
+          .def_prop_rw(
+              "min_temp",
+              &simulated_annealing::Params::min_temp,
+              &simulated_annealing::Params::set_min_temp
+          )
+          .def_prop_rw(
+              "auto_initial_temp",
+              &simulated_annealing::Params::auto_initial_temp,
+              &simulated_annealing::Params::set_auto_initial_temp
+          )
+          .def_prop_rw(
+              "initial_acceptance_prob",
+              &simulated_annealing::Params::initial_acceptance_prob,
+              &simulated_annealing::Params::set_initial_acceptance_prob
+          )
+          .def_prop_rw(
+              "reheat_patience",
+              &simulated_annealing::Params::reheat_patience,
+              &simulated_annealing::Params::set_reheat_patience
+          )
+          .def_prop_rw(
+              "reheat_factor",
+              &simulated_annealing::Params::reheat_factor,
+              &simulated_annealing::Params::set_reheat_factor
+          )
+          .def(
+              "set_temp_bounds",
+              &simulated_annealing::Params::set_temp_bounds,
+              "min_temp"_a,
+              "initial_temp"_a
+          );
   bind_move_probability_methods(sa_params);
   bind_copy_methods(sa_params);
 
@@ -483,17 +557,20 @@ void bind_params(nb::module_& module) {
                                 std::optional<int> num_iters,
                                 int history_length,
                                 double prob_1_move,
-                                double prob_kempe) -> void {
+                                double prob_kempe,
+                                std::optional<int> restart_patience) -> void {
                                // NOLINTEND(bugprone-easily-swappable-parameters)
                                new (self) late_acceptance::Params();
                                self->set_num_iters(num_iters);
                                self->set_history_length(history_length);
                                self->set_move_probs(prob_1_move, prob_kempe);
+                               self->set_restart_patience(restart_patience);
                              },
                              "num_iters"_a = default_lahc_params.num_iters(),
                              "history_length"_a = default_lahc_params.history_length(),
                              "prob_1_move"_a = default_lahc_params.prob_1_move(),
-                             "prob_kempe"_a = default_lahc_params.prob_kempe()
+                             "prob_kempe"_a = default_lahc_params.prob_kempe(),
+                             "restart_patience"_a = default_lahc_params.restart_patience()
                          )
                          .def_prop_rw(
                              "num_iters",
@@ -504,49 +581,79 @@ void bind_params(nb::module_& module) {
                              "history_length",
                              &late_acceptance::Params::history_length,
                              &late_acceptance::Params::set_history_length
+                         )
+                         .def_prop_rw(
+                             "restart_patience",
+                             &late_acceptance::Params::restart_patience,
+                             &late_acceptance::Params::set_restart_patience
                          );
   bind_move_probability_methods(lahc_params);
   bind_copy_methods(lahc_params);
 
   const great_deluge::Params default_gd_params;
-  auto gd_params = nb::class_<great_deluge::Params>(module, "GdParams")
-                       .def(
-                           "__init__",
-                           // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-                           [](great_deluge::Params* self,
-                              std::optional<int> num_iters,
-                              double initial_level_factor,
-                              double flexibility,
-                              double prob_1_move,
-                              double prob_kempe) -> void {
-                             // NOLINTEND(bugprone-easily-swappable-parameters)
-                             new (self) great_deluge::Params();
-                             self->set_num_iters(num_iters);
-                             self->set_initial_level_factor(initial_level_factor);
-                             self->set_flexibility(flexibility);
-                             self->set_move_probs(prob_1_move, prob_kempe);
-                           },
-                           "num_iters"_a = default_gd_params.num_iters(),
-                           "initial_level_factor"_a = default_gd_params.initial_level_factor(),
-                           "flexibility"_a = default_gd_params.flexibility(),
-                           "prob_1_move"_a = default_gd_params.prob_1_move(),
-                           "prob_kempe"_a = default_gd_params.prob_kempe()
-                       )
-                       .def_prop_rw(
-                           "num_iters",
-                           &great_deluge::Params::num_iters,
-                           &great_deluge::Params::set_num_iters
-                       )
-                       .def_prop_rw(
-                           "initial_level_factor",
-                           &great_deluge::Params::initial_level_factor,
-                           &great_deluge::Params::set_initial_level_factor
-                       )
-                       .def_prop_rw(
-                           "flexibility",
-                           &great_deluge::Params::flexibility,
-                           &great_deluge::Params::set_flexibility
-                       );
+  auto gd_params =
+      nb::class_<great_deluge::Params>(module, "GdParams")
+          .def(
+              "__init__",
+              // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+              [](great_deluge::Params* self,
+                 std::optional<int> num_iters,
+                 double initial_level_factor,
+                 double flexibility,
+                 double prob_1_move,
+                 double prob_kempe,
+                 double final_level_factor,
+                 double decay_exponent,
+                 std::optional<int> reheat_patience) -> void {
+                // NOLINTEND(bugprone-easily-swappable-parameters)
+                new (self) great_deluge::Params();
+                self->set_num_iters(num_iters);
+                self->set_initial_level_factor(initial_level_factor);
+                self->set_flexibility(flexibility);
+                self->set_move_probs(prob_1_move, prob_kempe);
+                self->set_final_level_factor(final_level_factor);
+                self->set_decay_exponent(decay_exponent);
+                self->set_reheat_patience(reheat_patience);
+              },
+              "num_iters"_a = default_gd_params.num_iters(),
+              "initial_level_factor"_a = default_gd_params.initial_level_factor(),
+              "flexibility"_a = default_gd_params.flexibility(),
+              "prob_1_move"_a = default_gd_params.prob_1_move(),
+              "prob_kempe"_a = default_gd_params.prob_kempe(),
+              "final_level_factor"_a = default_gd_params.final_level_factor(),
+              "decay_exponent"_a = default_gd_params.decay_exponent(),
+              "reheat_patience"_a = default_gd_params.reheat_patience()
+          )
+          .def_prop_rw(
+              "num_iters",
+              &great_deluge::Params::num_iters,
+              &great_deluge::Params::set_num_iters
+          )
+          .def_prop_rw(
+              "initial_level_factor",
+              &great_deluge::Params::initial_level_factor,
+              &great_deluge::Params::set_initial_level_factor
+          )
+          .def_prop_rw(
+              "final_level_factor",
+              &great_deluge::Params::final_level_factor,
+              &great_deluge::Params::set_final_level_factor
+          )
+          .def_prop_rw(
+              "flexibility",
+              &great_deluge::Params::flexibility,
+              &great_deluge::Params::set_flexibility
+          )
+          .def_prop_rw(
+              "decay_exponent",
+              &great_deluge::Params::decay_exponent,
+              &great_deluge::Params::set_decay_exponent
+          )
+          .def_prop_rw(
+              "reheat_patience",
+              &great_deluge::Params::reheat_patience,
+              &great_deluge::Params::set_reheat_patience
+          );
   bind_move_probability_methods(gd_params);
   bind_copy_methods(gd_params);
 

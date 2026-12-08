@@ -11,6 +11,8 @@
 namespace cetp::slots {
 namespace {
 
+constexpr int MAX_SWAP_PARTNER_ATTEMPTS = 4;
+
 [[nodiscard]] auto sample_single_move(SlotState& state, std::mt19937& random_engine)
     -> std::optional<NeighborhoodMove> {
   const int num_exams = state.problem().num_exams;
@@ -40,11 +42,19 @@ namespace {
     return std::nullopt;
   }
   const int exam_1 = random_int(random_engine, 0, num_exams);
-  int exam_2 = random_int(random_engine, 0, num_exams - 1);
-  if (exam_2 >= exam_1) {
-    ++exam_2;
+  const int slot_1 = state.assigned_slot(exam_1);
+  int exam_2 = -1;
+  for (int attempt = 0; attempt < MAX_SWAP_PARTNER_ATTEMPTS; ++attempt) {
+    int candidate = random_int(random_engine, 0, num_exams - 1);
+    if (candidate >= exam_1) {
+      ++candidate;
+    }
+    if (state.assigned_slot(candidate) != slot_1) {
+      exam_2 = candidate;
+      break;
+    }
   }
-  if (!state.can_swap(exam_1, exam_2)) {
+  if (exam_2 == -1 || !state.can_swap(exam_1, exam_2)) {
     return std::nullopt;
   }
   return NeighborhoodMove{

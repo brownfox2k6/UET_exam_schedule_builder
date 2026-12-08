@@ -1,6 +1,8 @@
 #include "slots/local_search/local_search.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <numeric>
 #include <optional>
 #include <random>
 
@@ -18,49 +20,208 @@
 namespace cetp::slots::local_search {
 namespace {
 
-void run_local_search_loop(
+struct LoopProgress {
+  // NOLINTBEGIN(*-non-private-*)
+  std::optional<int> max_improvements;
+  std::optional<int> patience;
+  int64_t improvements = 0;
+  int64_t consecutive_failures = 0;
+  bool stopped = false;
+  // NOLINTEND(*-non-private-*)
+
+  [[nodiscard]] auto within_limits() const noexcept -> bool {
+    const bool under_improvements =
+        !max_improvements.has_value() || improvements < *max_improvements;
+    const bool under_patience = !patience.has_value() || consecutive_failures < *patience;
+    return under_improvements && under_patience;
+  }
+
+  [[nodiscard]] auto has_more_improvements() const noexcept -> bool {
+    return !max_improvements.has_value() || improvements < *max_improvements;
+  }
+};
+
+struct SystematicContext {
+  // NOLINTBEGIN(*-non-private-*, cppcoreguidelines-avoid-const-or-ref-data-members)
+  SlotState& state;
+  std::mt19937& random_engine;
+  SearchRun& run;
+  LoopProgress& progress;
+  Vector<int>& candidate_slots;
+  // NOLINTEND(*-non-private-*, cppcoreguidelines-avoid-const-or-ref-data-members)
+};
+
+void record_improvement(SlotState& state, SearchRun& run, LoopProgress& progress) {
+  progress.consecutive_failures = 0;
+  ++progress.improvements;
+  const bool improved = run.record_candidate(state);
+  if (!run.step_iteration(improved)) {
+    progress.stopped = true;
+    return;
+  }
+  if (progress.has_more_improvements() && run.check_budget(true)) {
+    progress.stopped = true;
+  }
+}
+
+void record_failure(SearchRun& run, LoopProgress& progress) {
+  ++progress.consecutive_failures;
+  if (!run.step_iteration(false)) {
+    progress.stopped = true;
+  }
+}
+
+[[nodiscard]] auto can_continue(SearchRun& run, LoopProgress& progress) -> bool {
+  if (progress.stopped || !progress.within_limits() || run.check_budget()) {
+    progress.stopped = true;
+    return false;
+  }
+  return true;
+}
+
+void run_stochastic_local_search_loop(
     SlotState& state,
     const Params& params,
     std::mt19937& random_engine,
     SearchRun& run
 ) {
-  const std::optional<int> max_improvements = params.max_improvements();
-  const std::optional<int> patience = params.patience();
-  int64_t improvements = 0;
-  int64_t consecutive_failures = 0;
-
-  auto within_limits = [&]() -> bool {
-    const bool under_improvements =
-        !max_improvements.has_value() || improvements < *max_improvements;
-    const bool under_patience = !patience.has_value() || consecutive_failures < *patience;
-    return under_improvements && under_patience;
+  LoopProgress progress{
+      .max_improvements = params.max_improvements(),
+      .patience = params.patience(),
   };
 
-  while (within_limits()) {
+  while (progress.within_limits()) {
     if (run.check_budget()) {
       break;
     }
-
     const std::optional<NeighborhoodMove> move =
         sample_neighborhood_move(state, params.move_probabilities(), random_engine);
     const double tolerance = SearchRun::improvement_tolerance(state.penalty());
     if (move.has_value() && move->delta < -tolerance) {
       apply_neighborhood_move(state, *move);
-      consecutive_failures = 0;
-      ++improvements;
-      const bool improved = run.record_candidate(state);
-      if (!run.step_iteration(improved)) {
-        break;
-      }
-      if ((!max_improvements.has_value() || improvements < *max_improvements)
-          && run.check_budget(true)) {
-        break;
-      }
-      continue;
+      record_improvement(state, run, progress);
+    } else {
+      record_failure(run, progress);
     }
+    if (progress.stopped) {
+      break;
+    }
+  }
+}
 
-    ++consecutive_failures;
-    if (!run.step_iteration(false)) {
+[[nodiscard]] auto try_exam_1_move(SystematicContext& context, int exam) -> bool {
+  const int current_slot = context.state.assigned_slot(exam);
+  context.candidate_slots.clear();
+  for (int slot : context.state.conflict_free_slots(exam)) {
+    if (slot != current_slot && context.state.can_fit_capacity(exam, slot)) {
+      context.candidate_slots.push_back(slot);
+    }
+  }
+  std::ranges::shuffle(context.candidate_slots, context.random_engine);
+
+  for (int new_slot : context.candidate_slots) {
+    if (!can_continue(context.run, context.progress)) {
+      return false;
+    }
+    const double delta = context.state.delta_penalty(exam, new_slot);
+    const double tolerance = SearchRun::improvement_tolerance(context.state.penalty());
+    if (delta < -tolerance) {
+      context.state.apply_move(exam, new_slot, delta);
+      record_improvement(context.state, context.run, context.progress);
+      return true;
+    }
+    record_failure(context.run, context.progress);
+  }
+  return false;
+}
+
+[[nodiscard]] auto try_exam_kempe(SystematicContext& context, int exam) -> bool {
+  const int current_slot = context.state.assigned_slot(exam);
+  context.candidate_slots.clear();
+  for (int slot : context.state.problem().feasible_slots_by_exam[exam]) {
+    if (slot != current_slot) {
+      context.candidate_slots.push_back(slot);
+    }
+  }
+  std::ranges::shuffle(context.candidate_slots, context.random_engine);
+
+  for (int target_slot : context.candidate_slots) {
+    if (!can_continue(context.run, context.progress)) {
+      return false;
+    }
+    const std::optional<double> delta = context.state.prepare_kempe_chain(exam, target_slot);
+    const double tolerance = SearchRun::improvement_tolerance(context.state.penalty());
+    if (delta.has_value() && *delta < -tolerance) {
+      context.state.apply_prepared_kempe_chain(*delta);
+      record_improvement(context.state, context.run, context.progress);
+      return true;
+    }
+    record_failure(context.run, context.progress);
+  }
+  return false;
+}
+
+[[nodiscard]] auto run_1_move_pass(SystematicContext& context, const Vector<int>& exam_order)
+    -> bool {
+  bool pass_improved = false;
+  for (int exam : exam_order) {
+    if (!can_continue(context.run, context.progress)) {
+      break;
+    }
+    if (try_exam_1_move(context, exam)) {
+      pass_improved = true;
+    }
+  }
+  return pass_improved;
+}
+
+[[nodiscard]] auto run_kempe_pass(SystematicContext& context, const Vector<int>& exam_order)
+    -> bool {
+  for (int exam : exam_order) {
+    if (!can_continue(context.run, context.progress)) {
+      return false;
+    }
+    if (try_exam_kempe(context, exam)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void run_systematic_local_search_loop(
+    SlotState& state,
+    const Params& params,
+    std::mt19937& random_engine,
+    SearchRun& run
+) {
+  const ProblemData& problem = state.problem();
+  const bool allow_1_move = params.prob_1_move() > 0.0;
+  const bool allow_kempe = params.prob_kempe() > 0.0;
+  LoopProgress progress{
+      .max_improvements = params.max_improvements(),
+      .patience = params.patience(),
+  };
+
+  Vector<int> exam_order(problem.num_exams);
+  std::iota(exam_order.begin(), exam_order.end(), 0);
+  Vector<int> candidate_slots;
+  candidate_slots.reserve(problem.num_slots);
+
+  SystematicContext context{
+      .state = state,
+      .random_engine = random_engine,
+      .run = run,
+      .progress = progress,
+      .candidate_slots = candidate_slots,
+  };
+
+  while (!progress.stopped && progress.within_limits()) {
+    std::ranges::shuffle(exam_order, random_engine);
+    bool pass_improved = allow_1_move && run_1_move_pass(context, exam_order);
+    if (!progress.stopped && !pass_improved && allow_kempe) {
+      pass_improved = run_kempe_pass(context, exam_order);
+    }
+    if (!pass_improved) {
       break;
     }
   }
@@ -79,7 +240,7 @@ auto improve(
 ) -> SlotResult {
   const bool may_search = !params.max_improvements().has_value() || *params.max_improvements() > 0;
   validate_stopping_condition(
-      params.patience().has_value() || !may_search,
+      params.patience().has_value() || !may_search || params.systematic(),
       budget,
       bool(callback),
       "LS.patience"
@@ -93,7 +254,11 @@ auto improve(
       callback,
       DEFAULT_TRAJECTORY_POLLING,
       [&params](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
-        run_local_search_loop(state, params, random_engine, run);
+        if (params.systematic()) {
+          run_systematic_local_search_loop(state, params, random_engine, run);
+        } else {
+          run_stochastic_local_search_loop(state, params, random_engine, run);
+        }
       }
   );
 }

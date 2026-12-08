@@ -392,3 +392,89 @@ def test_sparse_and_negative_timestamps_build_sorted_union_slots():
 
     assert problem.slot_timestamps == [-DAY, 0, 2 * DAY]
     assert problem.num_slots == 3
+
+
+def test_extended_metaheuristic_params_defaults_kwargs_and_copying():
+    aco_default = solvers.AcoParams()
+    assert (
+        aco_default.global_best_prob,
+        aco_default.stagnation_limit,
+        aco_default.local_search_steps,
+    ) == (0.0, None, 0)
+    aco_custom = solvers.AcoParams(
+        global_best_prob=0.35, stagnation_limit=12, local_search_steps=50
+    )
+    aco_copy = copy.deepcopy(aco_custom)
+    aco_custom.global_best_prob = 0.9
+    aco_custom.stagnation_limit = None
+    aco_custom.local_search_steps = 0
+    assert (
+        aco_copy.global_best_prob,
+        aco_copy.stagnation_limit,
+        aco_copy.local_search_steps,
+    ) == (0.35, 12, 50)
+
+    ls_default = solvers.LsParams()
+    assert ls_default.systematic is False
+    ls_custom = solvers.LsParams(systematic=True)
+    ls_copy = copy.copy(ls_custom)
+    ls_custom.systematic = False
+    assert ls_copy.systematic is True
+
+    tabu_default = solvers.TabuParams()
+    assert tabu_default.diversification_patience is None
+    tabu_custom = solvers.TabuParams(diversification_patience=25)
+    tabu_copy = copy.copy(tabu_custom)
+    tabu_custom.diversification_patience = None
+    assert tabu_copy.diversification_patience == 25
+
+    sa_default = solvers.SaParams()
+    assert (
+        sa_default.auto_initial_temp,
+        sa_default.initial_acceptance_prob,
+        sa_default.reheat_patience,
+        sa_default.reheat_factor,
+    ) == (False, 0.8, None, 0.5)
+    sa_custom = solvers.SaParams(
+        auto_initial_temp=True,
+        initial_acceptance_prob=0.65,
+        reheat_patience=200,
+        reheat_factor=0.75,
+    )
+    sa_copy = copy.deepcopy(sa_custom)
+    sa_custom.auto_initial_temp = False
+    sa_custom.initial_acceptance_prob = 0.5
+    sa_custom.reheat_patience = None
+    sa_custom.reheat_factor = 0.25
+    assert (
+        sa_copy.auto_initial_temp,
+        sa_copy.initial_acceptance_prob,
+        sa_copy.reheat_patience,
+        sa_copy.reheat_factor,
+    ) == (True, 0.65, 200, 0.75)
+
+    lahc_default = solvers.LahcParams()
+    assert lahc_default.restart_patience is None
+    lahc_custom = solvers.LahcParams(restart_patience=300)
+    lahc_copy = copy.copy(lahc_custom)
+    lahc_custom.restart_patience = None
+    assert lahc_copy.restart_patience == 300
+
+    gd_default = solvers.GdParams()
+    assert (
+        gd_default.final_level_factor,
+        gd_default.decay_exponent,
+        gd_default.reheat_patience,
+    ) == (0.0, 1.0, None)
+    gd_custom = solvers.GdParams(
+        final_level_factor=0.25, decay_exponent=2.0, reheat_patience=150
+    )
+    gd_copy = copy.deepcopy(gd_custom)
+    gd_custom.final_level_factor = 0.5
+    gd_custom.decay_exponent = 0.5
+    gd_custom.reheat_patience = None
+    assert (
+        gd_copy.final_level_factor,
+        gd_copy.decay_exponent,
+        gd_copy.reheat_patience,
+    ) == (0.25, 2.0, 150)

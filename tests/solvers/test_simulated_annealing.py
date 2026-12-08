@@ -180,3 +180,114 @@ def test_sa_zero_iterations_returns_initial_schedule_without_searching():
     assert result.schedule == [1, 2]
     assert result.penalty == pytest.approx(15.0)
     assert len(result.history) == 1
+
+
+def test_sa_auto_initial_temp_scales_to_large_penalty_barrier():
+    # Scale shared students by 100x so the uphill barrier is +1500.0 instead of +15.0.
+    students = [f"s_{index}" for index in range(1000)]
+    exams = [
+        solvers.Exam(
+            "E0",
+            3,
+            [solvers.ExamSection("S0", students, ["R0"])],
+            [2 * DAY, 5 * DAY],
+        ),
+        solvers.Exam(
+            "E1",
+            3,
+            [solvers.ExamSection("S1", students, ["R0"])],
+            [DAY, 4 * DAY],
+        ),
+    ]
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 2000)])
+    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    # Fixed cold initial_temp=1.0 cannot jump a +1500.0 barrier.
+    frozen = solvers.improve_slots_sa(
+        problem,
+        [1, 2],
+        solvers.SaParams(
+            num_iters=500,
+            initial_temp=1.0,
+            cooling_rate=0.99,
+            min_temp=1e-3,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+            auto_initial_temp=False,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert frozen.schedule == [1, 2]
+
+    # auto_initial_temp calibrates temperature from the +1500.0 delta sample and escapes.
+    calibrated = solvers.improve_slots_sa(
+        problem,
+        [1, 2],
+        solvers.SaParams(
+            num_iters=500,
+            initial_temp=1.0,
+            cooling_rate=0.99,
+            min_temp=1e-3,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+            auto_initial_temp=True,
+            initial_acceptance_prob=0.8,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert calibrated.found
+    assert calibrated.schedule == [3, 0]
+    assert calibrated.penalty == pytest.approx(375.0)
+    assert_valid_schedule(problem, exams, calibrated.schedule)
+
+
+def test_sa_reheat_and_dual_budget_cooling():
+    exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
+    rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
+    problem = solvers.ProblemData(exams, rooms)
+    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    # Rapid quench freezes after step 0, but reheating restores temperature to escape both pairs.
+    reheated = solvers.improve_slots_sa(
+        problem,
+        [1, 2, 1, 2],
+        solvers.SaParams(
+            num_iters=2000,
+            initial_temp=20.0,
+            cooling_rate=1e-3,
+            min_temp=1e-9,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+            reheat_patience=25,
+            reheat_factor=0.9,
+        ),
+        eval_params,
+        base_seed=42,
+    )
+    assert reheated.found
+    assert reheated.schedule == [3, 0, 3, 0]
+    assert reheated.penalty == pytest.approx(7.5)
+    assert_valid_schedule(problem, exams, reheated.schedule)
+
+    # Dual budget (both num_iters and time_limit) runs cleanly and respects time_limit.
+    dual_budget = solvers.improve_slots_sa(
+        problem,
+        [1, 2, 1, 2],
+        solvers.SaParams(
+            num_iters=10_000_000,
+            initial_temp=20.0,
+            cooling_rate=0.999999,
+            min_temp=1e-3,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        eval_params,
+        budget=solvers.SearchBudget(time_limit=0.02),
+        base_seed=42,
+    )
+    assert dual_budget.found
+    assert dual_budget.stopped_early
+    assert dual_budget.penalty <= 30.0 + 1e-12
+    assert_valid_schedule(problem, exams, dual_budget.schedule)

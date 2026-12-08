@@ -635,3 +635,55 @@ def test_evaluate_schedule_rejects_invalid_schedules():
 def test_param_kwargs_constructors_reject_invalid_values(factory):
     with pytest.raises(ValueError):
         factory()
+
+
+@pytest.mark.parametrize(
+    "factory,field,value",
+    [
+        (solvers.AcoParams, "global_best_prob", value)
+        for value in (-0.1, 1.1, float("nan"), float("inf"))
+    ]
+    + [
+        (solvers.AcoParams, "stagnation_limit", 0),
+        (solvers.AcoParams, "stagnation_limit", -5),
+        (solvers.AcoParams, "local_search_steps", -1),
+        (solvers.TabuParams, "diversification_patience", 0),
+        (solvers.TabuParams, "diversification_patience", -3),
+    ]
+    + [
+        (solvers.SaParams, "initial_acceptance_prob", value)
+        for value in (0.0, -0.1, 1.0, 1.1, float("nan"), float("inf"))
+    ]
+    + [
+        (solvers.SaParams, "reheat_patience", 0),
+        (solvers.SaParams, "reheat_patience", -1),
+    ]
+    + [
+        (solvers.SaParams, "reheat_factor", value)
+        for value in (0.0, -0.1, 1.1, float("nan"), float("inf"))
+    ]
+    + [
+        (solvers.LahcParams, "restart_patience", 0),
+        (solvers.LahcParams, "restart_patience", -2),
+    ]
+    + [
+        (solvers.GdParams, "final_level_factor", value)
+        for value in (-0.1, 1.1, float("nan"), float("inf"))
+    ]
+    + [
+        (solvers.GdParams, "decay_exponent", value)
+        for value in (0.0, -1.0, float("nan"), float("inf"))
+    ]
+    + [
+        (solvers.GdParams, "reheat_patience", 0),
+        (solvers.GdParams, "reheat_patience", -1),
+    ],
+)
+def test_extended_metaheuristic_params_reject_invalid_values_without_mutating(
+    factory, field, value
+):
+    params = factory()
+    previous = getattr(params, field)
+    with pytest.raises(ValueError, match=field):
+        setattr(params, field, value)
+    assert getattr(params, field) == previous
