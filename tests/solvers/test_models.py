@@ -113,6 +113,8 @@ def test_solver_param_defaults_kwargs_and_copying():
     assert solvers.TabuParams(num_iters=None).num_iters is None
     assert solvers.SaParams(num_iters=None).num_iters is None
     assert solvers.SaParams(num_iters=0).num_iters == 0
+    assert solvers.LahcParams(num_iters=None).num_iters is None
+    assert solvers.LahcParams(num_iters=0).num_iters == 0
 
     ls_custom = solvers.LsParams(
         prob_1_move=0.2, prob_kempe=0.8, max_improvements=5, patience=20
@@ -234,6 +236,36 @@ def test_sa_params_defaults_kwargs_and_copying():
             copied.prob_1_move,
             copied.prob_kempe,
         ) == (250, 25.0, 0.95, 0.05, 0.6, 0.2)
+
+
+def test_lahc_params_defaults_kwargs_and_copying():
+    lahc_params = solvers.LahcParams()
+    assert (
+        lahc_params.num_iters,
+        lahc_params.history_length,
+        lahc_params.prob_1_move,
+        lahc_params.prob_kempe,
+    ) == (10_000, 50, 0.7, 0.15)
+    assert {"LahcParams", "improve_slots_lahc"}.issubset(solvers.__all__)
+
+    lahc_custom = solvers.LahcParams(
+        num_iters=250,
+        history_length=25,
+        prob_1_move=0.6,
+        prob_kempe=0.2,
+    )
+    lahc_copy = copy.copy(lahc_custom)
+    lahc_deep_copy = copy.deepcopy(lahc_custom)
+    lahc_custom.num_iters = 999
+    lahc_custom.history_length = 100
+    lahc_custom.set_move_probs(0.1, 0.1)
+    for copied in (lahc_copy, lahc_deep_copy):
+        assert (
+            copied.num_iters,
+            copied.history_length,
+            copied.prob_1_move,
+            copied.prob_kempe,
+        ) == (250, 25, 0.6, 0.2)
 
 
 def test_returned_collections_are_defensive_copies():

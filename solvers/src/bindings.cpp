@@ -23,6 +23,8 @@
 #include "slots/aco/ant_colony.hpp"
 #include "slots/aco/params.hpp"
 #include "slots/construction.hpp"
+#include "slots/late_acceptance/late_acceptance.hpp"
+#include "slots/late_acceptance/params.hpp"
 #include "slots/local_search/local_search.hpp"
 #include "slots/local_search/params.hpp"
 #include "slots/search_budget.hpp"
@@ -59,6 +61,7 @@ namespace evaluation = cetp::evaluation;
 namespace rooms = cetp::rooms;
 namespace slots = cetp::slots;
 namespace aco = slots::aco;
+namespace late_acceptance = slots::late_acceptance;
 namespace local_search = slots::local_search;
 namespace simulated_annealing = slots::simulated_annealing;
 namespace tabu_search = slots::tabu_search;
@@ -468,6 +471,40 @@ void bind_params(nb::module_& module) {
   bind_move_probability_methods(sa_params);
   bind_copy_methods(sa_params);
 
+  const late_acceptance::Params default_lahc_params;
+  auto lahc_params = nb::class_<late_acceptance::Params>(module, "LahcParams")
+                         .def(
+                             "__init__",
+                             // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+                             [](late_acceptance::Params* self,
+                                std::optional<int> num_iters,
+                                int history_length,
+                                double prob_1_move,
+                                double prob_kempe) -> void {
+                               // NOLINTEND(bugprone-easily-swappable-parameters)
+                               new (self) late_acceptance::Params();
+                               self->set_num_iters(num_iters);
+                               self->set_history_length(history_length);
+                               self->set_move_probs(prob_1_move, prob_kempe);
+                             },
+                             "num_iters"_a = default_lahc_params.num_iters(),
+                             "history_length"_a = default_lahc_params.history_length(),
+                             "prob_1_move"_a = default_lahc_params.prob_1_move(),
+                             "prob_kempe"_a = default_lahc_params.prob_kempe()
+                         )
+                         .def_prop_rw(
+                             "num_iters",
+                             &late_acceptance::Params::num_iters,
+                             &late_acceptance::Params::set_num_iters
+                         )
+                         .def_prop_rw(
+                             "history_length",
+                             &late_acceptance::Params::history_length,
+                             &late_acceptance::Params::set_history_length
+                         );
+  bind_move_probability_methods(lahc_params);
+  bind_copy_methods(lahc_params);
+
   const rooms::Params default_room_params;
   auto room_params =
       nb::class_<rooms::Params>(module, "RoomAssignmentParams")
@@ -579,6 +616,12 @@ void bind_solvers(nb::module_& module) {
       "improve_slots_sa",
       &simulated_annealing::improve,
       "sa_params"
+  );
+  bind_slot_improver<late_acceptance::Params>(
+      module,
+      "improve_slots_lahc",
+      &late_acceptance::improve,
+      "lahc_params"
   );
 
   module.def(

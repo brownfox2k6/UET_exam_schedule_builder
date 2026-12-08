@@ -101,6 +101,24 @@ SLOT_IMPROVERS = [
         ),
         id="simulated_annealing",
     ),
+    pytest.param(
+        SlotImproverSpec(
+            improve_function=solvers.improve_slots_lahc,
+            fast_params=lambda: solvers.LahcParams(num_iters=1500, history_length=50),
+            stochastic_params=lambda: solvers.LahcParams(
+                num_iters=1500, history_length=50
+            ),
+            long_params=lambda: solvers.LahcParams(
+                num_iters=10_000_000, history_length=50
+            ),
+            unbounded_params=lambda: solvers.LahcParams(
+                num_iters=None, history_length=50
+            ),
+            expected_fast_iterations=1500,
+            expected_long_max_iterations=10_000_000,
+        ),
+        id="late_acceptance",
+    ),
 ]
 
 

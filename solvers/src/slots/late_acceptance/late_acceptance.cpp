@@ -1,0 +1,77 @@
+#include "slots/late_acceptance/late_acceptance.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <random>
+
+#include "evaluation/params.hpp"
+#include "problem_data.hpp"
+#include "slots/late_acceptance/params.hpp"
+#include "slots/neighborhood.hpp"
+#include "slots/search_budget.hpp"
+#include "slots/search_run.hpp"
+#include "slots/slot_result.hpp"
+#include "slots/slot_state.hpp"
+#include "slots/trajectory_runner.hpp"
+#include "utils/vector.hpp"
+
+namespace cetp::slots::late_acceptance {
+namespace {
+
+constexpr double EPSILON = SearchRun::MIN_IMPROVEMENT;
+
+}  // namespace
+
+auto improve(
+    const ProblemData& problem,
+    const Vector<int>& schedule,
+    Params params,
+    evaluation::Params eval_params,
+    SearchBudget budget,
+    uint64_t base_seed,
+    const SlotProgressCallback& callback
+) -> SlotResult {
+  const int history_length = params.history_length();
+  Vector<double> fitness_history;
+
+  return run_single_move_trajectory(
+      problem,
+      schedule,
+      params.num_iters(),
+      params.move_probabilities(),
+      eval_params,
+      budget,
+      base_seed,
+      callback,
+      "LAHC.num_iters",
+      [&fitness_history, history_length](
+          SlotState& state,
+          const std::optional<NeighborhoodMove>& move,
+          int64_t iteration,
+          std::mt19937&,
+          const SearchRun&
+      ) -> bool {
+        if (fitness_history.empty()) {
+          fitness_history.assign(history_length, state.penalty());
+        }
+
+        const int history_index = int(iteration % int64_t(history_length));
+        bool accepted = false;
+        if (move.has_value()) {
+          const double current_penalty = state.penalty();
+          const double candidate_penalty = current_penalty + move->delta;
+          if (move->delta <= EPSILON
+              || candidate_penalty <= fitness_history[history_index] + EPSILON) {
+            apply_neighborhood_move(state, *move);
+            accepted = true;
+          }
+        }
+
+        fitness_history[history_index] = std::min(fitness_history[history_index], state.penalty());
+        return accepted;
+      }
+  );
+}
+
+}  // namespace cetp::slots::late_acceptance
