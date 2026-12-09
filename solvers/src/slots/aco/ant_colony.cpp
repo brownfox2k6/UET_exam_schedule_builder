@@ -4,7 +4,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <optional>
 #include <random>
 
 #include "evaluation/params.hpp"
@@ -12,8 +11,6 @@
 #include "problem_data.hpp"
 #include "slots/aco/params.hpp"
 #include "slots/construction.hpp"
-#include "slots/move_probabilities.hpp"
-#include "slots/neighborhood.hpp"
 #include "slots/search_budget.hpp"
 #include "slots/search_run.hpp"
 #include "slots/slot_result.hpp"
@@ -27,7 +24,6 @@ namespace cetp::slots::aco {
 namespace {
 
 constexpr int COLONY_RANDOM_STREAM = -1;
-constexpr int HYBRID_LOCAL_SEARCH_CLOCK_CHECK_MASK = 255;
 
 // Per-ant mutable state and reusable scratch buffers so OpenMP threads never share or reallocate
 // per-slot arrays across iterations.
@@ -218,25 +214,6 @@ private:
     return best_worker;
   }
 
-  auto polish_with_local_search(SlotState& state, const SearchRun& run) -> bool {
-    const int steps = params_.local_search_steps();
-    for (int step = 0; step < steps && state.penalty() > 0.0; ++step) {
-      if ((step & HYBRID_LOCAL_SEARCH_CLOCK_CHECK_MASK) == 0 && run.clock().is_expired()) {
-        return true;
-      }
-      const std::optional<NeighborhoodMove> move = sample_neighborhood_move(
-          state,
-          DEFAULT_TRAJECTORY_MOVE_PROBABILITIES,
-          colony_random_engine_
-      );
-      const double tolerance = SearchRun::improvement_tolerance(state.penalty());
-      if (move.has_value() && move->delta < -tolerance) {
-        apply_neighborhood_move(state, *move);
-      }
-    }
-    return false;
-  }
-
   void update_pheromone(const Vector<int>& schedule) {
     const double retention = 1.0 - params_.rho();
     for (int exam : problem_.exams()) {
@@ -259,13 +236,9 @@ private:
     }
 
     AntWorker* best_worker = find_best_worker();
-    bool expired = budget_expired.load(std::memory_order_relaxed);
+    const bool expired = budget_expired.load(std::memory_order_relaxed);
     if (best_worker == nullptr) {
       return {.improved = false, .budget_expired = expired};
-    }
-
-    if (!expired && params_.local_search_steps() > 0) {
-      expired = polish_with_local_search(best_worker->state, run);
     }
 
     const bool improved = run.record_candidate(best_worker->state);

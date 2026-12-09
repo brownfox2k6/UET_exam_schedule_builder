@@ -646,7 +646,6 @@ def test_param_kwargs_constructors_reject_invalid_values(factory):
     + [
         (solvers.AcoParams, "stagnation_limit", 0),
         (solvers.AcoParams, "stagnation_limit", -5),
-        (solvers.AcoParams, "local_search_steps", -1),
         (solvers.TabuParams, "diversification_patience", 0),
         (solvers.TabuParams, "diversification_patience", -3),
     ]
@@ -669,14 +668,6 @@ def test_param_kwargs_constructors_reject_invalid_values(factory):
     + [
         (solvers.GdParams, "final_level_factor", value)
         for value in (-0.1, 1.1, float("nan"), float("inf"))
-    ]
-    + [
-        (solvers.GdParams, "decay_exponent", value)
-        for value in (0.0, -1.0, float("nan"), float("inf"))
-    ]
-    + [
-        (solvers.GdParams, "reheat_patience", 0),
-        (solvers.GdParams, "reheat_patience", -1),
     ],
 )
 def test_extended_metaheuristic_params_reject_invalid_values_without_mutating(

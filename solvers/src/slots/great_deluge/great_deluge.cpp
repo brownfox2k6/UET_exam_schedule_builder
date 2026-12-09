@@ -1,9 +1,9 @@
 #include "slots/great_deluge/great_deluge.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <random>
 #include <stdexcept>
 
 #include "evaluation/params.hpp"
@@ -21,7 +21,6 @@ namespace cetp::slots::great_deluge {
 namespace {
 
 constexpr double FALLBACK_DECAY_RATE = 0.9995;
-constexpr double MIN_REHEAT_MULTIPLIER = 1.05;
 
 [[nodiscard]] auto try_accept_deluge_move(
     SlotState& state,
@@ -43,83 +42,51 @@ constexpr double MIN_REHEAT_MULTIPLIER = 1.05;
   return false;
 }
 
-class DelugePolicy {
-public:
-  explicit DelugePolicy(const Params& params)
-      : params_(params),
-        stagnation_(params.reheat_patience()) {}
-
-  void init(const TrajectoryContext& context) {
-    const double initial_penalty = context.state.penalty();
-    const double initial_level = params_.initial_level_factor() * initial_penalty;
-    if (!std::isfinite(initial_level)) {
-      throw std::overflow_error("GD initial water level must be finite");
-    }
-    final_level_ = params_.final_level_factor() * initial_penalty;
-    segment_start_level_ = initial_level;
-    fallback_water_level_ = initial_level;
+void run_great_deluge_loop(
+    SlotState& state,
+    const Params& params,
+    std::mt19937& random_engine,
+    SearchRun& run
+) {
+  const int64_t max_iterations = resolve_optional_limit(params.num_iters());
+  if (max_iterations == 0 || run.check_budget(true)) {
+    return;
   }
 
-  [[nodiscard]] auto step(
-      const TrajectoryContext& context,
-      const std::optional<NeighborhoodMove>& move
-  ) -> bool {
-    const bool has_horizon =
-        params_.num_iters().has_value() || context.run.clock().time_limit().has_value();
-    const double progress =
-        has_horizon ? context.run.budget_progress(context.iteration, params_.num_iters()) : 0.0;
-    const double water_level = compute_water_level(progress, has_horizon);
-    last_water_level_ = water_level;
-    last_progress_ = progress;
+  const double initial_penalty = state.penalty();
+  const double initial_level = params.initial_level_factor() * initial_penalty;
+  if (!std::isfinite(initial_level)) {
+    throw std::overflow_error("GD initial water level must be finite");
+  }
+  const double final_level = params.final_level_factor() * initial_penalty;
+  const bool has_horizon = params.num_iters().has_value() || run.clock().time_limit().has_value();
+  double fallback_water_level = initial_level;
 
-    const bool accepted =
-        try_accept_deluge_move(context.state, move, water_level, params_.flexibility());
+  for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
+    if (iteration > 0 && run.check_budget()) {
+      break;
+    }
+    const double water_level =
+        has_horizon ? final_level
+                          + ((initial_level - final_level)
+                             * (1.0 - run.budget_progress(iteration, params.num_iters())))
+                    : fallback_water_level;
+
+    bool improved = false;
+    if (const std::optional<NeighborhoodMove> move =
+            sample_neighborhood_move(state, params.move_probabilities(), random_engine);
+        try_accept_deluge_move(state, move, water_level, params.flexibility())) {
+      improved = run.record_candidate(state);
+    }
     if (!has_horizon) {
-      fallback_water_level_ =
-          final_level_ + ((fallback_water_level_ - final_level_) * FALLBACK_DECAY_RATE);
+      fallback_water_level =
+          final_level + ((fallback_water_level - final_level) * FALLBACK_DECAY_RATE);
     }
-    return accepted;
+    if (!run.step_iteration(improved)) {
+      break;
+    }
   }
-
-  [[nodiscard]] auto post_step(const TrajectoryContext& context, bool improved) -> bool {
-    if (!stagnation_.record(improved)) {
-      return false;
-    }
-    const double reheat_multiplier =
-        std::max(params_.initial_level_factor(), MIN_REHEAT_MULTIPLIER);
-    const double reheat_level =
-        std::max(last_water_level_, context.run.best_penalty() * reheat_multiplier);
-    if (std::isfinite(reheat_level)) {
-      segment_start_level_ = reheat_level;
-      segment_start_progress_ = last_progress_;
-      fallback_water_level_ = reheat_level;
-    }
-    return false;
-  }
-
-private:
-  const Params& params_;  // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
-  double final_level_ = 0.0;
-  double segment_start_level_ = 0.0;
-  double segment_start_progress_ = 0.0;
-  double fallback_water_level_ = 0.0;
-  double last_water_level_ = 0.0;
-  double last_progress_ = 0.0;
-  StagnationCounter stagnation_;
-
-  [[nodiscard]] auto compute_water_level(double progress, bool has_horizon) const noexcept
-      -> double {
-    if (!has_horizon) {
-      return fallback_water_level_;
-    }
-    const double local_progress = normalize_segment_progress(progress, segment_start_progress_);
-    const double decay_exponent = params_.decay_exponent();
-    const double decay_factor = decay_exponent == 1.0
-                                    ? (1.0 - local_progress)
-                                    : std::pow(1.0 - local_progress, decay_exponent);
-    return final_level_ + ((segment_start_level_ - final_level_) * decay_factor);
-  }
-};
+}
 
 }  // namespace
 
@@ -132,17 +99,23 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  return run_single_move_trajectory(
+  validate_stopping_condition(
+      params.num_iters().has_value(),
+      budget,
+      bool(callback),
+      "GD.num_iters"
+  );
+  return run_trajectory_search(
       problem,
       schedule,
-      params.num_iters(),
-      params.move_probabilities(),
       eval_params,
       budget,
       base_seed,
       callback,
-      "GD.num_iters",
-      DelugePolicy(params)
+      DEFAULT_TRAJECTORY_POLLING,
+      [&params](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
+        run_great_deluge_loop(state, params, random_engine, run);
+      }
   );
 }
 

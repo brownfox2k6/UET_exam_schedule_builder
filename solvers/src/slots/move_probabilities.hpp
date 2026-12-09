@@ -73,7 +73,7 @@ struct MoveProbabilities {
 inline constexpr double DEFAULT_TRAJECTORY_PROB_1_MOVE = 0.7;
 inline constexpr double DEFAULT_TRAJECTORY_PROB_KEMPE = 0.15;
 
-/** Default move-operator split shared by trajectory improvers and hybrid ACO polish. */
+/** Default move-operator split shared by trajectory improvers. */
 inline constexpr MoveProbabilities DEFAULT_TRAJECTORY_MOVE_PROBABILITIES{
     .prob_1_move = DEFAULT_TRAJECTORY_PROB_1_MOVE,
     .prob_kempe = DEFAULT_TRAJECTORY_PROB_KEMPE,

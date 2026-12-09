@@ -3,11 +3,9 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <random>
-#include <unordered_map>
 
 #include "evaluation/params.hpp"
 #include "problem_data.hpp"
@@ -30,123 +28,11 @@ constexpr int CALLBACK_POLL_MASK = 63;
 constexpr int MAX_SAMPLE_ATTEMPT_MULTIPLIER = 4;
 constexpr int DIVERSIFICATION_PERTURB_MOVES = 3;
 constexpr int DIVERSIFICATION_MAX_ATTEMPTS = 24;
-constexpr double REACTIVE_INCREASE_FACTOR = 1.2;
-constexpr double REACTIVE_DECREASE_FACTOR = 0.9;
-constexpr int REACTIVE_TENURE_CAP_MULTIPLIER = 4;
-constexpr int MIN_REACTIVE_DECAY_WINDOW = 20;
-constexpr size_t MAX_REACTIVE_HISTORY = 4096;
-
-constexpr unsigned HIGH_WORD_SHIFT = 32U;
-constexpr uint64_t SPLITMIX_GAMMA = 0x9e3779b97f4a7c15ULL;
-constexpr unsigned SPLITMIX_SHIFT_1 = 30U;
-constexpr uint64_t SPLITMIX_MULTIPLIER_1 = 0xbf58476d1ce4e5b9ULL;
-constexpr unsigned SPLITMIX_SHIFT_2 = 27U;
-constexpr uint64_t SPLITMIX_MULTIPLIER_2 = 0x94d049bb133111ebULL;
-constexpr unsigned SPLITMIX_SHIFT_3 = 31U;
 
 [[nodiscard]] auto saturating_multiply(int value, int multiplier) noexcept -> int {
   const int limit = INT_MAX / multiplier;
   return value > limit ? INT_MAX : value * multiplier;
 }
-
-[[nodiscard]] auto mix_exam_slot(int exam, int slot) noexcept -> uint64_t {
-  uint64_t value = (uint64_t(uint32_t(exam)) << HIGH_WORD_SHIFT) ^ uint64_t(uint32_t(slot));
-  value += SPLITMIX_GAMMA;
-  value = (value ^ (value >> SPLITMIX_SHIFT_1)) * SPLITMIX_MULTIPLIER_1;
-  value = (value ^ (value >> SPLITMIX_SHIFT_2)) * SPLITMIX_MULTIPLIER_2;
-  return value ^ (value >> SPLITMIX_SHIFT_3);
-}
-
-[[nodiscard]] auto hash_schedule(const Vector<int>& assigned_slots) noexcept -> uint64_t {
-  uint64_t digest = 0;
-  for (int exam = 0; exam < assigned_slots.size(); ++exam) {
-    digest ^= mix_exam_slot(exam, assigned_slots[exam]);
-  }
-  return digest;
-}
-
-struct IntBounds {
-  int lower;
-  int upper;
-};
-
-[[nodiscard]] auto clamp_rounded_int(double value, IntBounds bounds) noexcept -> int {
-  const int64_t rounded = std::llround(value);
-  return int(std::clamp(rounded, int64_t(bounds.lower), int64_t(bounds.upper)));
-}
-
-class ReactiveTenure {
-public:
-  ReactiveTenure(const Params& params, int num_exams)
-      : enabled_(params.reactive_tenure()),
-        base_min_(params.min_tenure()),
-        base_max_(params.max_tenure()),
-        upper_cap_(
-            std::max(
-                saturating_multiply(params.max_tenure(), REACTIVE_TENURE_CAP_MULTIPLIER),
-                num_exams
-            )
-        ),
-        current_min_(double(params.min_tenure())),
-        current_max_(double(params.max_tenure())) {}
-
-  [[nodiscard]] auto sample_tenure(std::mt19937& random_engine) const -> int {
-    const int low = clamp_rounded_int(current_min_, {.lower = base_min_, .upper = upper_cap_});
-    const int high = clamp_rounded_int(current_max_, {.lower = low, .upper = upper_cap_});
-    return random_int_inclusive(random_engine, low, high);
-  }
-
-  void observe(const Vector<int>& assigned_slots, int64_t iteration) {
-    if (!enabled_) {
-      return;
-    }
-    if (last_seen_.size() >= MAX_REACTIVE_HISTORY) {
-      last_seen_.clear();
-    }
-    const uint64_t digest = hash_schedule(assigned_slots);
-    const auto [entry, inserted] = last_seen_.emplace(digest, iteration);
-    const int64_t cycle_window = std::max<int64_t>(2 * int64_t(std::ceil(current_max_)), 2);
-    if (!inserted && (iteration - entry->second) <= cycle_window) {
-      entry->second = iteration;
-      current_min_ = std::min(
-          double(upper_cap_),
-          std::max(current_min_ + 1.0, current_min_ * REACTIVE_INCREASE_FACTOR)
-      );
-      current_max_ = std::min(
-          double(upper_cap_),
-          std::max(current_max_ + 1.0, current_max_ * REACTIVE_INCREASE_FACTOR)
-      );
-      steps_without_repeat_ = 0;
-      return;
-    }
-    entry->second = iteration;
-    ++steps_without_repeat_;
-    const int64_t decay_window =
-        std::max<int64_t>(2 * int64_t(base_max_), MIN_REACTIVE_DECAY_WINDOW);
-    if (steps_without_repeat_ >= decay_window) {
-      current_min_ = std::max(double(base_min_), current_min_ * REACTIVE_DECREASE_FACTOR);
-      current_max_ = std::max(double(base_max_), current_max_ * REACTIVE_DECREASE_FACTOR);
-      steps_without_repeat_ = 0;
-    }
-  }
-
-  void reset() {
-    last_seen_.clear();
-    current_min_ = double(base_min_);
-    current_max_ = double(base_max_);
-    steps_without_repeat_ = 0;
-  }
-
-private:
-  bool enabled_ = false;
-  int base_min_ = 0;
-  int base_max_ = 0;
-  int upper_cap_ = 0;
-  double current_min_ = 0.0;
-  double current_max_ = 0.0;
-  int64_t steps_without_repeat_ = 0;
-  std::unordered_map<uint64_t, int64_t> last_seen_;
-};
 
 class CandidateChoice {
 public:
@@ -192,12 +78,49 @@ private:
 
 class SelectionState {
 public:
-  [[nodiscard]] auto best() noexcept -> CandidateChoice& { return best_; }
-  [[nodiscard]] auto best() const noexcept -> const CandidateChoice& { return best_; }
-  [[nodiscard]] auto fallback() noexcept -> CandidateChoice& { return fallback_; }
-  [[nodiscard]] auto fallback() const noexcept -> const CandidateChoice& { return fallback_; }
-  [[nodiscard]] auto fallback_expiry() const noexcept -> int64_t { return fallback_expiry_; }
-  void set_fallback_expiry(int64_t expiry) noexcept { fallback_expiry_ = expiry; }
+  void reset() noexcept {
+    best_.reset();
+    fallback_.reset();
+    fallback_expiry_ = INT64_MAX;
+  }
+
+  [[nodiscard]] auto has_admissible() const noexcept -> bool { return best_.has_move(); }
+
+  void consider_admissible(
+      const SlotState& state,
+      const NeighborhoodMove& candidate,
+      std::mt19937& random_engine
+  ) {
+    const double tolerance = SearchRun::improvement_tolerance(state.penalty());
+    if (!best_.has_move() || candidate.delta < (best_.move().delta - tolerance)) {
+      best_.record_winner(state, candidate);
+      return;
+    }
+    if (std::abs(candidate.delta - best_.move().delta) <= tolerance) {
+      best_.consider_tie(state, candidate, random_engine);
+    }
+  }
+
+  void consider_fallback(
+      const SlotState& state,
+      const NeighborhoodMove& candidate,
+      int64_t expiry,
+      std::mt19937& random_engine
+  ) {
+    const double tolerance = SearchRun::improvement_tolerance(state.penalty());
+    const bool strictly_better =
+        !fallback_.has_move() || expiry < fallback_expiry_
+        || (expiry == fallback_expiry_ && candidate.delta < (fallback_.move().delta - tolerance));
+    if (strictly_better) {
+      fallback_.record_winner(state, candidate);
+      fallback_expiry_ = expiry;
+      return;
+    }
+    if (expiry == fallback_expiry_
+        && std::abs(candidate.delta - fallback_.move().delta) <= tolerance) {
+      fallback_.consider_tie(state, candidate, random_engine);
+    }
+  }
 
   [[nodiscard]] auto chosen() const noexcept -> const CandidateChoice* {
     if (best_.has_move()) {
@@ -207,12 +130,6 @@ public:
       return &fallback_;
     }
     return nullptr;
-  }
-
-  void reset() noexcept {
-    best_.reset();
-    fallback_.reset();
-    fallback_expiry_ = INT64_MAX;
   }
 
 private:
@@ -229,12 +146,10 @@ public:
         random_engine_(random_engine),
         run_(run),
         tabu_until_(state.problem().num_exams, state.problem().num_slots, 0),
-        reactive_tenure_(params, state.problem().num_exams),
         stagnation_(params.diversification_patience()) {
     if (params_.candidate_list_size() == 0) {
       state_.enable_delta_table();
     }
-    reactive_tenure_.observe(state_.assigned_slots(), 0);
   }
 
   void run() {
@@ -250,7 +165,7 @@ public:
       }
 
       bool improved = commit_selection(iteration);
-      improved = diversify_if_stagnated(improved, iteration);
+      improved = diversify_if_stagnated(improved);
       if (!run_.step_iteration(improved)) {
         break;
       }
@@ -286,35 +201,6 @@ private:
            < (best_penalty - SearchRun::improvement_tolerance(best_penalty));
   }
 
-  void consider_admissible(const NeighborhoodMove& candidate) {
-    const double tolerance = SearchRun::improvement_tolerance(state_.penalty());
-    if (!selection_.best().has_move()
-        || candidate.delta < (selection_.best().move().delta - tolerance)) {
-      selection_.best().record_winner(state_, candidate);
-      return;
-    }
-    if (std::abs(candidate.delta - selection_.best().move().delta) <= tolerance) {
-      selection_.best().consider_tie(state_, candidate, random_engine_);
-    }
-  }
-
-  void consider_fallback(const NeighborhoodMove& candidate, int64_t expiry) {
-    const double tolerance = SearchRun::improvement_tolerance(state_.penalty());
-    const bool strictly_better =
-        !selection_.fallback().has_move() || expiry < selection_.fallback_expiry()
-        || (expiry == selection_.fallback_expiry()
-            && candidate.delta < (selection_.fallback().move().delta - tolerance));
-    if (strictly_better) {
-      selection_.fallback().record_winner(state_, candidate);
-      selection_.set_fallback_expiry(expiry);
-      return;
-    }
-    if (expiry == selection_.fallback_expiry()
-        && std::abs(candidate.delta - selection_.fallback().move().delta) <= tolerance) {
-      selection_.fallback().consider_tie(state_, candidate, random_engine_);
-    }
-  }
-
   void evaluate_candidate(
       const NeighborhoodMove& candidate,
       int64_t iteration,
@@ -322,11 +208,11 @@ private:
   ) {
     const int64_t expiry = move_tabu_expiry(candidate);
     if (expiry < iteration || meets_aspiration(candidate, best_penalty)) {
-      consider_admissible(candidate);
+      selection_.consider_admissible(state_, candidate, random_engine_);
       return;
     }
-    if (!selection_.best().has_move()) {
-      consider_fallback(candidate, expiry);
+    if (!selection_.has_admissible()) {
+      selection_.consider_fallback(state_, candidate, expiry, random_engine_);
     }
   }
 
@@ -416,17 +302,19 @@ private:
     if (chosen == nullptr) {
       return false;
     }
-    const int tenure = reactive_tenure_.sample_tenure(random_engine_);
+    const int tenure =
+        random_int_inclusive(random_engine_, params_.min_tenure(), params_.max_tenure());
     apply_chosen_move(chosen->move(), chosen->kempe_chain(), iteration + int64_t(tenure));
-    reactive_tenure_.observe(state_.assigned_slots(), iteration);
     return run_.record_candidate(state_);
   }
 
-  void diversify_from_incumbent(int64_t iteration) {
-    // Intentionally clear tabu and reactive cycle memory without re-tabuing perturbation moves
-    // so the post-restart trajectory can immediately explore around the perturbed basin.
+  [[nodiscard]] auto diversify_if_stagnated(bool improved) -> bool {
+    if (!stagnation_.record(improved)) {
+      return improved;
+    }
+    // Clear tabu memory without re-tabuing perturbation moves so post-restart search can explore
+    // freely around the perturbed basin.
     tabu_until_.fill(0);
-    reactive_tenure_.reset();
     restart_from_incumbent(
         state_,
         run_,
@@ -437,14 +325,6 @@ private:
         },
         random_engine_
     );
-    reactive_tenure_.observe(state_.assigned_slots(), iteration);
-  }
-
-  [[nodiscard]] auto diversify_if_stagnated(bool improved, int64_t iteration) -> bool {
-    if (!stagnation_.record(improved)) {
-      return improved;
-    }
-    diversify_from_incumbent(iteration);
     return run_.record_candidate(state_);
   }
 
@@ -456,7 +336,6 @@ private:
   // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 
   Matrix<int64_t> tabu_until_;
-  ReactiveTenure reactive_tenure_;
   StagnationCounter stagnation_;
   SelectionState selection_;
 };

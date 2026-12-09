@@ -2,9 +2,7 @@
 
 #include <concepts>
 #include <cstdint>
-#include <optional>
 #include <random>
-#include <string_view>
 #include <utility>
 
 #include "evaluation/params.hpp"
@@ -68,90 +66,6 @@ template <std::invocable<SlotState&, std::mt19937&, SearchRun&> SearchFunction>
 
   std::forward<SearchFunction>(execute_search)(state, random_engine, run);
   return run.finalize();
-}
-
-/** Loop state passed to `SingleMoveTrajectoryPolicy` hooks (`init`, `step`, `post_step`). */
-struct TrajectoryContext {
-  // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
-  SlotState& state;
-  std::mt19937& random_engine;
-  const SearchRun& run;
-  // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
-  int64_t iteration = 0;
-};
-
-/** Policy object accepted by `run_single_move_trajectory` (with optional `init(...)`). */
-template <typename Policy>
-concept SingleMoveTrajectoryPolicy = requires(
-    Policy& policy,
-    const TrajectoryContext& context,
-    const std::optional<NeighborhoodMove>& move,
-    bool improved
-) {
-  { policy.step(context, move) } -> std::convertible_to<bool>;
-  { policy.post_step(context, improved) } -> std::convertible_to<bool>;
-};
-
-/**
- * Runs a standard single-move trajectory metaheuristic loop: validates stopping conditions, runs
- * optional `policy.init(...)` once before iteration 0, checks budget, samples a neighborhood move,
- * delegates acceptance to `policy.step(...)`, records new incumbents, runs `policy.post_step(...)`
- * (re-recording if the hook perturbs `state`), and advances `SearchRun` telemetry.
- */
-template <SingleMoveTrajectoryPolicy Policy>
-[[nodiscard]] auto run_single_move_trajectory(
-    const ProblemData& problem,
-    const Vector<int>& schedule,
-    std::optional<int> num_iters,
-    const MoveProbabilities& probabilities,
-    const evaluation::Params& eval_params,
-    const SearchBudget& budget,
-    uint64_t base_seed,
-    const SlotProgressCallback& callback,
-    std::string_view parameter_label,
-    Policy policy,
-    PollingOptions polling = DEFAULT_TRAJECTORY_POLLING
-) -> SlotResult {
-  validate_stopping_condition(num_iters.has_value(), budget, bool(callback), parameter_label);
-
-  return run_trajectory_search(
-      problem,
-      schedule,
-      eval_params,
-      budget,
-      base_seed,
-      callback,
-      polling,
-      [&](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
-        const int64_t max_iterations = resolve_optional_limit(num_iters);
-        if (max_iterations == 0 || run.check_budget(true)) {
-          return;
-        }
-        TrajectoryContext context{
-            .state = state,
-            .random_engine = random_engine,
-            .run = run,
-        };
-        if constexpr (requires { policy.init(context); }) {
-          policy.init(context);
-        }
-        for (context.iteration = 0; context.iteration < max_iterations; ++context.iteration) {
-          if (context.iteration > 0 && run.check_budget()) {
-            break;
-          }
-          const std::optional<NeighborhoodMove> move =
-              sample_neighborhood_move(state, probabilities, random_engine);
-          const bool accepted = policy.step(context, move);
-          bool improved = accepted && run.record_candidate(state);
-          if (policy.post_step(context, improved)) {
-            improved = run.record_candidate(state) || improved;
-          }
-          if (!run.step_iteration(improved)) {
-            break;
-          }
-        }
-      }
-  );
 }
 
 }  // namespace cetp::slots

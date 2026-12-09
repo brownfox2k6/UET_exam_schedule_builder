@@ -229,7 +229,7 @@ def test_gd_callback_only_mode_decays_water_level_and_escapes():
     assert_valid_schedule(problem, exams, result.schedule)
 
 
-def test_gd_nonlinear_decay_and_reheat_patience(large_problem_data):
+def test_gd_final_level_factor_and_flexibility_determinism(large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
     initial = solvers.construct_slots(
@@ -245,8 +245,6 @@ def test_gd_nonlinear_decay_and_reheat_patience(large_problem_data):
         initial_level_factor=1.1,
         final_level_factor=0.2,
         flexibility=0.1,
-        decay_exponent=2.0,
-        reheat_patience=250,
     )
     first = solvers.improve_slots_gd(
         problem, initial.schedule, params, helper_params.eval, base_seed=42
@@ -266,7 +264,7 @@ def test_gd_nonlinear_decay_and_reheat_patience(large_problem_data):
     )
 
 
-def test_gd_reheat_with_unit_initial_level_factor_and_guided_prob(large_problem_data):
+def test_gd_unit_initial_level_factor_and_guided_prob(large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
     initial = solvers.construct_slots(
@@ -280,7 +278,6 @@ def test_gd_reheat_with_unit_initial_level_factor_and_guided_prob(large_problem_
     params = solvers.GdParams(
         num_iters=1500,
         initial_level_factor=1.0,
-        reheat_patience=200,
         guided_prob=0.5,
     )
     result = solvers.improve_slots_gd(
@@ -296,7 +293,7 @@ def test_gd_reheat_with_unit_initial_level_factor_and_guided_prob(large_problem_
     )
 
 
-def test_great_deluge_handles_zero_initial_penalty_with_reheat():
+def test_great_deluge_handles_zero_initial_penalty_with_positive_final_level_factor():
     rooms = [solvers.Room("R0", 20)]
     exams = [
         solvers.Exam("E0", 5, [solvers.ExamSection("S0", ["u0"], ["R0"])], [0, DAY]),
@@ -312,7 +309,6 @@ def test_great_deluge_handles_zero_initial_penalty_with_reheat():
             num_iters=50,
             initial_level_factor=1.2,
             final_level_factor=0.5,
-            reheat_patience=10,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
@@ -325,7 +321,7 @@ def test_great_deluge_handles_zero_initial_penalty_with_reheat():
     assert_valid_schedule(problem, exams, result.schedule)
 
 
-def test_gd_reheat_with_positive_final_level_factor_keeps_valid_improvement():
+def test_gd_positive_final_level_factor_keeps_valid_improvement():
     exams, problem = _build_local_minimum_pair()
     evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
 
@@ -337,7 +333,6 @@ def test_gd_reheat_with_positive_final_level_factor_keeps_valid_improvement():
             initial_level_factor=2.2,
             final_level_factor=0.6,
             flexibility=0.0,
-            reheat_patience=25,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),

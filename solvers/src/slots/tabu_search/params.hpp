@@ -22,7 +22,6 @@ public:
   [[nodiscard]] auto diversification_patience() const noexcept -> std::optional<int> {
     return diversification_patience_;
   }
-  [[nodiscard]] auto reactive_tenure() const noexcept -> bool { return reactive_tenure_; }
 
   void set_num_iters(std::optional<int> num_iters) {
     require_optional_non_negative(num_iters, "Tabu.num_iters");
@@ -79,8 +78,6 @@ public:
     diversification_patience_ = diversification_patience;
   }
 
-  void set_reactive_tenure(bool reactive_tenure) noexcept { reactive_tenure_ = reactive_tenure; }
-
 private:
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> num_iters_ = 500;  // Number of Tabu Search iterations (nullopt = budget-only)
@@ -88,7 +85,6 @@ private:
   int max_tenure_ = 15;                 // Maximum tabu tenure in iterations
   int candidate_list_size_ = 64;        // Sampled candidates per step (0 = full 1-move)
   std::optional<int> diversification_patience_;  // Non-improving steps before restart/perturbation
-  bool reactive_tenure_ = false;                 // Adapt tabu tenure when cycles are detected
   // NOLINTEND(*-magic-numbers)
 };
 

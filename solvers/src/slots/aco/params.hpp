@@ -24,7 +24,6 @@ public:
   [[nodiscard]] auto stagnation_limit() const noexcept -> std::optional<int> {
     return stagnation_limit_;
   }
-  [[nodiscard]] auto local_search_steps() const noexcept -> int { return local_search_steps_; }
 
   void set_num_iters(std::optional<int> num_iters) {
     require_optional_positive(num_iters, "ACO.num_iters");
@@ -112,11 +111,6 @@ public:
     stagnation_limit_ = stagnation_limit;
   }
 
-  void set_local_search_steps(int local_search_steps) {
-    require_non_negative(local_search_steps, "ACO.local_search_steps");
-    local_search_steps_ = local_search_steps;
-  }
-
 private:
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> num_iters_ = 100;   // Number of iterations (nullopt = budget-only)
@@ -130,7 +124,6 @@ private:
   int num_workers_ = 1;                  // OpenMP thread limit across ant colony workers
   double incumbent_prob_ = 0.0;          // Deposit probability: incumbent vs. iteration-best
   std::optional<int> stagnation_limit_;  // Non-improving iterations before pheromone reset
-  int local_search_steps_ = 0;           // First-improvement local search steps on best ant
   // NOLINTEND(*-magic-numbers)
 };
 

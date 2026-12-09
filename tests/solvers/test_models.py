@@ -396,23 +396,12 @@ def test_sparse_and_negative_timestamps_build_sorted_union_slots():
 
 def test_extended_metaheuristic_params_defaults_kwargs_and_copying():
     aco_default = solvers.AcoParams()
-    assert (
-        aco_default.incumbent_prob,
-        aco_default.stagnation_limit,
-        aco_default.local_search_steps,
-    ) == (0.0, None, 0)
-    aco_custom = solvers.AcoParams(
-        incumbent_prob=0.35, stagnation_limit=12, local_search_steps=50
-    )
+    assert (aco_default.incumbent_prob, aco_default.stagnation_limit) == (0.0, None)
+    aco_custom = solvers.AcoParams(incumbent_prob=0.35, stagnation_limit=12)
     aco_copy = copy.deepcopy(aco_custom)
     aco_custom.incumbent_prob = 0.9
     aco_custom.stagnation_limit = None
-    aco_custom.local_search_steps = 0
-    assert (
-        aco_copy.incumbent_prob,
-        aco_copy.stagnation_limit,
-        aco_copy.local_search_steps,
-    ) == (0.35, 12, 50)
+    assert (aco_copy.incumbent_prob, aco_copy.stagnation_limit) == (0.35, 12)
 
     ls_default = solvers.LsParams()
     assert ls_default.systematic is False
@@ -461,26 +450,14 @@ def test_extended_metaheuristic_params_defaults_kwargs_and_copying():
     assert lahc_copy.restart_patience == 300
 
     gd_default = solvers.GdParams()
-    assert (
-        gd_default.final_level_factor,
-        gd_default.decay_exponent,
-        gd_default.reheat_patience,
-    ) == (0.0, 1.0, None)
-    gd_custom = solvers.GdParams(
-        final_level_factor=0.25, decay_exponent=2.0, reheat_patience=150
-    )
+    assert gd_default.final_level_factor == 0.0
+    gd_custom = solvers.GdParams(final_level_factor=0.25)
     gd_copy = copy.deepcopy(gd_custom)
     gd_custom.final_level_factor = 0.5
-    gd_custom.decay_exponent = 0.5
-    gd_custom.reheat_patience = None
-    assert (
-        gd_copy.final_level_factor,
-        gd_copy.decay_exponent,
-        gd_copy.reheat_patience,
-    ) == (0.25, 2.0, 150)
+    assert gd_copy.final_level_factor == 0.25
 
 
-def test_guided_prob_reactive_tenure_and_auto_cooling_rate_defaults_and_copying():
+def test_guided_prob_and_auto_cooling_rate_defaults_and_copying():
     for factory in (
         solvers.LsParams,
         solvers.TabuParams,
@@ -494,13 +471,6 @@ def test_guided_prob_reactive_tenure_and_auto_cooling_rate_defaults_and_copying(
         copied = copy.copy(custom)
         custom.guided_prob = 0.1
         assert copied.guided_prob == 0.6
-
-    tabu_default = solvers.TabuParams()
-    assert tabu_default.reactive_tenure is False
-    tabu_custom = solvers.TabuParams(reactive_tenure=True)
-    tabu_copy = copy.deepcopy(tabu_custom)
-    tabu_custom.reactive_tenure = False
-    assert tabu_copy.reactive_tenure is True
 
     auto_cooling_sa_params = solvers.SaParams(cooling_rate=None)
     assert auto_cooling_sa_params.cooling_rate is None

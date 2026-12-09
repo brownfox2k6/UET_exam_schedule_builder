@@ -290,8 +290,7 @@ void bind_aco_params(nb::module_& module) {
              int max_retries,
              int num_workers,
              double incumbent_prob,
-             std::optional<int> stagnation_limit,
-             int local_search_steps) -> Params {
+             std::optional<int> stagnation_limit) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
             params.set_num_iters(num_iters);
@@ -304,7 +303,6 @@ void bind_aco_params(nb::module_& module) {
             params.set_num_workers(num_workers);
             params.set_incumbent_prob(incumbent_prob);
             params.set_stagnation_limit(stagnation_limit);
-            params.set_local_search_steps(local_search_steps);
             return params;
           }
       ),
@@ -318,8 +316,7 @@ void bind_aco_params(nb::module_& module) {
       "max_retries"_a = defaults.max_retries(),
       "num_workers"_a = defaults.num_workers(),
       "incumbent_prob"_a = defaults.incumbent_prob(),
-      "stagnation_limit"_a = defaults.stagnation_limit(),
-      "local_search_steps"_a = defaults.local_search_steps()
+      "stagnation_limit"_a = defaults.stagnation_limit()
   );
   bound.def_prop_rw("num_iters", &Params::num_iters, &Params::set_num_iters);
   bound.def_prop_rw("num_ants", &Params::num_ants, &Params::set_num_ants);
@@ -332,11 +329,6 @@ void bind_aco_params(nb::module_& module) {
   bound.def_prop_rw("num_workers", &Params::num_workers, &Params::set_num_workers);
   bound.def_prop_rw("incumbent_prob", &Params::incumbent_prob, &Params::set_incumbent_prob);
   bound.def_prop_rw("stagnation_limit", &Params::stagnation_limit, &Params::set_stagnation_limit);
-  bound.def_prop_rw(
-      "local_search_steps",
-      &Params::local_search_steps,
-      &Params::set_local_search_steps
-  );
   bound.def("set_tau_bounds", &Params::set_tau_bounds, "tau_min"_a, "tau_max"_a);
 }
 
@@ -389,7 +381,6 @@ void bind_tabu_params(nb::module_& module) {
              double prob_1_move,
              double prob_kempe,
              std::optional<int> diversification_patience,
-             bool reactive_tenure,
              double guided_prob) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
@@ -398,7 +389,6 @@ void bind_tabu_params(nb::module_& module) {
             params.set_candidate_list_size(candidate_list_size);
             params.set_move_probs(prob_1_move, prob_kempe);
             params.set_diversification_patience(diversification_patience);
-            params.set_reactive_tenure(reactive_tenure);
             params.set_guided_prob(guided_prob);
             return params;
           }
@@ -410,7 +400,6 @@ void bind_tabu_params(nb::module_& module) {
       "prob_1_move"_a = defaults.prob_1_move(),
       "prob_kempe"_a = defaults.prob_kempe(),
       "diversification_patience"_a = defaults.diversification_patience(),
-      "reactive_tenure"_a = defaults.reactive_tenure(),
       "guided_prob"_a = defaults.guided_prob()
   );
   bound.def_prop_rw("num_iters", &Params::num_iters, &Params::set_num_iters);
@@ -426,7 +415,6 @@ void bind_tabu_params(nb::module_& module) {
       &Params::diversification_patience,
       &Params::set_diversification_patience
   );
-  bound.def_prop_rw("reactive_tenure", &Params::reactive_tenure, &Params::set_reactive_tenure);
   bound.def("set_tenure_bounds", &Params::set_tenure_bounds, "min_tenure"_a, "max_tenure"_a);
 }
 
@@ -538,8 +526,6 @@ void bind_great_deluge_params(nb::module_& module) {
              double prob_1_move,
              double prob_kempe,
              double final_level_factor,
-             double decay_exponent,
-             std::optional<int> reheat_patience,
              double guided_prob) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
@@ -548,8 +534,6 @@ void bind_great_deluge_params(nb::module_& module) {
             params.set_flexibility(flexibility);
             params.set_move_probs(prob_1_move, prob_kempe);
             params.set_final_level_factor(final_level_factor);
-            params.set_decay_exponent(decay_exponent);
-            params.set_reheat_patience(reheat_patience);
             params.set_guided_prob(guided_prob);
             return params;
           }
@@ -560,8 +544,6 @@ void bind_great_deluge_params(nb::module_& module) {
       "prob_1_move"_a = defaults.prob_1_move(),
       "prob_kempe"_a = defaults.prob_kempe(),
       "final_level_factor"_a = defaults.final_level_factor(),
-      "decay_exponent"_a = defaults.decay_exponent(),
-      "reheat_patience"_a = defaults.reheat_patience(),
       "guided_prob"_a = defaults.guided_prob()
   );
   bound.def_prop_rw("num_iters", &Params::num_iters, &Params::set_num_iters);
@@ -576,8 +558,6 @@ void bind_great_deluge_params(nb::module_& module) {
       &Params::set_final_level_factor
   );
   bound.def_prop_rw("flexibility", &Params::flexibility, &Params::set_flexibility);
-  bound.def_prop_rw("decay_exponent", &Params::decay_exponent, &Params::set_decay_exponent);
-  bound.def_prop_rw("reheat_patience", &Params::reheat_patience, &Params::set_reheat_patience);
 }
 
 void bind_room_params(nb::module_& module) {

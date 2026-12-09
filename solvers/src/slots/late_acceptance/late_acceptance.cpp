@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <random>
 
 #include "evaluation/params.hpp"
 #include "problem_data.hpp"
@@ -21,60 +22,56 @@ namespace {
 constexpr int RESTART_PERTURB_MOVES = 2;
 constexpr int RESTART_MAX_ATTEMPTS = 16;
 
-class LateAcceptancePolicy {
-public:
-  explicit LateAcceptancePolicy(const Params& params)
-      : params_(params),
-        stagnation_(params.restart_patience()) {}
-
-  void init(const TrajectoryContext& context) {
-    fitness_history_.assign(params_.history_length(), context.state.penalty());
+void run_late_acceptance_loop(
+    SlotState& state,
+    const Params& params,
+    std::mt19937& random_engine,
+    SearchRun& run
+) {
+  const int64_t max_iterations = resolve_optional_limit(params.num_iters());
+  if (max_iterations == 0 || run.check_budget(true)) {
+    return;
   }
 
-  [[nodiscard]] auto step(
-      const TrajectoryContext& context,
-      const std::optional<NeighborhoodMove>& move
-  ) -> bool {
-    if (!move.has_value()) {
-      return false;
-    }
-    const int history_index = int(valid_steps_ % int64_t(params_.history_length()));
-    ++valid_steps_;
+  Vector<double> fitness_history(params.history_length(), state.penalty());
+  StagnationCounter stagnation(params.restart_patience());
+  int64_t valid_steps = 0;
 
-    bool accepted = false;
-    const double candidate_penalty = context.state.penalty() + move->delta;
-    const double threshold = fitness_history_[history_index];
-    const double tolerance = SearchRun::improvement_tolerance(threshold);
-    if (move->delta <= 0.0 || candidate_penalty <= threshold + tolerance) {
-      apply_neighborhood_move(context.state, *move);
-      accepted = true;
+  for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
+    if (iteration > 0 && run.check_budget()) {
+      break;
     }
-    fitness_history_[history_index] =
-        std::min(fitness_history_[history_index], context.state.penalty());
-    return accepted;
+    bool improved = false;
+    if (const std::optional<NeighborhoodMove> move =
+            sample_neighborhood_move(state, params.move_probabilities(), random_engine);
+        move.has_value()) {
+      const int history_index = int(valid_steps % int64_t(params.history_length()));
+      ++valid_steps;
+
+      const double threshold = fitness_history[history_index];
+      const double tolerance = SearchRun::improvement_tolerance(threshold);
+      if (move->delta <= 0.0 || (state.penalty() + move->delta) <= threshold + tolerance) {
+        apply_neighborhood_move(state, *move);
+        improved = run.record_candidate(state);
+      }
+      fitness_history[history_index] = std::min(fitness_history[history_index], state.penalty());
+    }
+    if (stagnation.record(improved)) {
+      restart_from_incumbent(
+          state,
+          run,
+          params.move_probabilities(),
+          {.target_moves = RESTART_PERTURB_MOVES, .max_attempts = RESTART_MAX_ATTEMPTS},
+          random_engine
+      );
+      fitness_history.assign(params.history_length(), state.penalty());
+      improved = run.record_candidate(state) || improved;
+    }
+    if (!run.step_iteration(improved)) {
+      break;
+    }
   }
-
-  [[nodiscard]] auto post_step(const TrajectoryContext& context, bool improved) -> bool {
-    if (!stagnation_.record(improved)) {
-      return false;
-    }
-    restart_from_incumbent(
-        context.state,
-        context.run,
-        params_.move_probabilities(),
-        {.target_moves = RESTART_PERTURB_MOVES, .max_attempts = RESTART_MAX_ATTEMPTS},
-        context.random_engine
-    );
-    fitness_history_.assign(params_.history_length(), context.state.penalty());
-    return true;
-  }
-
-private:
-  const Params& params_;  // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
-  Vector<double> fitness_history_;
-  int64_t valid_steps_ = 0;
-  StagnationCounter stagnation_;
-};
+}
 
 }  // namespace
 
@@ -87,17 +84,23 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  return run_single_move_trajectory(
+  validate_stopping_condition(
+      params.num_iters().has_value(),
+      budget,
+      bool(callback),
+      "LAHC.num_iters"
+  );
+  return run_trajectory_search(
       problem,
       schedule,
-      params.num_iters(),
-      params.move_probabilities(),
       eval_params,
       budget,
       base_seed,
       callback,
-      "LAHC.num_iters",
-      LateAcceptancePolicy(params)
+      DEFAULT_TRAJECTORY_POLLING,
+      [&params](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
+        run_late_acceptance_loop(state, params, random_engine, run);
+      }
   );
 }
 
