@@ -45,17 +45,23 @@ struct LoopProgress {
   }
 };
 
-void record_improvement(SlotState& state, SearchRun& run, LoopProgress& progress) {
-  progress.consecutive_failures = 0;
-  ++progress.improvements;
+[[nodiscard]] auto record_improvement(SlotState& state, SearchRun& run, LoopProgress& progress)
+    -> bool {
   const bool improved = run.record_candidate(state);
+  if (improved) {
+    progress.consecutive_failures = 0;
+    ++progress.improvements;
+  } else {
+    ++progress.consecutive_failures;
+  }
   if (!run.step_iteration(improved)) {
     progress.stopped = true;
-    return;
+    return improved;
   }
   if (progress.has_more_improvements() && run.check_budget(true)) {
     progress.stopped = true;
   }
+  return improved;
 }
 
 void record_failure(SearchRun& run, LoopProgress& progress) {
@@ -165,8 +171,7 @@ private:
       const double tolerance = SearchRun::improvement_tolerance(state_.penalty());
       if (delta < -tolerance) {
         state_.apply_move(exam, new_slot, delta);
-        record_improvement(state_, run_, progress_);
-        return true;
+        return record_improvement(state_, run_, progress_);
       }
     }
     record_failure(run_, progress_);
@@ -191,8 +196,7 @@ private:
       const double tolerance = SearchRun::improvement_tolerance(state_.penalty());
       if (delta.has_value() && *delta < -tolerance) {
         state_.apply_prepared_kempe_chain(*delta);
-        record_improvement(state_, run_, progress_);
-        return true;
+        return record_improvement(state_, run_, progress_);
       }
     }
     record_failure(run_, progress_);
@@ -214,8 +218,7 @@ private:
       const double tolerance = SearchRun::improvement_tolerance(state_.penalty());
       if (delta < -tolerance) {
         state_.apply_swap(exam_1, exam_2, delta);
-        record_improvement(state_, run_, progress_);
-        return true;
+        return record_improvement(state_, run_, progress_);
       }
     }
     record_failure(run_, progress_);
@@ -243,7 +246,7 @@ void run_stochastic_local_search_loop(
     const double tolerance = SearchRun::improvement_tolerance(state.penalty());
     if (move.has_value() && move->delta < -tolerance) {
       apply_neighborhood_move(state, *move);
-      record_improvement(state, run, progress);
+      (void)record_improvement(state, run, progress);
     } else {
       record_failure(run, progress);
     }
@@ -268,6 +271,8 @@ void run_systematic_local_search_loop(
     state.enable_delta_table();
   }
 
+  // Systematic mode terminates naturally at a local optimum, so ignore stochastic `patience`
+  // (whose default is 100) to avoid aborting a full neighborhood pass prematurely.
   LoopProgress progress{
       .max_improvements = params.max_improvements(),
       .patience = std::nullopt,

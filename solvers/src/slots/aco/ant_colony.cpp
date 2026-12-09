@@ -26,7 +26,7 @@
 namespace cetp::slots::aco {
 namespace {
 
-constexpr int COLONY_RNG_STREAM = -1;
+constexpr int COLONY_RANDOM_STREAM = -1;
 constexpr double HYBRID_LOCAL_SEARCH_PROB_1_MOVE = 0.7;
 constexpr double HYBRID_LOCAL_SEARCH_PROB_KEMPE = 0.15;
 constexpr MoveProbabilities HYBRID_LOCAL_SEARCH_MOVE_PROBABILITIES{
@@ -77,7 +77,7 @@ public:
       : problem_(evaluator.problem()),
         params_(params),
         pheromone_(problem_.num_exams, problem_.num_slots, params_.tau_max()),
-        colony_random_engine_(make_random_engine(base_seed, COLONY_RNG_STREAM)) {
+        colony_random_engine_(make_random_engine(base_seed, COLONY_RANDOM_STREAM)) {
     const int num_ants = params_.num_ants();
     workers_.reserve(num_ants);
     for (int ant = 0; ant < num_ants; ++ant) {
@@ -87,7 +87,7 @@ public:
 
   [[nodiscard]] auto run(SearchRun& run) -> SlotResult {
     const std::optional<int> num_iters = params_.num_iters();
-    int64_t stagnation_iterations = 0;
+    StagnationCounter stagnation(params_.stagnation_limit());
 
     for (int64_t iteration = 0; !num_iters.has_value() || iteration < *num_iters; ++iteration) {
       if (run.check_budget()) {
@@ -104,41 +104,23 @@ public:
       if (!run.step_iteration(outcome.improved)) {
         break;
       }
-      reset_pheromone_if_stagnated(outcome.improved, stagnation_iterations);
+      if (stagnation.record(outcome.improved)) {
+        pheromone_.fill(params_.tau_max());
+      }
     }
     return run.finalize();
   }
 
 private:
   struct IterationOutcome {
-    // NOLINTBEGIN(*-non-private-*)
     bool improved = false;
     bool budget_expired = false;
-    // NOLINTEND(*-non-private-*)
   };
-  // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
-  const ProblemData& problem_;
-  // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+  const ProblemData& problem_;  // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
   Params params_;
   Matrix<double> pheromone_;
   Vector<AntWorker> workers_;
   std::mt19937 colony_random_engine_;
-
-  void reset_pheromone_if_stagnated(bool improved, int64_t& stagnation_iterations) {
-    const std::optional<int> stagnation_limit = params_.stagnation_limit();
-    if (!stagnation_limit.has_value()) {
-      return;
-    }
-    if (improved) {
-      stagnation_iterations = 0;
-      return;
-    }
-    ++stagnation_iterations;
-    if (stagnation_iterations >= *stagnation_limit) {
-      pheromone_.fill(params_.tau_max());
-      stagnation_iterations = 0;
-    }
-  }
 
   // Scores each available slot in log-space (`alpha * log(tau) - beta * log1p(delta)`) and applies
   // the log-sum-exp shift before `exp()` to preserve exact probabilities without overflow or

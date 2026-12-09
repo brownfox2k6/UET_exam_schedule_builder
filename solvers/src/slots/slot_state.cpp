@@ -229,8 +229,8 @@ auto SlotState::delta_penalty(int exam, int new_slot) const -> double {
     if (new_slot == current_slot) {
       return 0.0;
     }
-    const double current_cost = current_slot != -1 ? slot_penalties_[exam, current_slot] : 0.0;
-    return slot_penalties_[exam, new_slot] - current_cost;
+    const double current_penalty = current_slot != -1 ? slot_penalties_[exam, current_slot] : 0.0;
+    return slot_penalties_[exam, new_slot] - current_penalty;
   }
   return evaluator_->delta_move(assigned_slots_, exam, new_slot);
 }

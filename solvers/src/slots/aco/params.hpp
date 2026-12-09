@@ -129,10 +129,7 @@ public:
   void set_incumbent_prob(double incumbent_prob) {
     if (!std::isfinite(incumbent_prob) || incumbent_prob < 0.0 || incumbent_prob > 1.0) {
       throw std::invalid_argument(
-          std::format(
-              "ACO.incumbent_prob must be finite and in [0, 1] (got: {})",
-              incumbent_prob
-          )
+          std::format("ACO.incumbent_prob must be finite and in [0, 1] (got: {})", incumbent_prob)
       );
     }
     incumbent_prob_ = incumbent_prob;

@@ -23,11 +23,9 @@ constexpr int RESTART_PERTURB_MOVES = 2;
 constexpr int RESTART_MAX_ATTEMPTS = 16;
 
 struct LateAcceptanceState {
-  // NOLINTBEGIN(*-non-private-*)
-  Vector<double> fitness_history;
+  Vector<double> fitness_history{};  // NOLINT(readability-redundant-member-init)
   int64_t valid_steps = 0;
-  int64_t stagnation_steps = 0;
-  // NOLINTEND(*-non-private-*)
+  StagnationCounter stagnation;
 };
 
 [[nodiscard]] auto apply_late_acceptance_move(
@@ -73,7 +71,7 @@ void restart_from_incumbent(
       random_engine
   );
   acceptance_state.fitness_history.assign(params.history_length(), state.penalty());
-  acceptance_state.stagnation_steps = 0;
+  acceptance_state.stagnation.reset();
 }
 
 [[nodiscard]] auto restart_if_stagnated(
@@ -84,16 +82,7 @@ void restart_from_incumbent(
     const SearchRun& run,
     std::mt19937& random_engine
 ) -> bool {
-  const std::optional<int> restart_patience = params.restart_patience();
-  if (!restart_patience.has_value()) {
-    return false;
-  }
-  if (improved) {
-    acceptance_state.stagnation_steps = 0;
-    return false;
-  }
-  ++acceptance_state.stagnation_steps;
-  if (acceptance_state.stagnation_steps < *restart_patience) {
+  if (!acceptance_state.stagnation.record(improved)) {
     return false;
   }
   restart_from_incumbent(state, acceptance_state, params, run, random_engine);
@@ -111,7 +100,7 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  LateAcceptanceState acceptance_state;
+  LateAcceptanceState acceptance_state{.stagnation = StagnationCounter(params.restart_patience())};
 
   return run_single_move_trajectory(
       problem,

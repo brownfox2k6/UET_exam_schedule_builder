@@ -25,7 +25,6 @@ constexpr double FALLBACK_DECAY_RATE = 0.9995;
 constexpr double MIN_REHEAT_MULTIPLIER = 1.05;
 
 struct DelugeState {
-  // NOLINTBEGIN(*-non-private-*)
   bool initialized = false;
   double initial_level = 0.0;
   double final_level = 0.0;
@@ -34,16 +33,13 @@ struct DelugeState {
   double fallback_water_level = 0.0;
   double last_water_level = 0.0;
   double last_progress = 0.0;
-  int64_t stagnation_steps = 0;
-  // NOLINTEND(*-non-private-*)
+  StagnationCounter stagnation;
 };
 
 struct WaterLevelQuery {
-  // NOLINTBEGIN(*-non-private-*)
   double progress = 0.0;
   double decay_exponent = 1.0;
   bool has_horizon = true;
-  // NOLINTEND(*-non-private-*)
 };
 
 void ensure_initialized(DelugeState& deluge, const Params& params, double initial_penalty) {
@@ -99,27 +95,16 @@ void update_deluge_reheat(
     bool improved,
     double best_penalty
 ) {
-  const std::optional<int> reheat_patience = params.reheat_patience();
-  if (!reheat_patience.has_value()) {
-    return;
-  }
-  if (improved) {
-    deluge.stagnation_steps = 0;
-    return;
-  }
-  ++deluge.stagnation_steps;
-  if (deluge.stagnation_steps < *reheat_patience) {
+  if (!deluge.stagnation.record(improved)) {
     return;
   }
   const double reheat_multiplier = std::max(params.initial_level_factor(), MIN_REHEAT_MULTIPLIER);
-  const double reheat_level =
-      std::max(deluge.last_water_level, best_penalty * reheat_multiplier);
+  const double reheat_level = std::max(deluge.last_water_level, best_penalty * reheat_multiplier);
   if (std::isfinite(reheat_level)) {
     deluge.segment_start_level = reheat_level;
     deluge.segment_start_progress = deluge.last_progress;
     deluge.fallback_water_level = reheat_level;
   }
-  deluge.stagnation_steps = 0;
 }
 
 }  // namespace
@@ -133,7 +118,7 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  DelugeState deluge;
+  DelugeState deluge{.stagnation = StagnationCounter(params.reheat_patience())};
 
   return run_single_move_trajectory(
       problem,
@@ -175,13 +160,8 @@ auto improve(
         }
         return accepted;
       },
-      [&deluge, &params](
-          SlotState&,
-          int64_t,
-          bool improved,
-          std::mt19937&,
-          const SearchRun& run
-      ) -> bool {
+      [&deluge,
+       &params](SlotState&, int64_t, bool improved, std::mt19937&, const SearchRun& run) -> bool {
         update_deluge_reheat(deluge, params, improved, run.best_penalty());
         return false;
       }

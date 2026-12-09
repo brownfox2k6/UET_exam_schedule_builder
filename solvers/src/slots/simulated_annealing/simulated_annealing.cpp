@@ -22,17 +22,16 @@ namespace cetp::slots::simulated_annealing {
 namespace {
 
 constexpr int AUTO_TEMPERATURE_SAMPLES = 64;
-constexpr double DEFAULT_FALLBACK_COOLING_RATE = 0.999;
 
 struct CoolingState {
   // NOLINTBEGIN(*-non-private-*)
   double effective_initial_temperature = 0.0;
-  double effective_cooling_rate = DEFAULT_FALLBACK_COOLING_RATE;
+  double effective_cooling_rate = Params::DEFAULT_COOLING_RATE;
   double log_minimum_temperature = 0.0;
   double temperature = 0.0;
   double segment_start_log_temperature = 0.0;
   double segment_start_progress = 0.0;
-  int64_t stagnation_steps = 0;
+  StagnationCounter stagnation;
   // NOLINTEND(*-non-private-*)
 };
 
@@ -91,11 +90,11 @@ struct ReheatStep {
   }
   const double minimum_temperature = params.min_temp();
   if (remaining_iterations <= 0 || start_temperature <= minimum_temperature) {
-    return DEFAULT_FALLBACK_COOLING_RATE;
+    return Params::DEFAULT_COOLING_RATE;
   }
   const double ratio = minimum_temperature / start_temperature;
   const double derived = std::pow(ratio, 1.0 / double(remaining_iterations));
-  return std::isfinite(derived) ? std::clamp(derived, 0.0, 1.0) : DEFAULT_FALLBACK_COOLING_RATE;
+  return std::isfinite(derived) ? std::clamp(derived, 0.0, 1.0) : Params::DEFAULT_COOLING_RATE;
 }
 
 [[nodiscard]] auto reheat_if_stagnated(
@@ -103,16 +102,7 @@ struct ReheatStep {
     const Params& params,
     const ReheatStep& step
 ) -> bool {
-  const std::optional<int> reheat_patience = params.reheat_patience();
-  if (!reheat_patience.has_value()) {
-    return false;
-  }
-  if (step.improved) {
-    cooling.stagnation_steps = 0;
-    return false;
-  }
-  ++cooling.stagnation_steps;
-  if (cooling.stagnation_steps < *reheat_patience) {
+  if (!cooling.stagnation.record(step.improved)) {
     return false;
   }
   const double minimum_temperature = params.min_temp();
@@ -126,7 +116,6 @@ struct ReheatStep {
     cooling.effective_cooling_rate =
         resolve_cooling_rate(params, cooling.temperature, step.remaining_iterations);
   }
-  cooling.stagnation_steps = 0;
   return true;
 }
 
@@ -187,6 +176,7 @@ void run_simulated_annealing_loop(
       .log_minimum_temperature = std::log(params.min_temp()),
       .temperature = effective_initial_temperature,
       .segment_start_log_temperature = std::log(effective_initial_temperature),
+      .stagnation = StagnationCounter(params.reheat_patience()),
   };
 
   const bool has_time_limit = run.clock().time_limit().has_value();

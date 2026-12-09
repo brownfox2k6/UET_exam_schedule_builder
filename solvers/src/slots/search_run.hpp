@@ -26,6 +26,40 @@ constexpr double MIN_PROGRESS_SPAN = 1e-12;
   return std::clamp((current_progress - segment_start_progress) / remaining_span, 0.0, 1.0);
 }
 
+/**
+ * Tracks consecutive non-improving steps against an optional patience threshold.
+ *
+ * Resets automatically on improvement or whenever the patience limit is reached.
+ */
+class StagnationCounter {
+public:
+  explicit StagnationCounter(std::optional<int> patience = std::nullopt) noexcept
+      : patience_(patience) {}
+
+  /** Records one step outcome and returns `true` when stagnation reaches `patience`. */
+  [[nodiscard]] auto record(bool improved) noexcept -> bool {
+    if (!patience_.has_value()) {
+      return false;
+    }
+    if (improved) {
+      steps_ = 0;
+      return false;
+    }
+    ++steps_;
+    if (steps_ < *patience_) {
+      return false;
+    }
+    steps_ = 0;
+    return true;
+  }
+
+  void reset() noexcept { steps_ = 0; }
+
+private:
+  std::optional<int> patience_;
+  int64_t steps_ = 0;
+};
+
 /** Throttling bitmasks controlling wall-clock budget checks and progress callback polling. */
 struct PollingOptions {
   // NOLINTBEGIN(*-non-private-*)
@@ -109,15 +143,24 @@ public:
     return false;
   }
 
-  /** Fraction of active time budget consumed so far, clamped to [0, 1] (0 if no time limit). */
+  /**
+   * Fraction of active time budget consumed as of the latest `check_budget()` sample,
+   * clamped to [0, 1] (0 if no time limit).
+   */
   [[nodiscard]] auto time_progress() const noexcept -> double {
     if (const std::optional<double> limit = clock_.time_limit(); limit.has_value()) {
-      return std::clamp(clock_.elapsed_seconds() / *limit, 0.0, 1.0);
+      if (*limit <= 0.0) {
+        return 1.0;
+      }
+      return std::clamp(last_elapsed_seconds_ / *limit, 0.0, 1.0);
     }
     return 0.0;
   }
 
-  /** Fraction of active iteration/time budget consumed so far, clamped to [0, 1]. */
+  /**
+   * Fraction of active iteration/time budget consumed so far (using the latest `check_budget()`
+   * wall-clock sample), clamped to [0, 1].
+   */
   [[nodiscard]] auto budget_progress(
       int64_t iteration,
       std::optional<int> max_iterations
@@ -127,7 +170,8 @@ public:
       fraction = double(iteration) / double(*max_iterations);
     }
     if (const std::optional<double> limit = clock_.time_limit(); limit.has_value()) {
-      fraction = std::max(fraction, clock_.elapsed_seconds() / *limit);
+      const double time_fraction = *limit <= 0.0 ? 1.0 : (last_elapsed_seconds_ / *limit);
+      fraction = std::max(fraction, time_fraction);
     }
     return std::clamp(fraction, 0.0, 1.0);
   }
@@ -169,10 +213,12 @@ public:
   [[nodiscard]] auto step_iteration(bool improved) -> bool {
     ++iterations_;
     if (*callback_ && (improved || (iterations_ & int64_t(polling_.callback_poll_mask)) == 0)) {
-      if (!(*callback_)(iterations_, clock_.elapsed_seconds(), best_penalty_)) {
+      const double elapsed_seconds = clock_.elapsed_seconds();
+      if (!(*callback_)(iterations_, elapsed_seconds, best_penalty_)) {
         stopped_early_ = true;
         return false;
       }
+      last_elapsed_seconds_ = clock_.elapsed_seconds();
     }
     return true;
   }

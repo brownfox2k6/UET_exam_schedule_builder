@@ -66,10 +66,8 @@ constexpr unsigned SPLITMIX_SHIFT_3 = 31U;
 }
 
 struct IntBounds {
-  // NOLINTBEGIN(*-non-private-*)
   int lower;
   int upper;
-  // NOLINTEND(*-non-private-*)
 };
 
 [[nodiscard]] auto clamp_rounded_int(double value, IntBounds bounds) noexcept -> int {
@@ -403,7 +401,7 @@ struct TabuRunContext {
   SearchRun& run;
   const Params& params;
   std::mt19937& random_engine;
-  int64_t stagnation_iterations = 0;
+  StagnationCounter stagnation;
   // NOLINTEND(*-non-private-*, cppcoreguidelines-avoid-const-or-ref-data-members)
 
   [[nodiscard]] auto make_search_context(int64_t iteration) const noexcept -> SearchContext {
@@ -460,20 +458,10 @@ struct TabuRunContext {
   }
 
   [[nodiscard]] auto diversify_if_stagnated(bool improved, int64_t iteration) -> bool {
-    const std::optional<int> patience = params.diversification_patience();
-    if (!patience.has_value()) {
+    if (!stagnation.record(improved)) {
       return improved;
     }
-    if (improved) {
-      stagnation_iterations = 0;
-      return true;
-    }
-    ++stagnation_iterations;
-    if (stagnation_iterations < *patience) {
-      return false;
-    }
     diversify_from_incumbent(iteration);
-    stagnation_iterations = 0;
     return run.record_candidate(state);
   }
 };
@@ -499,6 +487,7 @@ void run_tabu_loop(
       .run = run,
       .params = params,
       .random_engine = random_engine,
+      .stagnation = StagnationCounter(params.diversification_patience()),
   };
 
   const std::optional<int> max_iterations = params.num_iters();
