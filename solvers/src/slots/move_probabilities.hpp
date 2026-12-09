@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "slots/param_validation.hpp"
+
 namespace cetp::slots {
 
 /** Validated simplex weights for 1-move, Kempe-chain swap, fallback 2-swap, and guided sampling. */
@@ -63,13 +65,18 @@ struct MoveProbabilities {
   }
 
   void set_guided_prob(double value, std::string_view owner_label) {
-    if (!std::isfinite(value) || value < 0.0 || value > 1.0) {
-      throw std::invalid_argument(
-          std::format("{}.guided_prob must be finite and in [0, 1] (got: {})", owner_label, value)
-      );
-    }
+    require_unit_interval(value, std::format("{}.guided_prob", owner_label));
     guided_prob = value;
   }
+};
+
+inline constexpr double DEFAULT_TRAJECTORY_PROB_1_MOVE = 0.7;
+inline constexpr double DEFAULT_TRAJECTORY_PROB_KEMPE = 0.15;
+
+/** Default move-operator split shared by trajectory improvers and hybrid ACO polish. */
+inline constexpr MoveProbabilities DEFAULT_TRAJECTORY_MOVE_PROBABILITIES{
+    .prob_1_move = DEFAULT_TRAJECTORY_PROB_1_MOVE,
+    .prob_kempe = DEFAULT_TRAJECTORY_PROB_KEMPE,
 };
 
 /** Non-polymorphic mixin for validated `MoveProbabilities` accessors in trajectory params. */

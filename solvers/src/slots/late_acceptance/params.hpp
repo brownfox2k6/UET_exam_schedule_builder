@@ -10,8 +10,8 @@ namespace cetp::slots::late_acceptance {
 /** Hyperparameters controlling Late Acceptance Hill Climbing fitness history and sampling. */
 class Params : public TrajectoryMoveParams {
 public:
-  // NOLINTNEXTLINE(*-magic-numbers)
-  Params() noexcept : TrajectoryMoveParams("LAHC", {.prob_1_move = 0.7, .prob_kempe = 0.15}) {}
+  Params() noexcept
+      : TrajectoryMoveParams("LAHC", DEFAULT_TRAJECTORY_MOVE_PROBABILITIES) {}
 
   [[nodiscard]] auto num_iters() const noexcept -> std::optional<int> { return num_iters_; }
   [[nodiscard]] auto history_length() const noexcept -> int { return history_length_; }

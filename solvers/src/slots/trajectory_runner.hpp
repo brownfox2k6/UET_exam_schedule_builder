@@ -28,6 +28,20 @@ inline constexpr PollingOptions DEFAULT_TRAJECTORY_POLLING{
     .callback_poll_mask = 1023,
 };
 
+/** Reloads the current incumbent (when available) and applies a perturbation burst to `state`. */
+inline void restart_from_incumbent(
+    SlotState& state,
+    const SearchRun& run,
+    const MoveProbabilities& probabilities,
+    PerturbationOptions options,
+    std::mt19937& random_engine
+) {
+  if (run.has_incumbent()) {
+    state.load(run.best_schedule());
+  }
+  perturb_state(state, probabilities, options, random_engine);
+}
+
 /**
  * Validates `schedule`, initializes `SlotEvaluator`/`SlotState`/`SearchRun`, records the initial
  * `Incumbent`, runs `execute_search(state, random_engine, run)`, and finalizes the `SlotResult`.

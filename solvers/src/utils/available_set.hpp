@@ -57,7 +57,7 @@ public:
       int excluded_option,
       std::mt19937& random_engine
   ) const -> int {
-    return sample_excluding(item, get_available_count(item), excluded_option, random_engine);
+    return sample_excluding(item, (*this)[item], excluded_option, random_engine);
   }
 
   /** Selects a uniformly random initial option for `item` excluding `excluded_option` in O(1). */
@@ -66,7 +66,7 @@ public:
       int excluded_option,
       std::mt19937& random_engine
   ) const -> int {
-    return sample_excluding(item, options_[item].size(), excluded_option, random_engine);
+    return sample_excluding(item, options_[item], excluded_option, random_engine);
   }
 
   /** Removes an active `option` from `item`'s available set in O(1). */
@@ -105,20 +105,20 @@ public:
   }
 
 private:
-  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
   [[nodiscard]] auto sample_excluding(
       int item,
-      int count,
+      Span<const int> candidates,
       int excluded_option,
       std::mt19937& random_engine
   ) const -> int {
     const int excluded_index = positions_[item, excluded_option];
+    const int count = candidates.size();
     assert(excluded_index >= 0 && excluded_index < count && count > 1);
     int index = random_int(random_engine, 0, count - 1);
     if (index >= excluded_index) {
       ++index;
     }
-    return options_[item][index];
+    return candidates[index];
   }
 
   // Row `item` holds its options, with active options packed in `[0, available_count)`.

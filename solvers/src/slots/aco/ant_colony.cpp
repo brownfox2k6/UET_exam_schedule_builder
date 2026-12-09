@@ -28,12 +28,6 @@ namespace {
 
 constexpr int COLONY_RANDOM_STREAM = -1;
 constexpr int HYBRID_LOCAL_SEARCH_CLOCK_CHECK_MASK = 255;
-constexpr double HYBRID_LOCAL_SEARCH_PROB_1_MOVE = 0.7;
-constexpr double HYBRID_LOCAL_SEARCH_PROB_KEMPE = 0.15;
-constexpr MoveProbabilities HYBRID_LOCAL_SEARCH_MOVE_PROBABILITIES{
-    .prob_1_move = HYBRID_LOCAL_SEARCH_PROB_1_MOVE,
-    .prob_kempe = HYBRID_LOCAL_SEARCH_PROB_KEMPE,
-};
 
 // Per-ant mutable state and reusable scratch buffers so OpenMP threads never share or reallocate
 // per-slot arrays across iterations.
@@ -226,13 +220,13 @@ private:
 
   auto polish_with_local_search(SlotState& state, const SearchRun& run) -> bool {
     const int steps = params_.local_search_steps();
-    for (int step = 0; step < steps; ++step) {
+    for (int step = 0; step < steps && state.penalty() > 0.0; ++step) {
       if ((step & HYBRID_LOCAL_SEARCH_CLOCK_CHECK_MASK) == 0 && run.clock().is_expired()) {
         return true;
       }
       const std::optional<NeighborhoodMove> move = sample_neighborhood_move(
           state,
-          HYBRID_LOCAL_SEARCH_MOVE_PROBABILITIES,
+          DEFAULT_TRAJECTORY_MOVE_PROBABILITIES,
           colony_random_engine_
       );
       const double tolerance = SearchRun::improvement_tolerance(state.penalty());

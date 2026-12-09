@@ -58,11 +58,9 @@ public:
     if (!stagnation_.record(improved)) {
       return false;
     }
-    if (context.run.has_incumbent()) {
-      context.state.load(context.run.best_schedule());
-    }
-    perturb_state(
+    restart_from_incumbent(
         context.state,
+        context.run,
         params_.move_probabilities(),
         {.target_moves = RESTART_PERTURB_MOVES, .max_attempts = RESTART_MAX_ATTEMPTS},
         context.random_engine

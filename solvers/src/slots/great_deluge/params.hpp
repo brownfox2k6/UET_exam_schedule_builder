@@ -13,8 +13,8 @@ namespace cetp::slots::great_deluge {
 /** Hyperparameters controlling Great Deluge and Flex-Deluge acceptance boundaries. */
 class Params : public TrajectoryMoveParams {
 public:
-  // NOLINTNEXTLINE(*-magic-numbers)
-  Params() noexcept : TrajectoryMoveParams("GD", {.prob_1_move = 0.7, .prob_kempe = 0.15}) {}
+  Params() noexcept
+      : TrajectoryMoveParams("GD", DEFAULT_TRAJECTORY_MOVE_PROBABILITIES) {}
 
   [[nodiscard]] auto num_iters() const noexcept -> std::optional<int> { return num_iters_; }
   [[nodiscard]] auto initial_level_factor() const noexcept -> double {

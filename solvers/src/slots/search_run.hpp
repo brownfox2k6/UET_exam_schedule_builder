@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -40,11 +39,11 @@ constexpr double MIN_PROGRESS_SPAN = 1e-12;
 class StagnationCounter {
 public:
   explicit StagnationCounter(std::optional<int> patience = std::nullopt) noexcept
-      : patience_(patience.value_or(INT_MAX)) {}
+      : patience_(resolve_optional_limit(patience)) {}
 
   /** Records one step outcome and returns `true` when stagnation reaches `patience`. */
   [[nodiscard]] auto record(bool improved) noexcept -> bool {
-    if (patience_ == INT_MAX) {
+    if (patience_ == INT64_MAX) {
       return false;
     }
     if (improved) {
@@ -60,8 +59,8 @@ public:
   }
 
 private:
-  int patience_;
-  int steps_ = 0;
+  int64_t patience_;
+  int64_t steps_ = 0;
 };
 
 /** Throttling bitmasks controlling wall-clock budget checks and progress callback polling. */

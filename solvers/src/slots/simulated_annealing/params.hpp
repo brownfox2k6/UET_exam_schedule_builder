@@ -15,8 +15,8 @@ class Params : public TrajectoryMoveParams {
 public:
   static constexpr double DEFAULT_COOLING_RATE = 0.999;
 
-  // NOLINTNEXTLINE(*-magic-numbers)
-  Params() noexcept : TrajectoryMoveParams("SA", {.prob_1_move = 0.7, .prob_kempe = 0.15}) {}
+  Params() noexcept
+      : TrajectoryMoveParams("SA", DEFAULT_TRAJECTORY_MOVE_PROBABILITIES) {}
 
   [[nodiscard]] auto num_iters() const noexcept -> std::optional<int> { return num_iters_; }
   [[nodiscard]] auto initial_temp() const noexcept -> double { return initial_temp_; }
@@ -52,15 +52,7 @@ public:
   }
 
   void set_cooling_rate(std::optional<double> cooling_rate) {
-    if (cooling_rate.has_value()
-        && (!std::isfinite(*cooling_rate) || *cooling_rate <= 0.0 || *cooling_rate >= 1.0)) {
-      throw std::invalid_argument(
-          std::format(
-              "SA.cooling_rate must be finite and in (0, 1) or None (got: {})",
-              *cooling_rate
-          )
-      );
-    }
+    require_optional_open_unit_interval(cooling_rate, "SA.cooling_rate");
     cooling_rate_ = cooling_rate;
   }
 
@@ -98,15 +90,7 @@ public:
   }
 
   void set_initial_acceptance_prob(double initial_acceptance_prob) {
-    if (!std::isfinite(initial_acceptance_prob) || initial_acceptance_prob <= 0.0
-        || initial_acceptance_prob >= 1.0) {
-      throw std::invalid_argument(
-          std::format(
-              "SA.initial_acceptance_prob must be finite and in (0, 1) (got: {})",
-              initial_acceptance_prob
-          )
-      );
-    }
+    require_open_unit_interval(initial_acceptance_prob, "SA.initial_acceptance_prob");
     initial_acceptance_prob_ = initial_acceptance_prob;
   }
 

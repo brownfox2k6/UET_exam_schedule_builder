@@ -44,6 +44,25 @@ inline void require_unit_interval(double value, std::string_view label) {
   }
 }
 
+inline void require_open_unit_interval(double value, std::string_view label) {
+  if (!std::isfinite(value) || value <= 0.0 || value >= 1.0) {
+    throw std::invalid_argument(
+        std::format("{} must be finite and in (0, 1) (got: {})", label, value)
+    );
+  }
+}
+
+inline void require_optional_open_unit_interval(
+    std::optional<double> value,
+    std::string_view label
+) {
+  if (value.has_value() && (!std::isfinite(*value) || *value <= 0.0 || *value >= 1.0)) {
+    throw std::invalid_argument(
+        std::format("{} must be finite and in (0, 1) or None (got: {})", label, *value)
+    );
+  }
+}
+
 inline void require_finite_non_negative(double value, std::string_view label) {
   if (!std::isfinite(value) || value < 0.0) {
     throw std::invalid_argument(

@@ -25,22 +25,20 @@ constexpr double SWAP_PROBABILITY_EPSILON = 1e-12;
 constexpr int SYSTEMATIC_BUDGET_POLL_INTERVAL = 256;
 
 struct LoopProgress {
-  // NOLINTBEGIN(*-non-private-*)
   int64_t max_improvements = INT64_MAX;
   int64_t patience = INT64_MAX;
   int64_t improvements = 0;
   int64_t consecutive_failures = 0;
   bool stopped = false;
-  // NOLINTEND(*-non-private-*)
-
-  [[nodiscard]] auto within_limits() const noexcept -> bool {
-    return improvements < max_improvements && consecutive_failures < patience;
-  }
-
-  [[nodiscard]] auto has_more_improvements() const noexcept -> bool {
-    return improvements < max_improvements;
-  }
 };
+
+[[nodiscard]] auto has_more_improvements(const LoopProgress& progress) noexcept -> bool {
+  return progress.improvements < progress.max_improvements;
+}
+
+[[nodiscard]] auto within_limits(const LoopProgress& progress) noexcept -> bool {
+  return has_more_improvements(progress) && progress.consecutive_failures < progress.patience;
+}
 
 [[nodiscard]] auto record_improvement(SlotState& state, SearchRun& run, LoopProgress& progress)
     -> bool {
@@ -49,13 +47,16 @@ struct LoopProgress {
     progress.consecutive_failures = 0;
     ++progress.improvements;
   } else {
+    if (run.has_incumbent()) {
+      state.load(run.best_schedule());
+    }
     ++progress.consecutive_failures;
   }
   if (!run.step_iteration(improved)) {
     progress.stopped = true;
     return improved;
   }
-  if (progress.has_more_improvements() && run.check_budget(true)) {
+  if (has_more_improvements(progress) && run.check_budget(true)) {
     progress.stopped = true;
   }
   return improved;
@@ -74,14 +75,14 @@ public:
       SlotState& state,
       std::mt19937& random_engine,
       SearchRun& run,
-      LoopProgress& progress,
-      Vector<int>& candidate_slots
+      LoopProgress& progress
   )
       : state_(state),
         random_engine_(random_engine),
         run_(run),
-        progress_(progress),
-        candidate_slots_(candidate_slots) {}
+        progress_(progress) {
+    candidate_slots_.reserve(state_.problem().num_slots);
+  }
 
   [[nodiscard]] auto run_1_move_pass(const Vector<int>& exam_order) -> bool {
     bool pass_improved = false;
@@ -126,8 +127,8 @@ private:
   std::mt19937& random_engine_;
   SearchRun& run_;
   LoopProgress& progress_;
-  Vector<int>& candidate_slots_;
   // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+  Vector<int> candidate_slots_;
   int candidate_probes_ = 0;
 
   [[nodiscard]] auto check_budget() -> bool {
@@ -143,7 +144,7 @@ private:
   }
 
   [[nodiscard]] auto can_continue() -> bool {
-    if (progress_.stopped || !progress_.within_limits() || run_.check_budget()) {
+    if (progress_.stopped || !within_limits(progress_) || run_.check_budget()) {
       progress_.stopped = true;
       return false;
     }
@@ -234,7 +235,7 @@ void run_stochastic_local_search_loop(
       .patience = resolve_optional_limit(params.patience()),
   };
 
-  while (progress.within_limits()) {
+  while (within_limits(progress)) {
     if (run.check_budget()) {
       break;
     }
@@ -281,12 +282,9 @@ void run_systematic_local_search_loop(
   if (params.guided_prob() > 0.0) {
     exam_penalties.assign(problem.num_exams, 0.0);
   }
-  Vector<int> candidate_slots;
-  candidate_slots.reserve(problem.num_slots);
+  SystematicContext context(state, random_engine, run, progress);
 
-  SystematicContext context(state, random_engine, run, progress, candidate_slots);
-
-  while (!progress.stopped && progress.within_limits()) {
+  while (!progress.stopped && within_limits(progress)) {
     std::ranges::shuffle(exam_order, random_engine);
     if (params.guided_prob() > 0.0
         && random_double(random_engine, 0.0, 1.0) < params.guided_prob()) {

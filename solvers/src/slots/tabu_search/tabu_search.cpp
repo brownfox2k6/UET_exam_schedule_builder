@@ -148,21 +148,22 @@ private:
   std::unordered_map<uint64_t, int64_t> last_seen_;
 };
 
-struct CandidateChoice {
-  // NOLINTBEGIN(*-non-private-*)
-  std::optional<NeighborhoodMove> move;
-  SlotState::KempeChain kempe_chain;
-  int tie_count = 0;
-  // NOLINTEND(*-non-private-*)
+class CandidateChoice {
+public:
+  [[nodiscard]] auto has_move() const noexcept -> bool { return move_.has_value(); }
+  [[nodiscard]] auto move() const noexcept -> const NeighborhoodMove& { return *move_; }
+  [[nodiscard]] auto kempe_chain() const noexcept -> const SlotState::KempeChain& {
+    return kempe_chain_;
+  }
 
   void reset() noexcept {
-    move.reset();
-    tie_count = 0;
+    move_.reset();
+    tie_count_ = 0;
   }
 
   void record_winner(const SlotState& state, const NeighborhoodMove& candidate) {
     assign(state, candidate);
-    tie_count = 1;
+    tie_count_ = 1;
   }
 
   void consider_tie(
@@ -170,33 +171,54 @@ struct CandidateChoice {
       const NeighborhoodMove& candidate,
       std::mt19937& random_engine
   ) {
-    ++tie_count;
-    if (random_int(random_engine, 0, tie_count) == 0) {
+    ++tie_count_;
+    if (random_int(random_engine, 0, tie_count_) == 0) {
       assign(state, candidate);
     }
   }
 
 private:
   void assign(const SlotState& state, const NeighborhoodMove& candidate) {
-    move = candidate;
+    move_ = candidate;
     if (candidate.kind == MoveKind::KEMPE_CHAIN) {
-      state.copy_prepared_kempe_chain(kempe_chain);
+      state.copy_prepared_kempe_chain(kempe_chain_);
     }
   }
+
+  std::optional<NeighborhoodMove> move_;
+  SlotState::KempeChain kempe_chain_;
+  int tie_count_ = 0;
 };
 
-struct SelectionState {
-  // NOLINTBEGIN(*-non-private-*)
-  CandidateChoice best;
-  CandidateChoice fallback;
-  int64_t fallback_expiry = INT64_MAX;
-  // NOLINTEND(*-non-private-*)
+class SelectionState {
+public:
+  [[nodiscard]] auto best() noexcept -> CandidateChoice& { return best_; }
+  [[nodiscard]] auto best() const noexcept -> const CandidateChoice& { return best_; }
+  [[nodiscard]] auto fallback() noexcept -> CandidateChoice& { return fallback_; }
+  [[nodiscard]] auto fallback() const noexcept -> const CandidateChoice& { return fallback_; }
+  [[nodiscard]] auto fallback_expiry() const noexcept -> int64_t { return fallback_expiry_; }
+  void set_fallback_expiry(int64_t expiry) noexcept { fallback_expiry_ = expiry; }
+
+  [[nodiscard]] auto chosen() const noexcept -> const CandidateChoice* {
+    if (best_.has_move()) {
+      return &best_;
+    }
+    if (fallback_.has_move()) {
+      return &fallback_;
+    }
+    return nullptr;
+  }
 
   void reset() noexcept {
-    best.reset();
-    fallback.reset();
-    fallback_expiry = INT64_MAX;
+    best_.reset();
+    fallback_.reset();
+    fallback_expiry_ = INT64_MAX;
   }
+
+private:
+  CandidateChoice best_;
+  CandidateChoice fallback_;
+  int64_t fallback_expiry_ = INT64_MAX;
 };
 
 class TabuSolver {
@@ -266,30 +288,30 @@ private:
 
   void consider_admissible(const NeighborhoodMove& candidate) {
     const double tolerance = SearchRun::improvement_tolerance(state_.penalty());
-    if (!selection_.best.move.has_value()
-        || candidate.delta < (selection_.best.move->delta - tolerance)) {
-      selection_.best.record_winner(state_, candidate);
+    if (!selection_.best().has_move()
+        || candidate.delta < (selection_.best().move().delta - tolerance)) {
+      selection_.best().record_winner(state_, candidate);
       return;
     }
-    if (std::abs(candidate.delta - selection_.best.move->delta) <= tolerance) {
-      selection_.best.consider_tie(state_, candidate, random_engine_);
+    if (std::abs(candidate.delta - selection_.best().move().delta) <= tolerance) {
+      selection_.best().consider_tie(state_, candidate, random_engine_);
     }
   }
 
   void consider_fallback(const NeighborhoodMove& candidate, int64_t expiry) {
     const double tolerance = SearchRun::improvement_tolerance(state_.penalty());
     const bool strictly_better =
-        !selection_.fallback.move.has_value() || expiry < selection_.fallback_expiry
-        || (expiry == selection_.fallback_expiry
-            && candidate.delta < (selection_.fallback.move->delta - tolerance));
+        !selection_.fallback().has_move() || expiry < selection_.fallback_expiry()
+        || (expiry == selection_.fallback_expiry()
+            && candidate.delta < (selection_.fallback().move().delta - tolerance));
     if (strictly_better) {
-      selection_.fallback.record_winner(state_, candidate);
-      selection_.fallback_expiry = expiry;
+      selection_.fallback().record_winner(state_, candidate);
+      selection_.set_fallback_expiry(expiry);
       return;
     }
-    if (expiry == selection_.fallback_expiry
-        && std::abs(candidate.delta - selection_.fallback.move->delta) <= tolerance) {
-      selection_.fallback.consider_tie(state_, candidate, random_engine_);
+    if (expiry == selection_.fallback_expiry()
+        && std::abs(candidate.delta - selection_.fallback().move().delta) <= tolerance) {
+      selection_.fallback().consider_tie(state_, candidate, random_engine_);
     }
   }
 
@@ -303,7 +325,7 @@ private:
       consider_admissible(candidate);
       return;
     }
-    if (!selection_.best.move.has_value()) {
+    if (!selection_.best().has_move()) {
       consider_fallback(candidate, expiry);
     }
   }
@@ -390,31 +412,24 @@ private:
   }
 
   [[nodiscard]] auto commit_selection(int64_t iteration) -> bool {
-    const CandidateChoice* chosen = nullptr;
-    if (selection_.best.move.has_value()) {
-      chosen = &selection_.best;
-    } else if (selection_.fallback.move.has_value()) {
-      chosen = &selection_.fallback;
-    }
+    const CandidateChoice* chosen = selection_.chosen();
     if (chosen == nullptr) {
       return false;
     }
     const int tenure = reactive_tenure_.sample_tenure(random_engine_);
-    apply_chosen_move(*chosen->move, chosen->kempe_chain, iteration + int64_t(tenure));
+    apply_chosen_move(chosen->move(), chosen->kempe_chain(), iteration + int64_t(tenure));
     reactive_tenure_.observe(state_.assigned_slots(), iteration);
     return run_.record_candidate(state_);
   }
 
   void diversify_from_incumbent(int64_t iteration) {
-    if (run_.has_incumbent()) {
-      state_.load(run_.best_schedule());
-    }
     // Intentionally clear tabu and reactive cycle memory without re-tabuing perturbation moves
     // so the post-restart trajectory can immediately explore around the perturbed basin.
     tabu_until_.fill(0);
     reactive_tenure_.reset();
-    perturb_state(
+    restart_from_incumbent(
         state_,
+        run_,
         params_.move_probabilities(),
         {
             .target_moves = DIVERSIFICATION_PERTURB_MOVES,

@@ -12,8 +12,8 @@ namespace cetp::slots::tabu_search {
 /** Hyperparameters controlling Tabu Search neighborhood sampling and memory tenure. */
 class Params : public TrajectoryMoveParams {
 public:
-  // NOLINTNEXTLINE(*-magic-numbers)
-  Params() noexcept : TrajectoryMoveParams("Tabu", {.prob_1_move = 0.7, .prob_kempe = 0.15}) {}
+  Params() noexcept
+      : TrajectoryMoveParams("Tabu", DEFAULT_TRAJECTORY_MOVE_PROBABILITIES) {}
 
   [[nodiscard]] auto num_iters() const noexcept -> std::optional<int> { return num_iters_; }
   [[nodiscard]] auto min_tenure() const noexcept -> int { return min_tenure_; }

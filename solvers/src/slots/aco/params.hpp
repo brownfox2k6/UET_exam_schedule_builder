@@ -128,9 +128,9 @@ private:
   double tau_max_ = 1.0;                 // Maximum pheromone trail limit
   int max_retries_ = 100;                // Max retries allowed to generate a feasible solution
   int num_workers_ = 1;                  // OpenMP thread limit across ant colony workers
-  double incumbent_prob_ = 0.0;          // Probability of depositing on incumbent vs. iter-best
+  double incumbent_prob_ = 0.0;          // Deposit probability: incumbent vs. iteration-best
   std::optional<int> stagnation_limit_;  // Non-improving iterations before pheromone reset
-  int local_search_steps_ = 0;           // Optional first-improvement LS steps on iter-best ant
+  int local_search_steps_ = 0;           // First-improvement local search steps on best ant
   // NOLINTEND(*-magic-numbers)
 };
 
