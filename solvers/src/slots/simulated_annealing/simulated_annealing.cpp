@@ -21,17 +21,17 @@
 namespace cetp::slots::simulated_annealing {
 namespace {
 
-constexpr int AUTO_TEMP_SAMPLES = 64;
+constexpr int AUTO_TEMPERATURE_SAMPLES = 64;
 constexpr double MIN_PROGRESS_SPAN = 1e-12;
 constexpr double DEFAULT_FALLBACK_COOLING_RATE = 0.999;
 
 struct CoolingState {
   // NOLINTBEGIN(*-non-private-*)
-  double effective_initial_temp = 0.0;
+  double effective_initial_temperature = 0.0;
   double effective_cooling_rate = DEFAULT_FALLBACK_COOLING_RATE;
-  double log_min_temp = 0.0;
+  double log_minimum_temperature = 0.0;
   double temperature = 0.0;
-  double segment_start_log_temp = 0.0;
+  double segment_start_log_temperature = 0.0;
   double segment_start_progress = 0.0;
   int64_t stagnation_steps = 0;
   // NOLINTEND(*-non-private-*)
@@ -55,7 +55,7 @@ struct CoolingState {
 ) -> double {
   double positive_delta_sum = 0.0;
   int positive_count = 0;
-  for (int sample = 0; sample < AUTO_TEMP_SAMPLES; ++sample) {
+  for (int sample = 0; sample < AUTO_TEMPERATURE_SAMPLES; ++sample) {
     const std::optional<NeighborhoodMove> move =
         sample_neighborhood_move(state, params.move_probabilities(), random_engine);
     if (move.has_value() && move->delta > 0.0) {
@@ -74,22 +74,23 @@ struct CoolingState {
   return std::max(params.min_temp(), calibrated);
 }
 
-[[nodiscard]] auto resolve_cooling_rate(const Params& params, double effective_initial_temp)
+[[nodiscard]] auto resolve_cooling_rate(const Params& params, double effective_initial_temperature)
     -> double {
   if (params.cooling_rate().has_value()) {
     return *params.cooling_rate();
   }
-  const std::optional<int> num_iters = params.num_iters();
-  const double min_temp = params.min_temp();
-  if (!num_iters.has_value() || *num_iters <= 0 || effective_initial_temp <= min_temp) {
+  const std::optional<int> max_iterations = params.num_iters();
+  const double minimum_temperature = params.min_temp();
+  if (!max_iterations.has_value() || *max_iterations <= 0
+      || effective_initial_temperature <= minimum_temperature) {
     return DEFAULT_FALLBACK_COOLING_RATE;
   }
-  const double ratio = min_temp / effective_initial_temp;
-  const double derived = std::pow(ratio, 1.0 / double(*num_iters));
+  const double ratio = minimum_temperature / effective_initial_temperature;
+  const double derived = std::pow(ratio, 1.0 / double(*max_iterations));
   return std::isfinite(derived) ? std::clamp(derived, 0.0, 1.0) : DEFAULT_FALLBACK_COOLING_RATE;
 }
 
-[[nodiscard]] auto maybe_reheat(
+[[nodiscard]] auto reheat_if_stagnated(
     CoolingState& cooling,
     const Params& params,
     bool improved,
@@ -107,11 +108,12 @@ struct CoolingState {
   if (cooling.stagnation_steps < *reheat_patience) {
     return false;
   }
-  const double min_temp = params.min_temp();
+  const double minimum_temperature = params.min_temp();
   const double reheated =
-      min_temp + ((cooling.effective_initial_temp - min_temp) * params.reheat_factor());
+      minimum_temperature
+      + ((cooling.effective_initial_temperature - minimum_temperature) * params.reheat_factor());
   cooling.temperature = std::max(cooling.temperature, reheated);
-  cooling.segment_start_log_temp = std::log(cooling.temperature);
+  cooling.segment_start_log_temperature = std::log(cooling.temperature);
   cooling.segment_start_progress = current_time_progress;
   cooling.stagnation_steps = 0;
   return true;
@@ -119,7 +121,7 @@ struct CoolingState {
 
 [[nodiscard]] auto compute_time_temperature(
     const CoolingState& cooling,
-    double min_temp,
+    double minimum_temperature,
     double current_time_progress
 ) -> double {
   const double remaining_span = std::max(MIN_PROGRESS_SPAN, 1.0 - cooling.segment_start_progress);
@@ -129,9 +131,10 @@ struct CoolingState {
       1.0
   );
   const double log_temperature =
-      cooling.segment_start_log_temp
-      + ((cooling.log_min_temp - cooling.segment_start_log_temp) * local_progress);
-  return std::max(min_temp, std::exp(log_temperature));
+      cooling.segment_start_log_temperature
+      + ((cooling.log_minimum_temperature - cooling.segment_start_log_temperature)
+         * local_progress);
+  return std::max(minimum_temperature, std::exp(log_temperature));
 }
 
 void update_temperature(
@@ -140,39 +143,47 @@ void update_temperature(
     bool has_time_limit,
     double current_time_progress
 ) {
-  const double min_temp = params.min_temp();
-  if (!params.num_iters().has_value() && has_time_limit) {
-    cooling.temperature = compute_time_temperature(cooling, min_temp, current_time_progress);
+  const double minimum_temperature = params.min_temp();
+  if (!params.cooling_rate().has_value() && !params.num_iters().has_value() && has_time_limit) {
+    cooling.temperature =
+        compute_time_temperature(cooling, minimum_temperature, current_time_progress);
     return;
   }
-  cooling.temperature = std::max(min_temp, cooling.temperature * cooling.effective_cooling_rate);
+  cooling.temperature =
+      std::max(minimum_temperature, cooling.temperature * cooling.effective_cooling_rate);
   if (has_time_limit) {
-    const double time_temp = compute_time_temperature(cooling, min_temp, current_time_progress);
-    cooling.temperature = std::min(cooling.temperature, time_temp);
+    const double time_temperature =
+        compute_time_temperature(cooling, minimum_temperature, current_time_progress);
+    cooling.temperature = std::min(cooling.temperature, time_temperature);
   }
 }
 
-void run_sa_loop(
+void run_simulated_annealing_loop(
     SlotState& state,
     const Params& params,
     std::mt19937& random_engine,
     SearchRun& run
 ) {
-  const double effective_initial_temp =
+  const std::optional<int> max_iterations = params.num_iters();
+  if ((max_iterations.has_value() && *max_iterations == 0) || run.check_budget(true)) {
+    return;
+  }
+
+  const double effective_initial_temperature =
       params.auto_initial_temp() ? calibrate_initial_temperature(state, params, random_engine)
                                  : params.initial_temp();
   CoolingState cooling{
-      .effective_initial_temp = effective_initial_temp,
-      .effective_cooling_rate = resolve_cooling_rate(params, effective_initial_temp),
-      .log_min_temp = std::log(params.min_temp()),
-      .temperature = effective_initial_temp,
-      .segment_start_log_temp = std::log(effective_initial_temp),
+      .effective_initial_temperature = effective_initial_temperature,
+      .effective_cooling_rate = resolve_cooling_rate(params, effective_initial_temperature),
+      .log_minimum_temperature = std::log(params.min_temp()),
+      .temperature = effective_initial_temperature,
+      .segment_start_log_temperature = std::log(effective_initial_temperature),
   };
 
-  const std::optional<int> num_iters = params.num_iters();
   const bool has_time_limit = run.clock().time_limit().has_value();
 
-  for (int64_t iteration = 0; !num_iters.has_value() || iteration < *num_iters; ++iteration) {
+  for (int64_t iteration = 0; !max_iterations.has_value() || iteration < *max_iterations;
+       ++iteration) {
     if (run.check_budget()) {
       break;
     }
@@ -191,7 +202,7 @@ void run_sa_loop(
     }
 
     const double current_time_progress = has_time_limit ? run.time_progress() : 0.0;
-    if (!maybe_reheat(cooling, params, improved, current_time_progress)) {
+    if (!reheat_if_stagnated(cooling, params, improved, current_time_progress)) {
       update_temperature(cooling, params, has_time_limit, current_time_progress);
     }
   }
@@ -223,7 +234,7 @@ auto improve(
       callback,
       DEFAULT_TRAJECTORY_POLLING,
       [&params](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
-        run_sa_loop(state, params, random_engine, run);
+        run_simulated_annealing_loop(state, params, random_engine, run);
       }
   );
 }

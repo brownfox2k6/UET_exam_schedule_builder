@@ -397,19 +397,19 @@ def test_sparse_and_negative_timestamps_build_sorted_union_slots():
 def test_extended_metaheuristic_params_defaults_kwargs_and_copying():
     aco_default = solvers.AcoParams()
     assert (
-        aco_default.global_best_prob,
+        aco_default.incumbent_prob,
         aco_default.stagnation_limit,
         aco_default.local_search_steps,
     ) == (0.0, None, 0)
     aco_custom = solvers.AcoParams(
-        global_best_prob=0.35, stagnation_limit=12, local_search_steps=50
+        incumbent_prob=0.35, stagnation_limit=12, local_search_steps=50
     )
     aco_copy = copy.deepcopy(aco_custom)
-    aco_custom.global_best_prob = 0.9
+    aco_custom.incumbent_prob = 0.9
     aco_custom.stagnation_limit = None
     aco_custom.local_search_steps = 0
     assert (
-        aco_copy.global_best_prob,
+        aco_copy.incumbent_prob,
         aco_copy.stagnation_limit,
         aco_copy.local_search_steps,
     ) == (0.35, 12, 50)

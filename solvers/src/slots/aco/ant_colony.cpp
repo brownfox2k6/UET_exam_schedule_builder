@@ -28,7 +28,10 @@ namespace {
 
 constexpr int COLONY_RNG_STREAM = -1;
 // NOLINTBEGIN(*-magic-numbers)
-constexpr MoveProbabilities HYBRID_LS_MOVE_PROBS{.prob_1_move = 0.7, .prob_kempe = 0.15};
+constexpr MoveProbabilities HYBRID_LOCAL_SEARCH_MOVE_PROBABILITIES{
+    .prob_1_move = 0.7,
+    .prob_kempe = 0.15,
+};
 // NOLINTEND(*-magic-numbers)
 
 // Per-ant mutable state and reusable scratch buffers so OpenMP threads never share or reallocate
@@ -84,7 +87,7 @@ public:
 
   [[nodiscard]] auto run(SearchRun& run) -> SlotResult {
     const std::optional<int> num_iters = params_.num_iters();
-    int64_t stagnation_iters = 0;
+    int64_t stagnation_iterations = 0;
 
     for (int64_t iteration = 0; !num_iters.has_value() || iteration < *num_iters; ++iteration) {
       if (run.check_budget()) {
@@ -101,7 +104,7 @@ public:
       if (!run.step_iteration(outcome.improved)) {
         break;
       }
-      maybe_reset_pheromone(outcome.improved, stagnation_iters);
+      reset_pheromone_if_stagnated(outcome.improved, stagnation_iterations);
     }
     return run.finalize();
   }
@@ -121,19 +124,19 @@ private:
   Vector<AntWorker> workers_;
   std::mt19937 colony_random_engine_;
 
-  void maybe_reset_pheromone(bool improved, int64_t& stagnation_iters) {
+  void reset_pheromone_if_stagnated(bool improved, int64_t& stagnation_iterations) {
     const std::optional<int> stagnation_limit = params_.stagnation_limit();
     if (!stagnation_limit.has_value()) {
       return;
     }
     if (improved) {
-      stagnation_iters = 0;
+      stagnation_iterations = 0;
       return;
     }
-    ++stagnation_iters;
-    if (stagnation_iters >= *stagnation_limit) {
+    ++stagnation_iterations;
+    if (stagnation_iterations >= *stagnation_limit) {
       pheromone_.fill(params_.tau_max());
-      stagnation_iters = 0;
+      stagnation_iterations = 0;
     }
   }
 
@@ -220,7 +223,11 @@ private:
         return true;
       }
       const std::optional<NeighborhoodMove> move =
-          sample_neighborhood_move(state, HYBRID_LS_MOVE_PROBS, colony_random_engine_);
+          sample_neighborhood_move(
+              state,
+              HYBRID_LOCAL_SEARCH_MOVE_PROBABILITIES,
+              colony_random_engine_
+          );
       const double tolerance = SearchRun::improvement_tolerance(state.penalty());
       if (move.has_value() && move->delta < -tolerance) {
         apply_neighborhood_move(state, *move);
@@ -262,10 +269,10 @@ private:
 
     const bool improved = run.record_candidate(best_worker->state);
     if (!expired) {
-      const bool use_global_best =
-          params_.global_best_prob() > 0.0 && run.has_incumbent()
-          && random_double(colony_random_engine_, 0.0, 1.0) < params_.global_best_prob();
-      update_pheromone(use_global_best ? run.best_schedule() : best_worker->state.assigned_slots());
+      const bool use_incumbent =
+          params_.incumbent_prob() > 0.0 && run.has_incumbent()
+          && random_double(colony_random_engine_, 0.0, 1.0) < params_.incumbent_prob();
+      update_pheromone(use_incumbent ? run.best_schedule() : best_worker->state.assigned_slots());
     }
     return {.improved = improved, .budget_expired = expired};
   }

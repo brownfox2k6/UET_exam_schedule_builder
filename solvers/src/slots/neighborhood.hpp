@@ -40,7 +40,26 @@ struct NeighborhoodMove {
     std::mt19937& random_engine
 ) -> std::optional<NeighborhoodMove>;
 
+/** Controls Kempe-first perturbation bursts used by trajectory restarts and diversification. */
+struct PerturbationOptions {
+  // NOLINTBEGIN(*-non-private-*)
+  int target_moves = 0;
+  int max_attempts = 0;
+  // NOLINTEND(*-non-private-*)
+};
+
 /** Commits a sampled `move` onto `state`; `KEMPE_CHAIN` requires the matching prepared chain. */
 void apply_neighborhood_move(SlotState& state, const NeighborhoodMove& move);
+
+/**
+ * Applies up to `options.target_moves` random feasible moves to escape a local optimum,
+ * preferring Kempe-chain moves during the first half of attempts when enabled in `probabilities`.
+ */
+void perturb_state(
+    SlotState& state,
+    const MoveProbabilities& probabilities,
+    PerturbationOptions options,
+    std::mt19937& random_engine
+);
 
 }  // namespace cetp::slots

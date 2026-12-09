@@ -69,7 +69,7 @@ private:
   // NOLINTBEGIN(*-magic-numbers)
   MoveProbabilities move_probabilities_{.prob_1_move = 0.5, .prob_kempe = 0.0};
   std::optional<int> max_improvements_ = 10;  // Max successful downhill moves (nullopt = unbounded)
-  std::optional<int> patience_ = 100;         // Max non-improving steps (nullopt = budget-only)
+  std::optional<int> patience_ = 100;         // Max non-improving stochastic steps
   bool systematic_ = false;                   // Full shuffled first-improvement passes vs. sampling
   // NOLINTEND(*-magic-numbers)
 };

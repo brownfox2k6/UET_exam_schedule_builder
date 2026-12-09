@@ -116,6 +116,7 @@ void SlotState::rebuild_delta_table() {
   }
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 void SlotState::update_delta_table_for_exam(int exam, int slot, double sign) {
   const Span<const int> conflict_exams = problem_->conflicts_csr[exam].indices;
   const Span<const double> weights = evaluator_->conflict_weights(exam);

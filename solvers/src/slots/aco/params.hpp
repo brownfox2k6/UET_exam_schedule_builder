@@ -18,7 +18,7 @@ public:
   [[nodiscard]] auto tau_max() const noexcept -> double { return tau_max_; }
   [[nodiscard]] auto max_retries() const noexcept -> int { return max_retries_; }
   [[nodiscard]] auto num_workers() const noexcept -> int { return num_workers_; }
-  [[nodiscard]] auto global_best_prob() const noexcept -> double { return global_best_prob_; }
+  [[nodiscard]] auto incumbent_prob() const noexcept -> double { return incumbent_prob_; }
   [[nodiscard]] auto stagnation_limit() const noexcept -> std::optional<int> {
     return stagnation_limit_;
   }
@@ -126,16 +126,16 @@ public:
     num_workers_ = num_workers;
   }
 
-  void set_global_best_prob(double global_best_prob) {
-    if (!std::isfinite(global_best_prob) || global_best_prob < 0.0 || global_best_prob > 1.0) {
+  void set_incumbent_prob(double incumbent_prob) {
+    if (!std::isfinite(incumbent_prob) || incumbent_prob < 0.0 || incumbent_prob > 1.0) {
       throw std::invalid_argument(
           std::format(
-              "ACO.global_best_prob must be finite and in [0, 1] (got: {})",
-              global_best_prob
+              "ACO.incumbent_prob must be finite and in [0, 1] (got: {})",
+              incumbent_prob
           )
       );
     }
-    global_best_prob_ = global_best_prob;
+    incumbent_prob_ = incumbent_prob;
   }
 
   void set_stagnation_limit(std::optional<int> stagnation_limit) {
@@ -167,7 +167,7 @@ private:
   double tau_max_ = 1.0;                 // Maximum pheromone trail limit
   int max_retries_ = 100;                // Max retries allowed to generate a feasible solution
   int num_workers_ = 1;                  // OpenMP thread limit across ant colony workers
-  double global_best_prob_ = 0.0;        // Probability of depositing on incumbent vs. iter-best
+  double incumbent_prob_ = 0.0;          // Probability of depositing on incumbent vs. iter-best
   std::optional<int> stagnation_limit_;  // Non-improving iterations before pheromone reset
   int local_search_steps_ = 0;           // Optional first-improvement LS steps on iter-best ant
   // NOLINTEND(*-magic-numbers)

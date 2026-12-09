@@ -24,7 +24,8 @@ void validate_slot_conflicts(const ProblemData& problem, const Vector<int>& sche
   for (int exam : problem.exams()) {
     const int slot = schedule[exam];
     const auto feasible = problem.feasible_slots_by_exam[exam];
-    if (!std::ranges::binary_search(feasible, slot)) {
+    // NOLINTNEXTLINE(modernize-use-ranges) -- Apple libc++ clangd strict-includes workaround.
+    if (!std::binary_search(feasible.begin(), feasible.end(), slot)) {
       throw std::invalid_argument(
           std::format(
               "Exam '{}' assigned to invalid or infeasible slot {}",

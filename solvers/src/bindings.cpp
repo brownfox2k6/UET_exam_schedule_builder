@@ -298,7 +298,7 @@ void bind_params(nb::module_& module) {
                  double tau_max,
                  int max_retries,
                  int num_workers,
-                 double global_best_prob,
+                 double incumbent_prob,
                  std::optional<int> stagnation_limit,
                  int local_search_steps) -> void {
                 // NOLINTEND(bugprone-easily-swappable-parameters)
@@ -311,7 +311,7 @@ void bind_params(nb::module_& module) {
                 self->set_tau_bounds(tau_min, tau_max);
                 self->set_max_retries(max_retries);
                 self->set_num_workers(num_workers);
-                self->set_global_best_prob(global_best_prob);
+                self->set_incumbent_prob(incumbent_prob);
                 self->set_stagnation_limit(stagnation_limit);
                 self->set_local_search_steps(local_search_steps);
               },
@@ -324,7 +324,7 @@ void bind_params(nb::module_& module) {
               "tau_max"_a = default_aco_params.tau_max(),
               "max_retries"_a = default_aco_params.max_retries(),
               "num_workers"_a = default_aco_params.num_workers(),
-              "global_best_prob"_a = default_aco_params.global_best_prob(),
+              "incumbent_prob"_a = default_aco_params.incumbent_prob(),
               "stagnation_limit"_a = default_aco_params.stagnation_limit(),
               "local_search_steps"_a = default_aco_params.local_search_steps()
           )
@@ -338,9 +338,9 @@ void bind_params(nb::module_& module) {
           .def_prop_rw("max_retries", &aco::Params::max_retries, &aco::Params::set_max_retries)
           .def_prop_rw("num_workers", &aco::Params::num_workers, &aco::Params::set_num_workers)
           .def_prop_rw(
-              "global_best_prob",
-              &aco::Params::global_best_prob,
-              &aco::Params::set_global_best_prob
+              "incumbent_prob",
+              &aco::Params::incumbent_prob,
+              &aco::Params::set_incumbent_prob
           )
           .def_prop_rw(
               "stagnation_limit",
@@ -612,72 +612,71 @@ void bind_params(nb::module_& module) {
   bind_copy_methods(lahc_params);
 
   const great_deluge::Params default_gd_params;
-  auto gd_params =
-      nb::class_<great_deluge::Params>(module, "GdParams")
-          .def(
-              "__init__",
-              // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-              [](great_deluge::Params* self,
-                 std::optional<int> num_iters,
-                 double initial_level_factor,
-                 double flexibility,
-                 double prob_1_move,
-                 double prob_kempe,
-                 double final_level_factor,
-                 double decay_exponent,
-                 std::optional<int> reheat_patience,
-                 double guided_prob) -> void {
-                // NOLINTEND(bugprone-easily-swappable-parameters)
-                new (self) great_deluge::Params();
-                self->set_num_iters(num_iters);
-                self->set_initial_level_factor(initial_level_factor);
-                self->set_flexibility(flexibility);
-                self->set_move_probs(prob_1_move, prob_kempe);
-                self->set_final_level_factor(final_level_factor);
-                self->set_decay_exponent(decay_exponent);
-                self->set_reheat_patience(reheat_patience);
-                self->set_guided_prob(guided_prob);
-              },
-              "num_iters"_a = default_gd_params.num_iters(),
-              "initial_level_factor"_a = default_gd_params.initial_level_factor(),
-              "flexibility"_a = default_gd_params.flexibility(),
-              "prob_1_move"_a = default_gd_params.prob_1_move(),
-              "prob_kempe"_a = default_gd_params.prob_kempe(),
-              "final_level_factor"_a = default_gd_params.final_level_factor(),
-              "decay_exponent"_a = default_gd_params.decay_exponent(),
-              "reheat_patience"_a = default_gd_params.reheat_patience(),
-              "guided_prob"_a = default_gd_params.guided_prob()
-          )
-          .def_prop_rw(
-              "num_iters",
-              &great_deluge::Params::num_iters,
-              &great_deluge::Params::set_num_iters
-          )
-          .def_prop_rw(
-              "initial_level_factor",
-              &great_deluge::Params::initial_level_factor,
-              &great_deluge::Params::set_initial_level_factor
-          )
-          .def_prop_rw(
-              "final_level_factor",
-              &great_deluge::Params::final_level_factor,
-              &great_deluge::Params::set_final_level_factor
-          )
-          .def_prop_rw(
-              "flexibility",
-              &great_deluge::Params::flexibility,
-              &great_deluge::Params::set_flexibility
-          )
-          .def_prop_rw(
-              "decay_exponent",
-              &great_deluge::Params::decay_exponent,
-              &great_deluge::Params::set_decay_exponent
-          )
-          .def_prop_rw(
-              "reheat_patience",
-              &great_deluge::Params::reheat_patience,
-              &great_deluge::Params::set_reheat_patience
-          );
+  auto gd_params = nb::class_<great_deluge::Params>(module, "GdParams")
+                       .def(
+                           "__init__",
+                           // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+                           [](great_deluge::Params* self,
+                              std::optional<int> num_iters,
+                              double initial_level_factor,
+                              double flexibility,
+                              double prob_1_move,
+                              double prob_kempe,
+                              double final_level_factor,
+                              double decay_exponent,
+                              std::optional<int> reheat_patience,
+                              double guided_prob) -> void {
+                             // NOLINTEND(bugprone-easily-swappable-parameters)
+                             new (self) great_deluge::Params();
+                             self->set_num_iters(num_iters);
+                             self->set_initial_level_factor(initial_level_factor);
+                             self->set_flexibility(flexibility);
+                             self->set_move_probs(prob_1_move, prob_kempe);
+                             self->set_final_level_factor(final_level_factor);
+                             self->set_decay_exponent(decay_exponent);
+                             self->set_reheat_patience(reheat_patience);
+                             self->set_guided_prob(guided_prob);
+                           },
+                           "num_iters"_a = default_gd_params.num_iters(),
+                           "initial_level_factor"_a = default_gd_params.initial_level_factor(),
+                           "flexibility"_a = default_gd_params.flexibility(),
+                           "prob_1_move"_a = default_gd_params.prob_1_move(),
+                           "prob_kempe"_a = default_gd_params.prob_kempe(),
+                           "final_level_factor"_a = default_gd_params.final_level_factor(),
+                           "decay_exponent"_a = default_gd_params.decay_exponent(),
+                           "reheat_patience"_a = default_gd_params.reheat_patience(),
+                           "guided_prob"_a = default_gd_params.guided_prob()
+                       )
+                       .def_prop_rw(
+                           "num_iters",
+                           &great_deluge::Params::num_iters,
+                           &great_deluge::Params::set_num_iters
+                       )
+                       .def_prop_rw(
+                           "initial_level_factor",
+                           &great_deluge::Params::initial_level_factor,
+                           &great_deluge::Params::set_initial_level_factor
+                       )
+                       .def_prop_rw(
+                           "final_level_factor",
+                           &great_deluge::Params::final_level_factor,
+                           &great_deluge::Params::set_final_level_factor
+                       )
+                       .def_prop_rw(
+                           "flexibility",
+                           &great_deluge::Params::flexibility,
+                           &great_deluge::Params::set_flexibility
+                       )
+                       .def_prop_rw(
+                           "decay_exponent",
+                           &great_deluge::Params::decay_exponent,
+                           &great_deluge::Params::set_decay_exponent
+                       )
+                       .def_prop_rw(
+                           "reheat_patience",
+                           &great_deluge::Params::reheat_patience,
+                           &great_deluge::Params::set_reheat_patience
+                       );
   bind_move_probability_methods(gd_params);
   bind_copy_methods(gd_params);
 

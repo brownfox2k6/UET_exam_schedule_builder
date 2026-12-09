@@ -20,7 +20,8 @@ constexpr int MAX_SWAP_PARTNER_ATTEMPTS = 4;
 ) -> int {
   const int num_exams = state.problem().num_exams;
   const int first = random_int(random_engine, 0, num_exams);
-  if (guided_prob <= 0.0 || num_exams <= 1 || random_double(random_engine, 0.0, 1.0) >= guided_prob) {
+  if (guided_prob <= 0.0 || num_exams <= 1
+      || random_double(random_engine, 0.0, 1.0) >= guided_prob) {
     return first;
   }
   int second = random_int(random_engine, 0, num_exams - 1);
@@ -141,6 +142,33 @@ void apply_neighborhood_move(SlotState& state, const NeighborhoodMove& move) {
   case MoveKind::KEMPE_CHAIN:
     state.apply_prepared_kempe_chain(move.delta);
     return;
+  }
+}
+
+void perturb_state(
+    SlotState& state,
+    const MoveProbabilities& probabilities,
+    PerturbationOptions options,
+    std::mt19937& random_engine
+) {
+  const bool allow_kempe = probabilities.prob_kempe > 0.0;
+  const MoveProbabilities kempe_first{
+      .prob_1_move = 0.0,
+      .prob_kempe = 1.0,
+      .guided_prob = probabilities.guided_prob,
+  };
+  const int kempe_attempt_limit = options.max_attempts / 2;
+  int applied = 0;
+  for (int attempt = 0; attempt < options.max_attempts && applied < options.target_moves;
+       ++attempt) {
+    const bool try_kempe = allow_kempe && attempt < kempe_attempt_limit;
+    const MoveProbabilities& active_probabilities = try_kempe ? kempe_first : probabilities;
+    const std::optional<NeighborhoodMove> move =
+        sample_neighborhood_move(state, active_probabilities, random_engine);
+    if (move.has_value()) {
+      apply_neighborhood_move(state, *move);
+      ++applied;
+    }
   }
 }
 

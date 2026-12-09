@@ -1883,7 +1883,7 @@ def test_tabu_diversification_and_full_kempe_chain_tabu_enforcement(large_proble
     )
 
 
-def test_aco_global_best_stagnation_reset_and_hybrid_local_search(large_problem_data):
+def test_aco_incumbent_stagnation_reset_and_hybrid_local_search(large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
 
@@ -1892,7 +1892,7 @@ def test_aco_global_best_stagnation_reset_and_hybrid_local_search(large_problem_
         num_iters=4,
         num_ants=8,
         num_workers=1,
-        global_best_prob=0.5,
+        incumbent_prob=0.5,
         stagnation_limit=2,
         local_search_steps=100,
     )
@@ -1994,3 +1994,82 @@ def test_tabu_reactive_tenure_delta_table_and_disabled_kempe_diversification(
             problem, exams, first.schedule, helper_params.eval.penalty_decay_base
         )
     )
+
+
+def test_local_search_systematic_reaches_kempe_pass_with_more_than_100_exams():
+    # 105 isolated exams that cannot improve via 1-move + 4-exam Kempe chain dead-end.
+    rooms = [solvers.Room(f"R{index}", 10) for index in range(110)]
+    codes = [room.code for room in rooms]
+    exams = [
+        solvers.Exam(f"PAD{index}", 1, [solvers.ExamSection(f"PS{index}", [f"p{index}"], codes)], [0])
+        for index in range(105)
+    ]
+    exams.extend(
+        [
+            solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["s01"], codes)], [0, DAY]),
+            solvers.Exam(
+                "E1", 2, [solvers.ExamSection("S1", ["s01", "s12"], codes)], [0, DAY]
+            ),
+            solvers.Exam(
+                "E2", 2, [solvers.ExamSection("S2", ["s12", "s23"], codes)], [0, DAY]
+            ),
+            solvers.Exam("E3", 2, [solvers.ExamSection("S3", ["s23"], codes)], [10 * DAY]),
+        ]
+    )
+    problem = solvers.ProblemData(exams, rooms)
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+    initial_schedule = [0] * 105 + [1, 0, 1, 2]
+
+    # Default patience=100 must NOT abort systematic mode before reaching the Kempe pass.
+    result = solvers.improve_slots(
+        problem,
+        initial_schedule,
+        solvers.LsParams(
+            prob_1_move=0.5,
+            prob_kempe=0.5,
+            max_improvements=None,
+            systematic=True,
+        ),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert result.found
+    assert not result.stopped_early
+    assert result.schedule[105:] == [0, 1, 0, 2]
+    assert_valid_schedule(problem, exams, result.schedule)
+
+
+def test_tabu_all_tabu_fallback_and_delta_table_rebuild():
+    # Two-slot single-exam problem forces all-tabu fallback on consecutive exhaustive steps,
+    # and running >4096 steps exercises the periodic O(1) delta-table rebuild.
+    rooms = [solvers.Room("R0", 10)]
+    exams = [
+        solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["s0"], ["R0"])], [0, DAY]),
+        solvers.Exam("E1", 2, [solvers.ExamSection("S1", ["s0"], ["R0"])], [2 * DAY]),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots_tabu(
+        problem,
+        [1, 2],
+        solvers.TabuParams(
+            num_iters=4200,
+            min_tenure=10,
+            max_tenure=10,
+            candidate_list_size=0,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert result.found
+    assert result.iterations == 4200
+    assert result.schedule == [0, 2]
+    assert result.penalty == pytest.approx(
+        compute_exact_penalty(
+            problem, exams, result.schedule, evaluation_params.penalty_decay_base
+        )
+    )
+    assert_valid_schedule(problem, exams, result.schedule)

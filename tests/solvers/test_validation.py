@@ -640,7 +640,7 @@ def test_param_kwargs_constructors_reject_invalid_values(factory):
 @pytest.mark.parametrize(
     "factory,field,value",
     [
-        (solvers.AcoParams, "global_best_prob", value)
+        (solvers.AcoParams, "incumbent_prob", value)
         for value in (-0.1, 1.1, float("nan"), float("inf"))
     ]
     + [

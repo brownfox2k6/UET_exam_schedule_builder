@@ -20,7 +20,8 @@
 namespace cetp::slots::local_search {
 namespace {
 
-constexpr double SWAP_PROB_EPSILON = 1e-12;
+constexpr double SWAP_PROBABILITY_EPSILON = 1e-12;
+constexpr int64_t SYSTEMATIC_BUDGET_POLL_MASK = 255;
 
 struct LoopProgress {
   // NOLINTBEGIN(*-non-private-*)
@@ -50,7 +51,20 @@ struct SystematicContext {
   SearchRun& run;
   LoopProgress& progress;
   Vector<int>& candidate_slots;
+  int64_t candidate_probes = 0;
   // NOLINTEND(*-non-private-*, cppcoreguidelines-avoid-const-or-ref-data-members)
+
+  [[nodiscard]] auto check_budget() -> bool {
+    ++candidate_probes;
+    if ((candidate_probes & SYSTEMATIC_BUDGET_POLL_MASK) != 0) {
+      return false;
+    }
+    if (run.check_budget(true)) {
+      progress.stopped = true;
+      return true;
+    }
+    return false;
+  }
 };
 
 void record_improvement(SlotState& state, SearchRun& run, LoopProgress& progress) {
@@ -122,8 +136,7 @@ void run_stochastic_local_search_loop(
   std::ranges::shuffle(context.candidate_slots, context.random_engine);
 
   for (int new_slot : context.candidate_slots) {
-    if (context.run.check_budget()) {
-      context.progress.stopped = true;
+    if (context.check_budget()) {
       return false;
     }
     const double delta = context.state.delta_penalty(exam, new_slot);
@@ -149,8 +162,7 @@ void run_stochastic_local_search_loop(
   std::ranges::shuffle(context.candidate_slots, context.random_engine);
 
   for (int target_slot : context.candidate_slots) {
-    if (context.run.check_budget()) {
-      context.progress.stopped = true;
+    if (context.check_budget()) {
       return false;
     }
     const std::optional<double> delta = context.state.prepare_kempe_chain(exam, target_slot);
@@ -173,8 +185,7 @@ void run_stochastic_local_search_loop(
   const int exam_1 = exam_order[first_index];
   const int slot_1 = context.state.assigned_slot(exam_1);
   for (int second_index = first_index + 1; second_index < exam_order.size(); ++second_index) {
-    if (context.run.check_budget()) {
-      context.progress.stopped = true;
+    if (context.check_budget()) {
       return false;
     }
     const int exam_2 = exam_order[second_index];
@@ -242,14 +253,15 @@ void run_systematic_local_search_loop(
   const ProblemData& problem = state.problem();
   const bool allow_1_move = params.prob_1_move() > 0.0;
   const bool allow_kempe = params.prob_kempe() > 0.0;
-  const bool allow_swap = (1.0 - params.prob_1_move() - params.prob_kempe()) > SWAP_PROB_EPSILON;
+  const bool allow_swap =
+      (1.0 - params.prob_1_move() - params.prob_kempe()) > SWAP_PROBABILITY_EPSILON;
   if (allow_1_move) {
     state.enable_delta_table();
   }
 
   LoopProgress progress{
       .max_improvements = params.max_improvements(),
-      .patience = params.patience(),
+      .patience = std::nullopt,
   };
 
   Vector<int> exam_order(problem.num_exams);
