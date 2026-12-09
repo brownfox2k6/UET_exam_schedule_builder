@@ -486,18 +486,27 @@ def test_slot_improver_handles_64bit_boundary_seeds(spec, base_seed):
 
 
 @pytest.mark.parametrize("spec", SLOT_IMPROVERS)
-@pytest.mark.parametrize("constructor_kind", ["construct", "aco"])
+@pytest.mark.parametrize(
+    ("slot_constructor", "make_slot_params"),
+    [
+        pytest.param(
+            solvers.construct_slots,
+            lambda: solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
+            id="construct",
+        ),
+        pytest.param(
+            solvers.solve_slots_aco,
+            lambda: solvers.AcoParams(num_iters=3, num_ants=10),
+            id="aco",
+        ),
+    ],
+)
 def test_slot_improver_composes_with_solve_timetable(
-    spec, constructor_kind, large_problem_data
+    spec, slot_constructor, make_slot_params, large_problem_data
 ):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
-    if constructor_kind == "construct":
-        slot_constructor = solvers.construct_slots
-        slot_params = solvers.ConstructionParams(candidate_list_size=3, max_retries=20)
-    else:
-        slot_constructor = solvers.solve_slots_aco
-        slot_params = solvers.AcoParams(num_iters=3, num_ants=10)
+    slot_params = make_slot_params()
 
     stage_1a = slot_constructor(problem, slot_params, helper_params.eval, base_seed=42)
     stage_1b = spec.improve_function(
@@ -549,6 +558,11 @@ def test_slot_improver_composes_with_solve_timetable(
     )
 
     stage_1a_cancelled_iterations = []
+
+    def cancel_stage_1a(iteration: int, _elapsed: float, _penalty: float) -> bool:
+        stage_1a_cancelled_iterations.append(iteration)
+        return False
+
     cancelled_stage_1a = solvers.solve_timetable(
         problem,
         slot_constructor,
@@ -558,9 +572,7 @@ def test_slot_improver_composes_with_solve_timetable(
         improver_params=spec.fast_params(),
         room_params=helper_params.room_assignment,
         base_seed=42,
-        callback=lambda iteration, _elapsed, _penalty: (
-            stage_1a_cancelled_iterations.append(iteration) or False
-        ),
+        callback=cancel_stage_1a,
     )
     assert stage_1a_cancelled_iterations == [1]
     assert cancelled_stage_1a.slots.found
@@ -570,6 +582,11 @@ def test_slot_improver_composes_with_solve_timetable(
     assert cancelled_stage_1a.rooms.found
 
     stage_1b_seen_iterations = []
+
+    def cancel_stage_1b(iteration: int, _elapsed: float, _penalty: float) -> bool:
+        stage_1b_seen_iterations.append(iteration)
+        return iteration <= stage_1a.iterations
+
     cancelled_stage_1b = solvers.solve_timetable(
         problem,
         slot_constructor,
@@ -579,10 +596,7 @@ def test_slot_improver_composes_with_solve_timetable(
         improver_params=spec.unbounded_params(),
         room_params=helper_params.room_assignment,
         base_seed=42,
-        callback=lambda iteration, _elapsed, _penalty: (
-            stage_1b_seen_iterations.append(iteration)
-            or iteration <= stage_1a.iterations
-        ),
+        callback=cancel_stage_1b,
     )
     assert stage_1b_seen_iterations[-1] > stage_1a.iterations
     assert cancelled_stage_1b.slots.found

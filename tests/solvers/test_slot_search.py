@@ -1703,15 +1703,18 @@ def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
     assert_valid_schedule(problem, exams, tabu_res.schedule)
 
     callback_only_iters = []
+
+    def cancel_tabu(iteration: int, _elapsed: float, _penalty: float) -> bool:
+        callback_only_iters.append(iteration)
+        return False
+
     tabu_callback = solvers.improve_slots_tabu(
         problem,
         constructed.schedule,
         solvers.TabuParams(num_iters=None, candidate_list_size=8),
         helper_params.eval,
         base_seed=17,
-        callback=lambda iteration, _elapsed, _penalty: (
-            callback_only_iters.append(iteration) or False
-        ),
+        callback=cancel_tabu,
     )
     assert tabu_callback.stopped_early
     assert len(callback_only_iters) == 1

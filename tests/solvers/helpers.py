@@ -4,7 +4,9 @@ import subprocess
 import sys
 import textwrap
 import threading
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypeVar
 
 import pytest
 
@@ -148,7 +150,12 @@ def assert_native_rejects(source: str):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def measure_background_ticks_during(operation) -> tuple[object, int]:
+ResultT = TypeVar("ResultT")
+
+
+def measure_background_ticks_during(
+    operation: Callable[[], ResultT],
+) -> tuple[ResultT, int]:
     """Run a pure-Python counter thread while `operation` executes to prove the GIL is released."""
     started = threading.Event()
     stop = threading.Event()
