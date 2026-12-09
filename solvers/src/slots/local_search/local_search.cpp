@@ -22,7 +22,7 @@ namespace cetp::slots::local_search {
 namespace {
 
 constexpr double SWAP_PROBABILITY_EPSILON = 1e-12;
-constexpr int64_t SYSTEMATIC_BUDGET_POLL_MASK = 255;
+constexpr int SYSTEMATIC_BUDGET_POLL_INTERVAL = 256;
 
 struct LoopProgress {
   // NOLINTBEGIN(*-non-private-*)
@@ -128,13 +128,13 @@ private:
   LoopProgress& progress_;
   Vector<int>& candidate_slots_;
   // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
-  int64_t candidate_probes_ = 0;
+  int candidate_probes_ = 0;
 
   [[nodiscard]] auto check_budget() -> bool {
-    ++candidate_probes_;
-    if ((candidate_probes_ & SYSTEMATIC_BUDGET_POLL_MASK) != 0) {
+    if (++candidate_probes_ < SYSTEMATIC_BUDGET_POLL_INTERVAL) {
       return false;
     }
+    candidate_probes_ = 0;
     if (run_.check_budget(true)) {
       progress_.stopped = true;
       return true;

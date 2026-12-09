@@ -26,10 +26,8 @@ class SlotState {
 public:
   /** Precomputed Kempe-chain exam reassignments produced by `prepare_kempe_chain`. */
   struct KempeChain {
-    // NOLINTBEGIN(*-non-private-*)
     Vector<int> exams;
     Vector<int> destination_slots;
-    // NOLINTEND(*-non-private-*)
   };
 
   explicit SlotState(const evaluation::SlotEvaluator& evaluator);
@@ -149,11 +147,10 @@ private:
   bool delta_table_enabled_ = false;
   Matrix<double> slot_penalties_;
 
-  // NOLINTNEXTLINE(*-magic-numbers)
-  static constexpr int64_t RECOMPUTE_PENALTY_MASK = 4095;
+  static constexpr int RECOMPUTE_PENALTY_INTERVAL = 4096;
 
   double penalty_ = 0.0;
-  int64_t mutation_count_ = 0;
+  int mutation_count_ = 0;
   std::unique_ptr<KempeScratch> kempe_scratch_;
 };
 

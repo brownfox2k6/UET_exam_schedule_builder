@@ -452,8 +452,8 @@ void SlotState::commit_kempe_reassignments(
 
 void SlotState::record_penalty_delta(double delta) {
   penalty_ += delta;
-  ++mutation_count_;
-  if ((mutation_count_ & RECOMPUTE_PENALTY_MASK) == 0) {
+  if (++mutation_count_ == RECOMPUTE_PENALTY_INTERVAL) {
+    mutation_count_ = 0;
     penalty_ = evaluator_->evaluate_schedule(assigned_slots_);
     if (delta_table_enabled_) {
       rebuild_delta_table();

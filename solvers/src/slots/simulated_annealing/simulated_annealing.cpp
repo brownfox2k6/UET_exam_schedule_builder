@@ -74,13 +74,13 @@ struct CoolingState {
 struct ReheatStep {
   bool improved = false;
   double time_progress = 0.0;
-  int64_t remaining_iterations = 0;
+  int remaining_iterations = 0;
 };
 
 [[nodiscard]] auto resolve_cooling_rate(
     const Params& params,
     double start_temperature,
-    int64_t remaining_iterations
+    int remaining_iterations
 ) -> double {
   if (params.cooling_rate().has_value()) {
     return *params.cooling_rate();
@@ -160,8 +160,7 @@ void initialize_cooling_state(
   const double effective_initial_temperature =
       params.auto_initial_temp() ? calibrate_initial_temperature(state, params, random_engine)
                                  : params.initial_temp();
-  const int64_t initial_iterations =
-      params.num_iters().has_value() ? int64_t(*params.num_iters()) : 0;
+  const int initial_iterations = params.num_iters().value_or(0);
   cooling.effective_initial_temperature = effective_initial_temperature;
   cooling.effective_cooling_rate =
       resolve_cooling_rate(params, effective_initial_temperature, initial_iterations);
@@ -220,9 +219,9 @@ auto improve(
         const bool has_time_limit = run.clock().time_limit().has_value();
         const bool uses_time_cooling = !params.cooling_rate().has_value() && has_time_limit;
         const double current_time_progress = uses_time_cooling ? run.time_progress() : 0.0;
-        const int64_t remaining_iterations =
+        const int remaining_iterations =
             max_iterations.has_value()
-                ? std::max<int64_t>(0, int64_t(*max_iterations) - (iteration + 1))
+                ? int(std::max<int64_t>(0, int64_t(*max_iterations) - (iteration + 1)))
                 : 0;
         const ReheatStep reheat_step{
             .improved = improved,
