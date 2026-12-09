@@ -40,11 +40,6 @@ public:
     return active_ends_[item + 1] - options_.offsets()[item];
   }
 
-  /** Returns the number of currently unavailable options for `item`. */
-  [[nodiscard]] auto get_unavailable_count(int item) const -> int {
-    return options_[item].size() - get_available_count(item);
-  }
-
   /** Returns true if `option` belongs to `item`'s initial option set. */
   [[nodiscard]] auto has_option(int item, int option) const -> bool {
     return positions_[item, option] != -1;
@@ -62,14 +57,7 @@ public:
       int excluded_option,
       std::mt19937& random_engine
   ) const -> int {
-    const int count = get_available_count(item);
-    const int excluded_index = positions_[item, excluded_option];
-    assert(excluded_index >= 0 && excluded_index < count && count > 1);
-    int index = random_int(random_engine, 0, count - 1);
-    if (index >= excluded_index) {
-      ++index;
-    }
-    return options_[item][index];
+    return sample_excluding(item, get_available_count(item), excluded_option, random_engine);
   }
 
   /** Selects a uniformly random initial option for `item` excluding `excluded_option` in O(1). */
@@ -78,15 +66,7 @@ public:
       int excluded_option,
       std::mt19937& random_engine
   ) const -> int {
-    const auto row = options_[item];
-    const int count = row.size();
-    const int excluded_index = positions_[item, excluded_option];
-    assert(excluded_index >= 0 && excluded_index < count && count > 1);
-    int index = random_int(random_engine, 0, count - 1);
-    if (index >= excluded_index) {
-      ++index;
-    }
-    return row[index];
+    return sample_excluding(item, options_[item].size(), excluded_option, random_engine);
   }
 
   /** Removes an active `option` from `item`'s available set in O(1). */
@@ -125,6 +105,22 @@ public:
   }
 
 private:
+  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+  [[nodiscard]] auto sample_excluding(
+      int item,
+      int count,
+      int excluded_option,
+      std::mt19937& random_engine
+  ) const -> int {
+    const int excluded_index = positions_[item, excluded_option];
+    assert(excluded_index >= 0 && excluded_index < count && count > 1);
+    int index = random_int(random_engine, 0, count - 1);
+    if (index >= excluded_index) {
+      ++index;
+    }
+    return options_[item][index];
+  }
+
   // Row `item` holds its options, with active options packed in `[0, available_count)`.
   JaggedArray<int> options_;
 

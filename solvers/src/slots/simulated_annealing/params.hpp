@@ -6,13 +6,17 @@
 #include <stdexcept>
 
 #include "slots/move_probabilities.hpp"
+#include "slots/param_validation.hpp"
 
 namespace cetp::slots::simulated_annealing {
 
 /** Hyperparameters controlling Simulated Annealing cooling schedule and move sampling. */
-class Params {
+class Params : public TrajectoryMoveParams {
 public:
   static constexpr double DEFAULT_COOLING_RATE = 0.999;
+
+  // NOLINTNEXTLINE(*-magic-numbers)
+  Params() noexcept : TrajectoryMoveParams("SA", {.prob_1_move = 0.7, .prob_kempe = 0.15}) {}
 
   [[nodiscard]] auto num_iters() const noexcept -> std::optional<int> { return num_iters_; }
   [[nodiscard]] auto initial_temp() const noexcept -> double { return initial_temp_; }
@@ -28,25 +32,9 @@ public:
     return reheat_patience_;
   }
   [[nodiscard]] auto reheat_factor() const noexcept -> double { return reheat_factor_; }
-  [[nodiscard]] auto move_probabilities() const noexcept -> const MoveProbabilities& {
-    return move_probabilities_;
-  }
-  [[nodiscard]] auto prob_1_move() const noexcept -> double {
-    return move_probabilities_.prob_1_move;
-  }
-  [[nodiscard]] auto prob_kempe() const noexcept -> double {
-    return move_probabilities_.prob_kempe;
-  }
-  [[nodiscard]] auto guided_prob() const noexcept -> double {
-    return move_probabilities_.guided_prob;
-  }
 
   void set_num_iters(std::optional<int> num_iters) {
-    if (num_iters.has_value() && *num_iters < 0) {
-      throw std::invalid_argument(
-          std::format("SA.num_iters must be non-negative or None (got: {})", *num_iters)
-      );
-    }
+    require_optional_non_negative(num_iters, "SA.num_iters");
     num_iters_ = num_iters;
   }
 
@@ -123,11 +111,7 @@ public:
   }
 
   void set_reheat_patience(std::optional<int> reheat_patience) {
-    if (reheat_patience.has_value() && *reheat_patience <= 0) {
-      throw std::invalid_argument(
-          std::format("SA.reheat_patience must be positive or None (got: {})", *reheat_patience)
-      );
-    }
+    require_optional_positive(reheat_patience, "SA.reheat_patience");
     reheat_patience_ = reheat_patience;
   }
 
@@ -140,20 +124,6 @@ public:
     reheat_factor_ = reheat_factor;
   }
 
-  void set_prob_1_move(double prob_1_move) {
-    move_probabilities_.set_prob_1_move(prob_1_move, "SA");
-  }
-
-  void set_prob_kempe(double prob_kempe) { move_probabilities_.set_prob_kempe(prob_kempe, "SA"); }
-
-  void set_move_probs(double prob_1_move, double prob_kempe) {
-    move_probabilities_.set_both(prob_1_move, prob_kempe, "SA");
-  }
-
-  void set_guided_prob(double guided_prob) {
-    move_probabilities_.set_guided_prob(guided_prob, "SA");
-  }
-
 private:
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> num_iters_ = 10'000;  // Max SA iterations (nullopt = budget-only)
@@ -164,7 +134,6 @@ private:
   double initial_acceptance_prob_ = 0.8;  // Target acceptance prob for auto_initial_temp
   std::optional<int> reheat_patience_;    // Non-improving steps before reheat (nullopt = off)
   double reheat_factor_ = 0.5;            // Fraction of initial_temp restored on reheat
-  MoveProbabilities move_probabilities_{.prob_1_move = 0.7, .prob_kempe = 0.15};
   // NOLINTEND(*-magic-numbers)
 };
 

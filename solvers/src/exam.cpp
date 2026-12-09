@@ -19,51 +19,52 @@ void validate_code(std::string_view code, std::string_view message) {
   }
 }
 
-void sort_and_validate_students(std::string_view section_code, Vector<std::string>& students) {
-  if (students.empty()) {
+struct StringListSpec {
+  std::string_view field_name;
+  std::string_view item_label;
+  bool quote_duplicate = false;
+};
+
+void sort_and_validate_unique_strings(
+    std::string_view section_code,
+    Vector<std::string>& values,
+    StringListSpec spec
+) {
+  if (values.empty()) {
     throw std::invalid_argument(
-        std::format("Section '{}': students must not be empty", section_code)
+        std::format("Section '{}': {} must not be empty", section_code, spec.field_name)
     );
   }
-  std::ranges::sort(students);
-  if (students.front().empty()) {
-    throw std::invalid_argument(
-        std::format("Section '{}': students must have nonempty IDs", section_code)
-    );
-  }
-  const auto duplicate = std::ranges::adjacent_find(students);
-  if (duplicate != students.end()) {
+  std::ranges::sort(values);
+  if (values.front().empty()) {
     throw std::invalid_argument(
         std::format(
-            "Section '{}': students must have unique IDs (duplicate: {})",
+            "Section '{}': {} must have nonempty {}",
             section_code,
-            *duplicate
+            spec.field_name,
+            spec.item_label
         )
     );
   }
-}
-
-void sort_and_validate_feasible_rooms(
-    std::string_view section_code,
-    Vector<std::string>& feasible_rooms
-) {
-  if (feasible_rooms.empty()) {
-    throw std::invalid_argument(
-        std::format("Section '{}': feasible_rooms must not be empty", section_code)
-    );
-  }
-  std::ranges::sort(feasible_rooms);
-  if (feasible_rooms.front().empty()) {
-    throw std::invalid_argument(
-        std::format("Section '{}': feasible_rooms must have nonempty codes", section_code)
-    );
-  }
-  const auto duplicate = std::ranges::adjacent_find(feasible_rooms);
-  if (duplicate != feasible_rooms.end()) {
+  const auto duplicate = std::ranges::adjacent_find(values);
+  if (duplicate != values.end()) {
+    if (spec.quote_duplicate) {
+      throw std::invalid_argument(
+          std::format(
+              "Section '{}': {} must have unique {} (duplicate: '{}')",
+              section_code,
+              spec.field_name,
+              spec.item_label,
+              *duplicate
+          )
+      );
+    }
     throw std::invalid_argument(
         std::format(
-            "Section '{}': feasible_rooms must have unique codes (duplicate: '{}')",
+            "Section '{}': {} must have unique {} (duplicate: {})",
             section_code,
+            spec.field_name,
+            spec.item_label,
             *duplicate
         )
     );
@@ -158,8 +159,16 @@ ExamSection::ExamSection(
       students(std::move(_students)),
       feasible_rooms(std::move(_feasible_rooms)) {
   validate_code(code, "Section code");
-  sort_and_validate_students(code, students);
-  sort_and_validate_feasible_rooms(code, feasible_rooms);
+  sort_and_validate_unique_strings(
+      code,
+      students,
+      {.field_name = "students", .item_label = "IDs", .quote_duplicate = false}
+  );
+  sort_and_validate_unique_strings(
+      code,
+      feasible_rooms,
+      {.field_name = "feasible_rooms", .item_label = "codes", .quote_duplicate = true}
+  );
 }
 
 Exam::Exam(

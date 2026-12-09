@@ -5,6 +5,8 @@
 #include <optional>
 #include <stdexcept>
 
+#include "slots/param_validation.hpp"
+
 namespace cetp::slots::aco {
 
 class Params {
@@ -25,45 +27,27 @@ public:
   [[nodiscard]] auto local_search_steps() const noexcept -> int { return local_search_steps_; }
 
   void set_num_iters(std::optional<int> num_iters) {
-    if (num_iters.has_value() && *num_iters <= 0) {
-      throw std::invalid_argument(
-          std::format("ACO.num_iters must be positive or None (got: {})", *num_iters)
-      );
-    }
+    require_optional_positive(num_iters, "ACO.num_iters");
     num_iters_ = num_iters;
   }
 
   void set_num_ants(int num_ants) {
-    if (num_ants <= 0) {
-      throw std::invalid_argument(std::format("ACO.num_ants must be positive (got: {})", num_ants));
-    }
+    require_positive(num_ants, "ACO.num_ants");
     num_ants_ = num_ants;
   }
 
   void set_alpha(double alpha) {
-    if (!std::isfinite(alpha) || alpha < 0.0) {
-      throw std::invalid_argument(
-          std::format("ACO.alpha must be finite and non-negative (got: {})", alpha)
-      );
-    }
+    require_finite_non_negative(alpha, "ACO.alpha");
     alpha_ = alpha;
   }
 
   void set_beta(double beta) {
-    if (!std::isfinite(beta) || beta < 0.0) {
-      throw std::invalid_argument(
-          std::format("ACO.beta must be finite and non-negative (got: {})", beta)
-      );
-    }
+    require_finite_non_negative(beta, "ACO.beta");
     beta_ = beta;
   }
 
   void set_rho(double rho) {
-    if (!std::isfinite(rho) || rho < 0.0 || rho > 1.0) {
-      throw std::invalid_argument(
-          std::format("ACO.rho must be finite and in [0, 1] (got: {})", rho)
-      );
-    }
+    require_unit_interval(rho, "ACO.rho");
     rho_ = rho;
   }
 
@@ -109,47 +93,27 @@ public:
   }
 
   void set_max_retries(int max_retries) {
-    if (max_retries <= 0) {
-      throw std::invalid_argument(
-          std::format("ACO.max_retries must be positive (got: {})", max_retries)
-      );
-    }
+    require_positive(max_retries, "ACO.max_retries");
     max_retries_ = max_retries;
   }
 
   void set_num_workers(int num_workers) {
-    if (num_workers <= 0) {
-      throw std::invalid_argument(
-          std::format("ACO.num_workers must be positive (got: {})", num_workers)
-      );
-    }
+    require_positive(num_workers, "ACO.num_workers");
     num_workers_ = num_workers;
   }
 
   void set_incumbent_prob(double incumbent_prob) {
-    if (!std::isfinite(incumbent_prob) || incumbent_prob < 0.0 || incumbent_prob > 1.0) {
-      throw std::invalid_argument(
-          std::format("ACO.incumbent_prob must be finite and in [0, 1] (got: {})", incumbent_prob)
-      );
-    }
+    require_unit_interval(incumbent_prob, "ACO.incumbent_prob");
     incumbent_prob_ = incumbent_prob;
   }
 
   void set_stagnation_limit(std::optional<int> stagnation_limit) {
-    if (stagnation_limit.has_value() && *stagnation_limit <= 0) {
-      throw std::invalid_argument(
-          std::format("ACO.stagnation_limit must be positive or None (got: {})", *stagnation_limit)
-      );
-    }
+    require_optional_positive(stagnation_limit, "ACO.stagnation_limit");
     stagnation_limit_ = stagnation_limit;
   }
 
   void set_local_search_steps(int local_search_steps) {
-    if (local_search_steps < 0) {
-      throw std::invalid_argument(
-          std::format("ACO.local_search_steps must be non-negative (got: {})", local_search_steps)
-      );
-    }
+    require_non_negative(local_search_steps, "ACO.local_search_steps");
     local_search_steps_ = local_search_steps;
   }
 

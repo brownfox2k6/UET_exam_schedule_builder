@@ -161,10 +161,7 @@ struct CandidateChoice {
   }
 
   void record_winner(const SlotState& state, const NeighborhoodMove& candidate) {
-    move = candidate;
-    if (candidate.kind == MoveKind::KEMPE_CHAIN) {
-      state.copy_prepared_kempe_chain(kempe_chain);
-    }
+    assign(state, candidate);
     tie_count = 1;
   }
 
@@ -175,10 +172,15 @@ struct CandidateChoice {
   ) {
     ++tie_count;
     if (random_int(random_engine, 0, tie_count) == 0) {
-      move = candidate;
-      if (candidate.kind == MoveKind::KEMPE_CHAIN) {
-        state.copy_prepared_kempe_chain(kempe_chain);
-      }
+      assign(state, candidate);
+    }
+  }
+
+private:
+  void assign(const SlotState& state, const NeighborhoodMove& candidate) {
+    move = candidate;
+    if (candidate.kind == MoveKind::KEMPE_CHAIN) {
+      state.copy_prepared_kempe_chain(kempe_chain);
     }
   }
 };
@@ -197,315 +199,252 @@ struct SelectionState {
   }
 };
 
-struct SearchContext {
-  // NOLINTBEGIN(*-non-private-*, cppcoreguidelines-avoid-const-or-ref-data-members)
-  SlotState& state;
-  const Matrix<int64_t>& tabu_until;
-  SearchRun& run;
-  std::mt19937& random_engine;
-  int64_t iteration = 0;
-  double best_penalty = 0.0;
-  // NOLINTEND(*-non-private-*, cppcoreguidelines-avoid-const-or-ref-data-members)
-};
-
-[[nodiscard]] auto move_tabu_expiry(const SearchContext& context, const NeighborhoodMove& move)
-    -> int64_t {
-  switch (move.kind) {
-  case MoveKind::SINGLE_MOVE:
-    return context.tabu_until[move.exam_1, move.target_slot];
-  case MoveKind::KEMPE_CHAIN: {
-    const Span<const int> exams = context.state.prepared_kempe_exams();
-    const Span<const int> destination_slots = context.state.prepared_kempe_destination_slots();
-    int64_t max_expiry = 0;
-    for (int index = 0; index < exams.size(); ++index) {
-      max_expiry = std::max(max_expiry, context.tabu_until[exams[index], destination_slots[index]]);
+class TabuSolver {
+public:
+  TabuSolver(SlotState& state, const Params& params, std::mt19937& random_engine, SearchRun& run)
+      : state_(state),
+        params_(params),
+        random_engine_(random_engine),
+        run_(run),
+        tabu_until_(state.problem().num_exams, state.problem().num_slots, 0),
+        reactive_tenure_(params, state.problem().num_exams),
+        stagnation_(params.diversification_patience()) {
+    if (params_.candidate_list_size() == 0) {
+      state_.enable_delta_table();
     }
-    return max_expiry;
+    reactive_tenure_.observe(state_.assigned_slots(), 0);
   }
-  case MoveKind::SWAP: {
-    const int slot_1 = context.state.assigned_slot(move.exam_1);
-    const int slot_2 = context.state.assigned_slot(move.exam_2);
-    return std::max(
-        context.tabu_until[move.exam_1, slot_2],
-        context.tabu_until[move.exam_2, slot_1]
-    );
-  }
-  }
-  return 0;
-}
 
-[[nodiscard]] auto meets_aspiration(const SearchContext& context, const NeighborhoodMove& move)
-    -> bool {
-  return (context.state.penalty() + move.delta)
-         < (context.best_penalty - SearchRun::improvement_tolerance(context.best_penalty));
-}
+  void run() {
+    const int64_t max_iterations = resolve_optional_limit(params_.num_iters());
+    for (int64_t iteration = 1; iteration <= max_iterations; ++iteration) {
+      if (run_.check_budget()) {
+        break;
+      }
 
-void consider_admissible(
-    const SlotState& state,
-    SelectionState& selection,
-    const NeighborhoodMove& candidate,
-    std::mt19937& random_engine
-) {
-  const double tolerance = SearchRun::improvement_tolerance(state.penalty());
-  if (!selection.best.move.has_value()
-      || candidate.delta < (selection.best.move->delta - tolerance)) {
-    selection.best.record_winner(state, candidate);
-    return;
-  }
-  if (std::abs(candidate.delta - selection.best.move->delta) <= tolerance) {
-    selection.best.consider_tie(state, candidate, random_engine);
-  }
-}
+      select_best_candidate(iteration);
+      if (run_.stopped_early()) {
+        break;
+      }
 
-void consider_fallback(
-    const SlotState& state,
-    SelectionState& selection,
-    const NeighborhoodMove& candidate,
-    int64_t expiry,
-    std::mt19937& random_engine
-) {
-  const double tolerance = SearchRun::improvement_tolerance(state.penalty());
-  const bool strictly_better =
-      !selection.fallback.move.has_value() || expiry < selection.fallback_expiry
-      || (expiry == selection.fallback_expiry
-          && candidate.delta < (selection.fallback.move->delta - tolerance));
-  if (strictly_better) {
-    selection.fallback.record_winner(state, candidate);
-    selection.fallback_expiry = expiry;
-    return;
-  }
-  if (expiry == selection.fallback_expiry
-      && std::abs(candidate.delta - selection.fallback.move->delta) <= tolerance) {
-    selection.fallback.consider_tie(state, candidate, random_engine);
-  }
-}
-
-void evaluate_candidate(
-    const SearchContext& context,
-    SelectionState& selection,
-    const NeighborhoodMove& candidate
-) {
-  const int64_t expiry = move_tabu_expiry(context, candidate);
-  if (expiry < context.iteration || meets_aspiration(context, candidate)) {
-    consider_admissible(context.state, selection, candidate, context.random_engine);
-    return;
-  }
-  if (!selection.best.move.has_value()) {
-    consider_fallback(context.state, selection, candidate, expiry, context.random_engine);
-  }
-}
-
-void select_exhaustive_1_move(const SearchContext& context, SelectionState& selection) {
-  const SlotState& state = context.state;
-  for (int exam : state.problem().exams()) {
-    if (context.run.check_budget()) {
-      return;
-    }
-    const int current_slot = state.assigned_slot(exam);
-    for (int new_slot : state.conflict_free_slots(exam)) {
-      if (new_slot != current_slot && state.can_fit_capacity(exam, new_slot)) {
-        const NeighborhoodMove candidate{
-            .kind = MoveKind::SINGLE_MOVE,
-            .exam_1 = exam,
-            .target_slot = new_slot,
-            .delta = state.delta_penalty(exam, new_slot),
-        };
-        evaluate_candidate(context, selection, candidate);
+      bool improved = commit_selection(iteration);
+      improved = diversify_if_stagnated(improved, iteration);
+      if (!run_.step_iteration(improved)) {
+        break;
       }
     }
   }
-}
 
-void select_sampled_move(
-    const SearchContext& context,
-    const Params& params,
-    SelectionState& selection
-) {
-  const int target_candidates = params.candidate_list_size();
-  const int max_attempts = saturating_multiply(target_candidates, MAX_SAMPLE_ATTEMPT_MULTIPLIER);
-  int feasible_found = 0;
-  for (int attempt = 0; attempt < max_attempts && feasible_found < target_candidates; ++attempt) {
-    if (context.run.check_budget()) {
+private:
+  [[nodiscard]] auto move_tabu_expiry(const NeighborhoodMove& move) const -> int64_t {
+    switch (move.kind) {
+    case MoveKind::SINGLE_MOVE:
+      return tabu_until_[move.exam_1, move.target_slot];
+    case MoveKind::KEMPE_CHAIN: {
+      const Span<const int> exams = state_.prepared_kempe_exams();
+      const Span<const int> destination_slots = state_.prepared_kempe_destination_slots();
+      int64_t max_expiry = 0;
+      for (int index = 0; index < exams.size(); ++index) {
+        max_expiry = std::max(max_expiry, tabu_until_[exams[index], destination_slots[index]]);
+      }
+      return max_expiry;
+    }
+    case MoveKind::SWAP: {
+      const int slot_1 = state_.assigned_slot(move.exam_1);
+      const int slot_2 = state_.assigned_slot(move.exam_2);
+      return std::max(tabu_until_[move.exam_1, slot_2], tabu_until_[move.exam_2, slot_1]);
+    }
+    }
+    return 0;
+  }
+
+  [[nodiscard]] auto meets_aspiration(const NeighborhoodMove& move, double best_penalty) const
+      -> bool {
+    return (state_.penalty() + move.delta)
+           < (best_penalty - SearchRun::improvement_tolerance(best_penalty));
+  }
+
+  void consider_admissible(const NeighborhoodMove& candidate) {
+    const double tolerance = SearchRun::improvement_tolerance(state_.penalty());
+    if (!selection_.best.move.has_value()
+        || candidate.delta < (selection_.best.move->delta - tolerance)) {
+      selection_.best.record_winner(state_, candidate);
       return;
     }
-    const std::optional<NeighborhoodMove> candidate =
-        sample_neighborhood_move(context.state, params.move_probabilities(), context.random_engine);
-    if (candidate.has_value()) {
-      ++feasible_found;
-      evaluate_candidate(context, selection, *candidate);
+    if (std::abs(candidate.delta - selection_.best.move->delta) <= tolerance) {
+      selection_.best.consider_tie(state_, candidate, random_engine_);
     }
   }
-}
 
-void select_best_candidate(
-    const SearchContext& context,
-    const Params& params,
-    SelectionState& selection
-) {
-  selection.reset();
-  if (params.candidate_list_size() == 0) {
-    select_exhaustive_1_move(context, selection);
-    return;
-  }
-  select_sampled_move(context, params, selection);
-}
-
-struct TabuEntry {
-  int exam;
-  int slot;
-};
-
-void mark_tabu(Matrix<int64_t>& tabu_until, TabuEntry entry, int64_t expiry) {
-  tabu_until[entry.exam, entry.slot] = std::max(tabu_until[entry.exam, entry.slot], expiry);
-}
-
-void apply_chosen_move(
-    SlotState& state,
-    Matrix<int64_t>& tabu_until,
-    const NeighborhoodMove& move,
-    const SlotState::KempeChain& kempe_chain,
-    int64_t tabu_expiry
-) {
-  switch (move.kind) {
-  case MoveKind::SINGLE_MOVE: {
-    const int old_slot = state.assigned_slot(move.exam_1);
-    state.apply_move(move.exam_1, move.target_slot, move.delta);
-    mark_tabu(tabu_until, {.exam = move.exam_1, .slot = old_slot}, tabu_expiry);
-    return;
-  }
-  case MoveKind::SWAP: {
-    const int slot_1 = state.assigned_slot(move.exam_1);
-    const int slot_2 = state.assigned_slot(move.exam_2);
-    state.apply_swap(move.exam_1, move.exam_2, move.delta);
-    mark_tabu(tabu_until, {.exam = move.exam_1, .slot = slot_1}, tabu_expiry);
-    mark_tabu(tabu_until, {.exam = move.exam_2, .slot = slot_2}, tabu_expiry);
-    return;
-  }
-  case MoveKind::KEMPE_CHAIN: {
-    for (int exam : kempe_chain.exams) {
-      mark_tabu(tabu_until, {.exam = exam, .slot = state.assigned_slot(exam)}, tabu_expiry);
+  void consider_fallback(const NeighborhoodMove& candidate, int64_t expiry) {
+    const double tolerance = SearchRun::improvement_tolerance(state_.penalty());
+    const bool strictly_better =
+        !selection_.fallback.move.has_value() || expiry < selection_.fallback_expiry
+        || (expiry == selection_.fallback_expiry
+            && candidate.delta < (selection_.fallback.move->delta - tolerance));
+    if (strictly_better) {
+      selection_.fallback.record_winner(state_, candidate);
+      selection_.fallback_expiry = expiry;
+      return;
     }
-    state.apply_kempe_chain(kempe_chain, move.delta);
-    return;
-  }
-  }
-}
-
-struct TabuRunContext {
-  // NOLINTBEGIN(*-non-private-*, cppcoreguidelines-avoid-const-or-ref-data-members)
-  SlotState& state;
-  Matrix<int64_t>& tabu_until;
-  ReactiveTenure& reactive_tenure;
-  SearchRun& run;
-  const Params& params;
-  std::mt19937& random_engine;
-  StagnationCounter stagnation;
-  // NOLINTEND(*-non-private-*, cppcoreguidelines-avoid-const-or-ref-data-members)
-
-  [[nodiscard]] auto make_search_context(int64_t iteration) const noexcept -> SearchContext {
-    return {
-        .state = state,
-        .tabu_until = tabu_until,
-        .run = run,
-        .random_engine = random_engine,
-        .iteration = iteration,
-        .best_penalty = run.best_penalty(),
-    };
+    if (expiry == selection_.fallback_expiry
+        && std::abs(candidate.delta - selection_.fallback.move->delta) <= tolerance) {
+      selection_.fallback.consider_tie(state_, candidate, random_engine_);
+    }
   }
 
-  [[nodiscard]] auto commit_selection(const SelectionState& selection, int64_t iteration) -> bool {
+  void evaluate_candidate(
+      const NeighborhoodMove& candidate,
+      int64_t iteration,
+      double best_penalty
+  ) {
+    const int64_t expiry = move_tabu_expiry(candidate);
+    if (expiry < iteration || meets_aspiration(candidate, best_penalty)) {
+      consider_admissible(candidate);
+      return;
+    }
+    if (!selection_.best.move.has_value()) {
+      consider_fallback(candidate, expiry);
+    }
+  }
+
+  void select_exhaustive_1_move(int64_t iteration, double best_penalty) {
+    for (int exam : state_.problem().exams()) {
+      if (run_.check_budget()) {
+        return;
+      }
+      const int current_slot = state_.assigned_slot(exam);
+      for (int new_slot : state_.conflict_free_slots(exam)) {
+        if (new_slot != current_slot && state_.can_fit_capacity(exam, new_slot)) {
+          const NeighborhoodMove candidate{
+              .kind = MoveKind::SINGLE_MOVE,
+              .exam_1 = exam,
+              .target_slot = new_slot,
+              .delta = state_.delta_penalty(exam, new_slot),
+          };
+          evaluate_candidate(candidate, iteration, best_penalty);
+        }
+      }
+    }
+  }
+
+  void select_sampled_move(int64_t iteration, double best_penalty) {
+    const int target_candidates = params_.candidate_list_size();
+    const int max_attempts = saturating_multiply(target_candidates, MAX_SAMPLE_ATTEMPT_MULTIPLIER);
+    int feasible_found = 0;
+    for (int attempt = 0; attempt < max_attempts && feasible_found < target_candidates; ++attempt) {
+      if (run_.check_budget()) {
+        return;
+      }
+      const std::optional<NeighborhoodMove> candidate =
+          sample_neighborhood_move(state_, params_.move_probabilities(), random_engine_);
+      if (candidate.has_value()) {
+        ++feasible_found;
+        evaluate_candidate(*candidate, iteration, best_penalty);
+      }
+    }
+  }
+
+  void select_best_candidate(int64_t iteration) {
+    selection_.reset();
+    const double best_penalty = run_.best_penalty();
+    if (params_.candidate_list_size() == 0) {
+      select_exhaustive_1_move(iteration, best_penalty);
+      return;
+    }
+    select_sampled_move(iteration, best_penalty);
+  }
+
+  void mark_tabu(int exam, int slot, int64_t expiry) {
+    tabu_until_[exam, slot] = std::max(tabu_until_[exam, slot], expiry);
+  }
+
+  void apply_chosen_move(
+      const NeighborhoodMove& move,
+      const SlotState::KempeChain& kempe_chain,
+      int64_t tabu_expiry
+  ) {
+    switch (move.kind) {
+    case MoveKind::SINGLE_MOVE: {
+      const int old_slot = state_.assigned_slot(move.exam_1);
+      state_.apply_move(move.exam_1, move.target_slot, move.delta);
+      mark_tabu(move.exam_1, old_slot, tabu_expiry);
+      return;
+    }
+    case MoveKind::SWAP: {
+      const int slot_1 = state_.assigned_slot(move.exam_1);
+      const int slot_2 = state_.assigned_slot(move.exam_2);
+      state_.apply_swap(move.exam_1, move.exam_2, move.delta);
+      mark_tabu(move.exam_1, slot_1, tabu_expiry);
+      mark_tabu(move.exam_2, slot_2, tabu_expiry);
+      return;
+    }
+    case MoveKind::KEMPE_CHAIN: {
+      for (int exam : kempe_chain.exams) {
+        mark_tabu(exam, state_.assigned_slot(exam), tabu_expiry);
+      }
+      state_.apply_kempe_chain(kempe_chain, move.delta);
+      return;
+    }
+    }
+  }
+
+  [[nodiscard]] auto commit_selection(int64_t iteration) -> bool {
     const CandidateChoice* chosen = nullptr;
-    if (selection.best.move.has_value()) {
-      chosen = &selection.best;
-    } else if (selection.fallback.move.has_value()) {
-      chosen = &selection.fallback;
+    if (selection_.best.move.has_value()) {
+      chosen = &selection_.best;
+    } else if (selection_.fallback.move.has_value()) {
+      chosen = &selection_.fallback;
     }
     if (chosen == nullptr) {
       return false;
     }
-    const int tenure = reactive_tenure.sample_tenure(random_engine);
-    apply_chosen_move(
-        state,
-        tabu_until,
-        *chosen->move,
-        chosen->kempe_chain,
-        iteration + int64_t(tenure)
-    );
-    reactive_tenure.observe(state.assigned_slots(), iteration);
-    return run.record_candidate(state);
+    const int tenure = reactive_tenure_.sample_tenure(random_engine_);
+    apply_chosen_move(*chosen->move, chosen->kempe_chain, iteration + int64_t(tenure));
+    reactive_tenure_.observe(state_.assigned_slots(), iteration);
+    return run_.record_candidate(state_);
   }
 
   void diversify_from_incumbent(int64_t iteration) {
-    if (run.has_incumbent()) {
-      state.load(run.best_schedule());
+    if (run_.has_incumbent()) {
+      state_.load(run_.best_schedule());
     }
     // Intentionally clear tabu and reactive cycle memory without re-tabuing perturbation moves
     // so the post-restart trajectory can immediately explore around the perturbed basin.
-    tabu_until.fill(0);
-    reactive_tenure.reset();
+    tabu_until_.fill(0);
+    reactive_tenure_.reset();
     perturb_state(
-        state,
-        params.move_probabilities(),
+        state_,
+        params_.move_probabilities(),
         {
             .target_moves = DIVERSIFICATION_PERTURB_MOVES,
             .max_attempts = DIVERSIFICATION_MAX_ATTEMPTS,
         },
-        random_engine
+        random_engine_
     );
-    reactive_tenure.observe(state.assigned_slots(), iteration);
+    reactive_tenure_.observe(state_.assigned_slots(), iteration);
   }
 
   [[nodiscard]] auto diversify_if_stagnated(bool improved, int64_t iteration) -> bool {
-    if (!stagnation.record(improved)) {
+    if (!stagnation_.record(improved)) {
       return improved;
     }
     diversify_from_incumbent(iteration);
-    return run.record_candidate(state);
+    return run_.record_candidate(state_);
   }
+
+  // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
+  SlotState& state_;
+  const Params& params_;
+  std::mt19937& random_engine_;
+  SearchRun& run_;
+  // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+
+  Matrix<int64_t> tabu_until_;
+  ReactiveTenure reactive_tenure_;
+  StagnationCounter stagnation_;
+  SelectionState selection_;
 };
-
-void run_tabu_loop(
-    SlotState& state,
-    const Params& params,
-    std::mt19937& random_engine,
-    SearchRun& run
-) {
-  const ProblemData& problem = state.problem();
-  if (params.candidate_list_size() == 0) {
-    state.enable_delta_table();
-  }
-  Matrix<int64_t> tabu_until(problem.num_exams, problem.num_slots, 0);
-  ReactiveTenure reactive_tenure(params, problem.num_exams);
-  reactive_tenure.observe(state.assigned_slots(), 0);
-  SelectionState selection;
-  TabuRunContext run_context{
-      .state = state,
-      .tabu_until = tabu_until,
-      .reactive_tenure = reactive_tenure,
-      .run = run,
-      .params = params,
-      .random_engine = random_engine,
-      .stagnation = StagnationCounter(params.diversification_patience().value_or(INT_MAX)),
-  };
-
-  const int64_t max_iterations = resolve_optional_limit(params.num_iters());
-  for (int64_t iteration = 1; iteration <= max_iterations; ++iteration) {
-    if (run.check_budget()) {
-      break;
-    }
-
-    select_best_candidate(run_context.make_search_context(iteration), params, selection);
-    if (run.stopped_early()) {
-      break;
-    }
-
-    bool improved = run_context.commit_selection(selection, iteration);
-    improved = run_context.diversify_if_stagnated(improved, iteration);
-    if (!run.step_iteration(improved)) {
-      break;
-    }
-  }
-}
 
 }  // namespace
 
@@ -533,7 +472,7 @@ auto improve(
       callback,
       {.clock_check_mask = 0, .callback_poll_mask = CALLBACK_POLL_MASK},
       [&params](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
-        run_tabu_loop(state, params, random_engine, run);
+        TabuSolver(state, params, random_engine, run).run();
       }
   );
 }

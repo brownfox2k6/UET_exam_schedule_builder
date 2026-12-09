@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cassert>
-#include <initializer_list>
 #include <utility>
 
 #include "utils/span.hpp"
@@ -40,31 +39,9 @@ public:
 
   void finish_row() { offsets_.push_back(values_.size()); }
 
-  void append_row(std::initializer_list<T> row) {
-    for (const T& value : row) {
-      append(value);
-    }
-    finish_row();
-  }
-
   void append_row(Span<const T> row) {
     for (const T& value : row) {
       append(value);
-    }
-    finish_row();
-  }
-
-  void append_row(const Vector<T>& row) {
-    for (const T& value : row) {
-      append(value);
-    }
-    finish_row();
-  }
-
-  void append_row(Vector<T>&& row) {
-    Vector<T> moved_row = std::move(row);
-    for (T& value : moved_row) {
-      append(std::move(value));
     }
     finish_row();
   }

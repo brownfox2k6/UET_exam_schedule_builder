@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 #include <stdexcept>
+#include <string>
 
 #include "problem_data.hpp"
 #include "utils/matrix.hpp"
@@ -24,8 +25,7 @@ void validate_slot_conflicts(const ProblemData& problem, const Vector<int>& sche
   for (int exam : problem.exams()) {
     const int slot = schedule[exam];
     const auto feasible = problem.feasible_slots_by_exam[exam];
-    // NOLINTNEXTLINE(modernize-use-ranges) -- Apple libc++ clangd strict-includes workaround.
-    if (!std::binary_search(feasible.begin(), feasible.end(), slot)) {
+    if (!std::ranges::binary_search(feasible, slot)) {
       throw std::invalid_argument(
           std::format(
               "Exam '{}' assigned to invalid or infeasible slot {}",
@@ -67,42 +67,26 @@ void validate_schedule(const ProblemData& problem, const Vector<int>& schedule) 
       }
 
       if (load.students > limit.seats) {
-        if (pool == 0) {
-          throw std::invalid_argument(
-              std::format(
-                  "Slot {} exceeds total room capacity ({} students > {} seats)",
-                  slot,
-                  load.students,
-                  limit.seats
-              )
-          );
-        }
+        const std::string target = pool == 0 ? "exceeds total room capacity"
+                                             : std::format("exceeds room pool {} capacity", pool);
         throw std::invalid_argument(
             std::format(
-                "Slot {} exceeds room pool {} capacity ({} students > {} seats)",
+                "Slot {} {} ({} students > {} seats)",
                 slot,
-                pool,
+                target,
                 load.students,
                 limit.seats
             )
         );
       }
       if (load.min_rooms > limit.rooms) {
-        if (pool == 0) {
-          throw std::invalid_argument(
-              std::format(
-                  "Slot {} requires more rooms than available ({} min rooms > {} rooms)",
-                  slot,
-                  load.min_rooms,
-                  limit.rooms
-              )
-          );
-        }
+        const std::string target = pool == 0 ? "requires more rooms than available"
+                                             : std::format("exceeds room pool {} room count", pool);
         throw std::invalid_argument(
             std::format(
-                "Slot {} exceeds room pool {} room count ({} min rooms > {} rooms)",
+                "Slot {} {} ({} min rooms > {} rooms)",
                 slot,
-                pool,
+                target,
                 load.min_rooms,
                 limit.rooms
             )

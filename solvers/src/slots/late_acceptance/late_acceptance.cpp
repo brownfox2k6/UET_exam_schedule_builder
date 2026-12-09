@@ -1,10 +1,8 @@
 #include "slots/late_acceptance/late_acceptance.hpp"
 
 #include <algorithm>
-#include <climits>
 #include <cstdint>
 #include <optional>
-#include <random>
 
 #include "evaluation/params.hpp"
 #include "problem_data.hpp"
@@ -23,72 +21,62 @@ namespace {
 constexpr int RESTART_PERTURB_MOVES = 2;
 constexpr int RESTART_MAX_ATTEMPTS = 16;
 
-struct LateAcceptanceState {
-  Vector<double> fitness_history{};  // NOLINT(readability-redundant-member-init)
-  int64_t valid_steps = 0;
-  StagnationCounter stagnation;
+class LateAcceptancePolicy {
+public:
+  explicit LateAcceptancePolicy(const Params& params)
+      : params_(params),
+        stagnation_(params.restart_patience()) {}
+
+  void init(const TrajectoryContext& context) {
+    fitness_history_.assign(params_.history_length(), context.state.penalty());
+  }
+
+  [[nodiscard]] auto step(
+      const TrajectoryContext& context,
+      const std::optional<NeighborhoodMove>& move
+  ) -> bool {
+    if (!move.has_value()) {
+      return false;
+    }
+    const int history_index = int(valid_steps_ % int64_t(params_.history_length()));
+    ++valid_steps_;
+
+    bool accepted = false;
+    const double candidate_penalty = context.state.penalty() + move->delta;
+    const double threshold = fitness_history_[history_index];
+    const double tolerance = SearchRun::improvement_tolerance(threshold);
+    if (move->delta <= 0.0 || candidate_penalty <= threshold + tolerance) {
+      apply_neighborhood_move(context.state, *move);
+      accepted = true;
+    }
+    fitness_history_[history_index] =
+        std::min(fitness_history_[history_index], context.state.penalty());
+    return accepted;
+  }
+
+  [[nodiscard]] auto post_step(const TrajectoryContext& context, bool improved) -> bool {
+    if (!stagnation_.record(improved)) {
+      return false;
+    }
+    if (context.run.has_incumbent()) {
+      context.state.load(context.run.best_schedule());
+    }
+    perturb_state(
+        context.state,
+        params_.move_probabilities(),
+        {.target_moves = RESTART_PERTURB_MOVES, .max_attempts = RESTART_MAX_ATTEMPTS},
+        context.random_engine
+    );
+    fitness_history_.assign(params_.history_length(), context.state.penalty());
+    return true;
+  }
+
+private:
+  const Params& params_;  // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+  Vector<double> fitness_history_;
+  int64_t valid_steps_ = 0;
+  StagnationCounter stagnation_;
 };
-
-[[nodiscard]] auto apply_late_acceptance_move(
-    SlotState& state,
-    LateAcceptanceState& acceptance_state,
-    int history_length,
-    const std::optional<NeighborhoodMove>& move
-) -> bool {
-  if (!move.has_value()) {
-    return false;
-  }
-  const int history_index = int(acceptance_state.valid_steps % int64_t(history_length));
-  ++acceptance_state.valid_steps;
-
-  bool accepted = false;
-  const double current_penalty = state.penalty();
-  const double candidate_penalty = current_penalty + move->delta;
-  const double threshold = acceptance_state.fitness_history[history_index];
-  const double tolerance = SearchRun::improvement_tolerance(threshold);
-  if (move->delta <= 0.0 || candidate_penalty <= threshold + tolerance) {
-    apply_neighborhood_move(state, *move);
-    accepted = true;
-  }
-  acceptance_state.fitness_history[history_index] =
-      std::min(acceptance_state.fitness_history[history_index], state.penalty());
-  return accepted;
-}
-
-void restart_from_incumbent(
-    SlotState& state,
-    LateAcceptanceState& acceptance_state,
-    const Params& params,
-    const SearchRun& run,
-    std::mt19937& random_engine
-) {
-  if (run.has_incumbent()) {
-    state.load(run.best_schedule());
-  }
-  perturb_state(
-      state,
-      params.move_probabilities(),
-      {.target_moves = RESTART_PERTURB_MOVES, .max_attempts = RESTART_MAX_ATTEMPTS},
-      random_engine
-  );
-  acceptance_state.fitness_history.assign(params.history_length(), state.penalty());
-  acceptance_state.stagnation.reset();
-}
-
-[[nodiscard]] auto restart_if_stagnated(
-    SlotState& state,
-    LateAcceptanceState& acceptance_state,
-    const Params& params,
-    bool improved,
-    const SearchRun& run,
-    std::mt19937& random_engine
-) -> bool {
-  if (!acceptance_state.stagnation.record(improved)) {
-    return false;
-  }
-  restart_from_incumbent(state, acceptance_state, params, run, random_engine);
-  return true;
-}
 
 }  // namespace
 
@@ -101,10 +89,6 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  LateAcceptanceState acceptance_state{
-      .stagnation = StagnationCounter(params.restart_patience().value_or(INT_MAX)),
-  };
-
   return run_single_move_trajectory(
       problem,
       schedule,
@@ -115,27 +99,7 @@ auto improve(
       base_seed,
       callback,
       "LAHC.num_iters",
-      [&acceptance_state, &params](
-          SlotState& state,
-          const std::optional<NeighborhoodMove>& move,
-          int64_t,
-          std::mt19937&,
-          const SearchRun&
-      ) -> bool {
-        if (acceptance_state.fitness_history.empty()) {
-          acceptance_state.fitness_history.assign(params.history_length(), state.penalty());
-        }
-        return apply_late_acceptance_move(state, acceptance_state, params.history_length(), move);
-      },
-      [&acceptance_state, &params](
-          SlotState& state,
-          int64_t,
-          bool improved,
-          std::mt19937& random_engine,
-          const SearchRun& run
-      ) -> bool {
-        return restart_if_stagnated(state, acceptance_state, params, improved, run, random_engine);
-      }
+      LateAcceptancePolicy(params)
   );
 }
 

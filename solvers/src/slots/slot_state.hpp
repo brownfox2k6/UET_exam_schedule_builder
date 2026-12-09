@@ -44,9 +44,6 @@ public:
   void assign(int exam, int slot, double precomputed_delta);
 
   [[nodiscard]] auto problem() const noexcept -> const ProblemData& { return *problem_; }
-  [[nodiscard]] auto evaluator() const noexcept -> const evaluation::SlotEvaluator& {
-    return *evaluator_;
-  }
   [[nodiscard]] auto assigned_slots() const noexcept -> const Vector<int>& {
     return assigned_slots_;
   }
@@ -61,7 +58,6 @@ public:
     return available_slots_by_exam_.get_available_count(exam);
   }
   [[nodiscard]] auto can_fit_capacity(int exam, int slot) const -> bool;
-  [[nodiscard]] auto can_assign(int exam, int slot) const -> bool;
   [[nodiscard]] auto count_feasible_slots(int exam) const -> int;
   void collect_feasible_slots(int exam, Vector<int>& feasible_slots) const;
   [[nodiscard]] auto sample_other_conflict_free_slot(int exam, std::mt19937& random_engine) const
@@ -83,7 +79,6 @@ public:
   /** Penalty change of assigning or moving `exam` to `new_slot`. */
   [[nodiscard]] auto delta_penalty(int exam, int new_slot) const -> double;
 
-  [[nodiscard]] auto can_move(int exam, int new_slot) const -> bool;
   void apply_move(int exam, int new_slot, double precomputed_delta);
 
   [[nodiscard]] auto can_swap(int exam_1, int exam_2) const -> bool;
@@ -113,6 +108,8 @@ private:
     explicit KempeScratch(const ProblemData& problem);
   };
 
+  [[nodiscard]] auto can_assign(int exam, int slot) const -> bool;
+  [[nodiscard]] auto can_move(int exam, int new_slot) const -> bool;
   void invalidate_prepared_kempe() noexcept;
   void rebuild_delta_table();
   enum class DeltaDirection : int8_t { ADD = 1, REMOVE = -1 };

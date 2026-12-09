@@ -5,12 +5,16 @@
 #include <stdexcept>
 
 #include "slots/move_probabilities.hpp"
+#include "slots/param_validation.hpp"
 
 namespace cetp::slots::tabu_search {
 
 /** Hyperparameters controlling Tabu Search neighborhood sampling and memory tenure. */
-class Params {
+class Params : public TrajectoryMoveParams {
 public:
+  // NOLINTNEXTLINE(*-magic-numbers)
+  Params() noexcept : TrajectoryMoveParams("Tabu", {.prob_1_move = 0.7, .prob_kempe = 0.15}) {}
+
   [[nodiscard]] auto num_iters() const noexcept -> std::optional<int> { return num_iters_; }
   [[nodiscard]] auto min_tenure() const noexcept -> int { return min_tenure_; }
   [[nodiscard]] auto max_tenure() const noexcept -> int { return max_tenure_; }
@@ -19,25 +23,9 @@ public:
     return diversification_patience_;
   }
   [[nodiscard]] auto reactive_tenure() const noexcept -> bool { return reactive_tenure_; }
-  [[nodiscard]] auto move_probabilities() const noexcept -> const MoveProbabilities& {
-    return move_probabilities_;
-  }
-  [[nodiscard]] auto prob_1_move() const noexcept -> double {
-    return move_probabilities_.prob_1_move;
-  }
-  [[nodiscard]] auto prob_kempe() const noexcept -> double {
-    return move_probabilities_.prob_kempe;
-  }
-  [[nodiscard]] auto guided_prob() const noexcept -> double {
-    return move_probabilities_.guided_prob;
-  }
 
   void set_num_iters(std::optional<int> num_iters) {
-    if (num_iters.has_value() && *num_iters < 0) {
-      throw std::invalid_argument(
-          std::format("Tabu.num_iters must be non-negative or None (got: {})", *num_iters)
-      );
-    }
+    require_optional_non_negative(num_iters, "Tabu.num_iters");
     num_iters_ = num_iters;
   }
 
@@ -82,44 +70,16 @@ public:
   }
 
   void set_candidate_list_size(int candidate_list_size) {
-    if (candidate_list_size < 0) {
-      throw std::invalid_argument(
-          std::format(
-              "Tabu.candidate_list_size must be non-negative (got: {})",
-              candidate_list_size
-          )
-      );
-    }
+    require_non_negative(candidate_list_size, "Tabu.candidate_list_size");
     candidate_list_size_ = candidate_list_size;
   }
 
   void set_diversification_patience(std::optional<int> diversification_patience) {
-    if (diversification_patience.has_value() && *diversification_patience <= 0) {
-      throw std::invalid_argument(
-          std::format(
-              "Tabu.diversification_patience must be positive or None (got: {})",
-              *diversification_patience
-          )
-      );
-    }
+    require_optional_positive(diversification_patience, "Tabu.diversification_patience");
     diversification_patience_ = diversification_patience;
   }
 
   void set_reactive_tenure(bool reactive_tenure) noexcept { reactive_tenure_ = reactive_tenure; }
-
-  void set_prob_1_move(double prob_1_move) {
-    move_probabilities_.set_prob_1_move(prob_1_move, "Tabu");
-  }
-
-  void set_prob_kempe(double prob_kempe) { move_probabilities_.set_prob_kempe(prob_kempe, "Tabu"); }
-
-  void set_move_probs(double prob_1_move, double prob_kempe) {
-    move_probabilities_.set_both(prob_1_move, prob_kempe, "Tabu");
-  }
-
-  void set_guided_prob(double guided_prob) {
-    move_probabilities_.set_guided_prob(guided_prob, "Tabu");
-  }
 
 private:
   // NOLINTBEGIN(*-magic-numbers)
@@ -129,7 +89,6 @@ private:
   int candidate_list_size_ = 64;        // Sampled candidates per step (0 = full 1-move)
   std::optional<int> diversification_patience_;  // Non-improving steps before restart/perturbation
   bool reactive_tenure_ = false;                 // Adapt tabu tenure when cycles are detected
-  MoveProbabilities move_probabilities_{.prob_1_move = 0.7, .prob_kempe = 0.15};
   // NOLINTEND(*-magic-numbers)
 };
 

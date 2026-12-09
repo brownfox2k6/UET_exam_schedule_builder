@@ -39,8 +39,8 @@ constexpr double MIN_PROGRESS_SPAN = 1e-12;
  */
 class StagnationCounter {
 public:
-  explicit StagnationCounter(int patience = INT_MAX) noexcept
-      : patience_(patience) {}
+  explicit StagnationCounter(std::optional<int> patience = std::nullopt) noexcept
+      : patience_(patience.value_or(INT_MAX)) {}
 
   /** Records one step outcome and returns `true` when stagnation reaches `patience`. */
   [[nodiscard]] auto record(bool improved) noexcept -> bool {
@@ -58,8 +58,6 @@ public:
     steps_ = 0;
     return true;
   }
-
-  void reset() noexcept { steps_ = 0; }
 
 private:
   int patience_;
@@ -153,9 +151,7 @@ public:
    */
   [[nodiscard]] auto time_progress() const noexcept -> double {
     if (const std::optional<double> limit = clock_.time_limit(); limit.has_value()) {
-      if (*limit <= 0.0) {
-        return 1.0;
-      }
+      assert(*limit > 0.0);
       return std::clamp(last_elapsed_seconds_ / *limit, 0.0, 1.0);
     }
     return 0.0;
@@ -171,13 +167,9 @@ public:
   ) const noexcept -> double {
     double fraction = 0.0;
     if (max_iterations.has_value() && *max_iterations > 0) {
-      fraction = double(iteration) / double(*max_iterations);
+      fraction = std::clamp(double(iteration) / double(*max_iterations), 0.0, 1.0);
     }
-    if (const std::optional<double> limit = clock_.time_limit(); limit.has_value()) {
-      const double time_fraction = *limit <= 0.0 ? 1.0 : (last_elapsed_seconds_ / *limit);
-      fraction = std::max(fraction, time_fraction);
-    }
-    return std::clamp(fraction, 0.0, 1.0);
+    return std::max(fraction, time_progress());
   }
 
   /** Records the initial schedule before search begins and syncs exact penalty on `state`. */

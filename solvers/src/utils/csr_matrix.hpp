@@ -49,16 +49,6 @@ public:
   [[nodiscard]] auto num_elements() const noexcept -> int { return values_.size(); }
   [[nodiscard]] auto offsets() const noexcept -> const Vector<int>& { return offsets_; }
 
-  [[nodiscard]] auto operator[](int row_index) -> CsrRowView<T> {
-    assert(row_index >= 0 && row_index < num_rows());
-    const int start = offsets_[row_index];
-    const int end = offsets_[row_index + 1];
-    return {
-        .indices = Span<const int>{indices_}.subspan(start, end - start),
-        .values = Span<T>{values_}.subspan(start, end - start)
-    };
-  }
-
   [[nodiscard]] auto operator[](int row_index) const -> CsrRowView<const T> {
     assert(row_index >= 0 && row_index < num_rows());
     const int start = offsets_[row_index];

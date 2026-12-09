@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -89,7 +88,7 @@ public:
 
   [[nodiscard]] auto run(SearchRun& run) -> SlotResult {
     const int64_t max_iterations = resolve_optional_limit(params_.num_iters());
-    StagnationCounter stagnation(params_.stagnation_limit().value_or(INT_MAX));
+    StagnationCounter stagnation(params_.stagnation_limit());
 
     for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
       if (run.check_budget()) {

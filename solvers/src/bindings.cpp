@@ -225,18 +225,16 @@ void bind_models(nb::module_& module) {
   problem.def_ro("section_to_exam", &cetp::ProblemData::section_to_exam);
 }
 
-void init_evaluation_params(evaluation::Params* self, double penalty_decay_base) {
-  new (self) evaluation::Params();
-  self->set_penalty_decay_base(penalty_decay_base);
-}
-
 void bind_evaluation_params(nb::module_& module) {
   using Params = evaluation::Params;
   const Params defaults;
   auto bound = bind_params_class<Params>(module, "EvalParams");
   bound.def(
-      "__init__",
-      &init_evaluation_params,
+      nb::new_([](double penalty_decay_base) -> Params {
+        Params params;
+        params.set_penalty_decay_base(penalty_decay_base);
+        return params;
+      }),
       "penalty_decay_base"_a = defaults.penalty_decay_base()
   );
   bound.def_prop_rw(
@@ -253,23 +251,17 @@ void bind_search_budget(nb::module_& module) {
   bound.def_prop_rw("time_limit", &Budget::time_limit, &Budget::set_time_limit);
 }
 
-void init_construction_params(
-    slots::ConstructionParams* self,
-    int candidate_list_size,
-    std::optional<int> max_retries
-) {
-  new (self) slots::ConstructionParams();
-  self->set_candidate_list_size(candidate_list_size);
-  self->set_max_retries(max_retries);
-}
-
 void bind_construction_params(nb::module_& module) {
   using Params = slots::ConstructionParams;
   const Params defaults;
   auto bound = bind_params_class<Params>(module, "ConstructionParams");
   bound.def(
-      "__init__",
-      &init_construction_params,
+      nb::new_([](int candidate_list_size, std::optional<int> max_retries) -> Params {
+        Params params;
+        params.set_candidate_list_size(candidate_list_size);
+        params.set_max_retries(max_retries);
+        return params;
+      }),
       "candidate_list_size"_a = defaults.candidate_list_size(),
       "max_retries"_a = defaults.max_retries()
   );
@@ -281,44 +273,41 @@ void bind_construction_params(nb::module_& module) {
   bound.def_prop_rw("max_retries", &Params::max_retries, &Params::set_max_retries);
 }
 
-// NOLINTBEGIN(bugprone-easily-swappable-parameters)
-void init_aco_params(
-    aco::Params* self,
-    std::optional<int> num_iters,
-    int num_ants,
-    double alpha,
-    double beta,
-    double rho,
-    double tau_min,
-    double tau_max,
-    int max_retries,
-    int num_workers,
-    double incumbent_prob,
-    std::optional<int> stagnation_limit,
-    int local_search_steps
-) {
-  // NOLINTEND(bugprone-easily-swappable-parameters)
-  new (self) aco::Params();
-  self->set_num_iters(num_iters);
-  self->set_num_ants(num_ants);
-  self->set_alpha(alpha);
-  self->set_beta(beta);
-  self->set_rho(rho);
-  self->set_tau_bounds(tau_min, tau_max);
-  self->set_max_retries(max_retries);
-  self->set_num_workers(num_workers);
-  self->set_incumbent_prob(incumbent_prob);
-  self->set_stagnation_limit(stagnation_limit);
-  self->set_local_search_steps(local_search_steps);
-}
-
 void bind_aco_params(nb::module_& module) {
   using Params = aco::Params;
   const Params defaults;
   auto bound = bind_params_class<Params>(module, "AcoParams");
   bound.def(
-      "__init__",
-      &init_aco_params,
+      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+      nb::new_(
+          [](std::optional<int> num_iters,
+             int num_ants,
+             double alpha,
+             double beta,
+             double rho,
+             double tau_min,
+             double tau_max,
+             int max_retries,
+             int num_workers,
+             double incumbent_prob,
+             std::optional<int> stagnation_limit,
+             int local_search_steps) -> Params {
+            // NOLINTEND(bugprone-easily-swappable-parameters)
+            Params params;
+            params.set_num_iters(num_iters);
+            params.set_num_ants(num_ants);
+            params.set_alpha(alpha);
+            params.set_beta(beta);
+            params.set_rho(rho);
+            params.set_tau_bounds(tau_min, tau_max);
+            params.set_max_retries(max_retries);
+            params.set_num_workers(num_workers);
+            params.set_incumbent_prob(incumbent_prob);
+            params.set_stagnation_limit(stagnation_limit);
+            params.set_local_search_steps(local_search_steps);
+            return params;
+          }
+      ),
       "num_iters"_a = defaults.num_iters(),
       "num_ants"_a = defaults.num_ants(),
       "alpha"_a = defaults.alpha(),
@@ -351,32 +340,29 @@ void bind_aco_params(nb::module_& module) {
   bound.def("set_tau_bounds", &Params::set_tau_bounds, "tau_min"_a, "tau_max"_a);
 }
 
-// NOLINTBEGIN(bugprone-easily-swappable-parameters)
-void init_local_search_params(
-    local_search::Params* self,
-    double prob_1_move,
-    double prob_kempe,
-    std::optional<int> max_improvements,
-    std::optional<int> patience,
-    bool systematic,
-    double guided_prob
-) {
-  // NOLINTEND(bugprone-easily-swappable-parameters)
-  new (self) local_search::Params();
-  self->set_move_probs(prob_1_move, prob_kempe);
-  self->set_max_improvements(max_improvements);
-  self->set_patience(patience);
-  self->set_systematic(systematic);
-  self->set_guided_prob(guided_prob);
-}
-
 void bind_local_search_params(nb::module_& module) {
   using Params = local_search::Params;
   const Params defaults;
   auto bound = bind_trajectory_params_class<Params>(module, "LsParams");
   bound.def(
-      "__init__",
-      &init_local_search_params,
+      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+      nb::new_(
+          [](double prob_1_move,
+             double prob_kempe,
+             std::optional<int> max_improvements,
+             std::optional<int> patience,
+             bool systematic,
+             double guided_prob) -> Params {
+            // NOLINTEND(bugprone-easily-swappable-parameters)
+            Params params;
+            params.set_move_probs(prob_1_move, prob_kempe);
+            params.set_max_improvements(max_improvements);
+            params.set_patience(patience);
+            params.set_systematic(systematic);
+            params.set_guided_prob(guided_prob);
+            return params;
+          }
+      ),
       "prob_1_move"_a = defaults.prob_1_move(),
       "prob_kempe"_a = defaults.prob_kempe(),
       "max_improvements"_a = defaults.max_improvements(),
@@ -389,37 +375,34 @@ void bind_local_search_params(nb::module_& module) {
   bound.def_prop_rw("systematic", &Params::systematic, &Params::set_systematic);
 }
 
-// NOLINTBEGIN(bugprone-easily-swappable-parameters)
-void init_tabu_params(
-    tabu_search::Params* self,
-    std::optional<int> num_iters,
-    int min_tenure,
-    int max_tenure,
-    int candidate_list_size,
-    double prob_1_move,
-    double prob_kempe,
-    std::optional<int> diversification_patience,
-    bool reactive_tenure,
-    double guided_prob
-) {
-  // NOLINTEND(bugprone-easily-swappable-parameters)
-  new (self) tabu_search::Params();
-  self->set_num_iters(num_iters);
-  self->set_tenure_bounds(min_tenure, max_tenure);
-  self->set_candidate_list_size(candidate_list_size);
-  self->set_move_probs(prob_1_move, prob_kempe);
-  self->set_diversification_patience(diversification_patience);
-  self->set_reactive_tenure(reactive_tenure);
-  self->set_guided_prob(guided_prob);
-}
-
 void bind_tabu_params(nb::module_& module) {
   using Params = tabu_search::Params;
   const Params defaults;
   auto bound = bind_trajectory_params_class<Params>(module, "TabuParams");
   bound.def(
-      "__init__",
-      &init_tabu_params,
+      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+      nb::new_(
+          [](std::optional<int> num_iters,
+             int min_tenure,
+             int max_tenure,
+             int candidate_list_size,
+             double prob_1_move,
+             double prob_kempe,
+             std::optional<int> diversification_patience,
+             bool reactive_tenure,
+             double guided_prob) -> Params {
+            // NOLINTEND(bugprone-easily-swappable-parameters)
+            Params params;
+            params.set_num_iters(num_iters);
+            params.set_tenure_bounds(min_tenure, max_tenure);
+            params.set_candidate_list_size(candidate_list_size);
+            params.set_move_probs(prob_1_move, prob_kempe);
+            params.set_diversification_patience(diversification_patience);
+            params.set_reactive_tenure(reactive_tenure);
+            params.set_guided_prob(guided_prob);
+            return params;
+          }
+      ),
       "num_iters"_a = defaults.num_iters(),
       "min_tenure"_a = defaults.min_tenure(),
       "max_tenure"_a = defaults.max_tenure(),
@@ -447,41 +430,38 @@ void bind_tabu_params(nb::module_& module) {
   bound.def("set_tenure_bounds", &Params::set_tenure_bounds, "min_tenure"_a, "max_tenure"_a);
 }
 
-// NOLINTBEGIN(bugprone-easily-swappable-parameters)
-void init_simulated_annealing_params(
-    simulated_annealing::Params* self,
-    std::optional<int> num_iters,
-    double initial_temp,
-    std::optional<double> cooling_rate,
-    double min_temp,
-    double prob_1_move,
-    double prob_kempe,
-    bool auto_initial_temp,
-    double initial_acceptance_prob,
-    std::optional<int> reheat_patience,
-    double reheat_factor,
-    double guided_prob
-) {
-  // NOLINTEND(bugprone-easily-swappable-parameters)
-  new (self) simulated_annealing::Params();
-  self->set_num_iters(num_iters);
-  self->set_temp_bounds(min_temp, initial_temp);
-  self->set_cooling_rate(cooling_rate);
-  self->set_move_probs(prob_1_move, prob_kempe);
-  self->set_auto_initial_temp(auto_initial_temp);
-  self->set_initial_acceptance_prob(initial_acceptance_prob);
-  self->set_reheat_patience(reheat_patience);
-  self->set_reheat_factor(reheat_factor);
-  self->set_guided_prob(guided_prob);
-}
-
 void bind_simulated_annealing_params(nb::module_& module) {
   using Params = simulated_annealing::Params;
   const Params defaults;
   auto bound = bind_trajectory_params_class<Params>(module, "SaParams");
   bound.def(
-      "__init__",
-      &init_simulated_annealing_params,
+      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+      nb::new_(
+          [](std::optional<int> num_iters,
+             double initial_temp,
+             std::optional<double> cooling_rate,
+             double min_temp,
+             double prob_1_move,
+             double prob_kempe,
+             bool auto_initial_temp,
+             double initial_acceptance_prob,
+             std::optional<int> reheat_patience,
+             double reheat_factor,
+             double guided_prob) -> Params {
+            // NOLINTEND(bugprone-easily-swappable-parameters)
+            Params params;
+            params.set_num_iters(num_iters);
+            params.set_temp_bounds(min_temp, initial_temp);
+            params.set_cooling_rate(cooling_rate);
+            params.set_move_probs(prob_1_move, prob_kempe);
+            params.set_auto_initial_temp(auto_initial_temp);
+            params.set_initial_acceptance_prob(initial_acceptance_prob);
+            params.set_reheat_patience(reheat_patience);
+            params.set_reheat_factor(reheat_factor);
+            params.set_guided_prob(guided_prob);
+            return params;
+          }
+      ),
       "num_iters"_a = defaults.num_iters(),
       "initial_temp"_a = defaults.initial_temp(),
       "cooling_rate"_a = defaults.cooling_rate(),
@@ -510,32 +490,29 @@ void bind_simulated_annealing_params(nb::module_& module) {
   bound.def("set_temp_bounds", &Params::set_temp_bounds, "min_temp"_a, "initial_temp"_a);
 }
 
-// NOLINTBEGIN(bugprone-easily-swappable-parameters)
-void init_late_acceptance_params(
-    late_acceptance::Params* self,
-    std::optional<int> num_iters,
-    int history_length,
-    double prob_1_move,
-    double prob_kempe,
-    std::optional<int> restart_patience,
-    double guided_prob
-) {
-  // NOLINTEND(bugprone-easily-swappable-parameters)
-  new (self) late_acceptance::Params();
-  self->set_num_iters(num_iters);
-  self->set_history_length(history_length);
-  self->set_move_probs(prob_1_move, prob_kempe);
-  self->set_restart_patience(restart_patience);
-  self->set_guided_prob(guided_prob);
-}
-
 void bind_late_acceptance_params(nb::module_& module) {
   using Params = late_acceptance::Params;
   const Params defaults;
   auto bound = bind_trajectory_params_class<Params>(module, "LahcParams");
   bound.def(
-      "__init__",
-      &init_late_acceptance_params,
+      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+      nb::new_(
+          [](std::optional<int> num_iters,
+             int history_length,
+             double prob_1_move,
+             double prob_kempe,
+             std::optional<int> restart_patience,
+             double guided_prob) -> Params {
+            // NOLINTEND(bugprone-easily-swappable-parameters)
+            Params params;
+            params.set_num_iters(num_iters);
+            params.set_history_length(history_length);
+            params.set_move_probs(prob_1_move, prob_kempe);
+            params.set_restart_patience(restart_patience);
+            params.set_guided_prob(guided_prob);
+            return params;
+          }
+      ),
       "num_iters"_a = defaults.num_iters(),
       "history_length"_a = defaults.history_length(),
       "prob_1_move"_a = defaults.prob_1_move(),
@@ -548,38 +525,35 @@ void bind_late_acceptance_params(nb::module_& module) {
   bound.def_prop_rw("restart_patience", &Params::restart_patience, &Params::set_restart_patience);
 }
 
-// NOLINTBEGIN(bugprone-easily-swappable-parameters)
-void init_great_deluge_params(
-    great_deluge::Params* self,
-    std::optional<int> num_iters,
-    double initial_level_factor,
-    double flexibility,
-    double prob_1_move,
-    double prob_kempe,
-    double final_level_factor,
-    double decay_exponent,
-    std::optional<int> reheat_patience,
-    double guided_prob
-) {
-  // NOLINTEND(bugprone-easily-swappable-parameters)
-  new (self) great_deluge::Params();
-  self->set_num_iters(num_iters);
-  self->set_initial_level_factor(initial_level_factor);
-  self->set_flexibility(flexibility);
-  self->set_move_probs(prob_1_move, prob_kempe);
-  self->set_final_level_factor(final_level_factor);
-  self->set_decay_exponent(decay_exponent);
-  self->set_reheat_patience(reheat_patience);
-  self->set_guided_prob(guided_prob);
-}
-
 void bind_great_deluge_params(nb::module_& module) {
   using Params = great_deluge::Params;
   const Params defaults;
   auto bound = bind_trajectory_params_class<Params>(module, "GdParams");
   bound.def(
-      "__init__",
-      &init_great_deluge_params,
+      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+      nb::new_(
+          [](std::optional<int> num_iters,
+             double initial_level_factor,
+             double flexibility,
+             double prob_1_move,
+             double prob_kempe,
+             double final_level_factor,
+             double decay_exponent,
+             std::optional<int> reheat_patience,
+             double guided_prob) -> Params {
+            // NOLINTEND(bugprone-easily-swappable-parameters)
+            Params params;
+            params.set_num_iters(num_iters);
+            params.set_initial_level_factor(initial_level_factor);
+            params.set_flexibility(flexibility);
+            params.set_move_probs(prob_1_move, prob_kempe);
+            params.set_final_level_factor(final_level_factor);
+            params.set_decay_exponent(decay_exponent);
+            params.set_reheat_patience(reheat_patience);
+            params.set_guided_prob(guided_prob);
+            return params;
+          }
+      ),
       "num_iters"_a = defaults.num_iters(),
       "initial_level_factor"_a = defaults.initial_level_factor(),
       "flexibility"_a = defaults.flexibility(),
@@ -606,19 +580,17 @@ void bind_great_deluge_params(nb::module_& module) {
   bound.def_prop_rw("reheat_patience", &Params::reheat_patience, &Params::set_reheat_patience);
 }
 
-void init_room_params(rooms::Params* self, double slot_time_limit, int num_workers) {
-  new (self) rooms::Params();
-  self->set_slot_time_limit(slot_time_limit);
-  self->set_num_workers(num_workers);
-}
-
 void bind_room_params(nb::module_& module) {
   using Params = rooms::Params;
   const Params defaults;
   auto bound = bind_params_class<Params>(module, "RoomAssignmentParams");
   bound.def(
-      "__init__",
-      &init_room_params,
+      nb::new_([](double slot_time_limit, int num_workers) -> Params {
+        Params params;
+        params.set_slot_time_limit(slot_time_limit);
+        params.set_num_workers(num_workers);
+        return params;
+      }),
       "slot_time_limit"_a = defaults.slot_time_limit(),
       "num_workers"_a = defaults.num_workers()
   );

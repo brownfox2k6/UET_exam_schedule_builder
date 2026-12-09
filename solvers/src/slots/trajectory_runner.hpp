@@ -22,13 +22,10 @@
 
 namespace cetp::slots {
 
-constexpr int DEFAULT_TRAJECTORY_CLOCK_CHECK_MASK = 255;
-constexpr int DEFAULT_TRAJECTORY_CALLBACK_POLL_MASK = 1023;
-
 /** Shared default polling masks for single-move trajectory improvers (1024-step UI poll). */
 inline constexpr PollingOptions DEFAULT_TRAJECTORY_POLLING{
-    .clock_check_mask = DEFAULT_TRAJECTORY_CLOCK_CHECK_MASK,
-    .callback_poll_mask = DEFAULT_TRAJECTORY_CALLBACK_POLL_MASK,
+    .clock_check_mask = 255,
+    .callback_poll_mask = 1023,
 };
 
 /**
@@ -59,52 +56,35 @@ template <std::invocable<SlotState&, std::mt19937&, SearchRun&> SearchFunction>
   return run.finalize();
 }
 
-/** Policy callable accepted by `run_single_move_trajectory`. */
-template <typename StepPolicy>
-concept SingleMoveStepPolicy = requires(
-    StepPolicy& policy,
-    SlotState& state,
-    const std::optional<NeighborhoodMove>& move,
-    int64_t iteration,
-    std::mt19937& random_engine,
-    const SearchRun& run
-) {
-  { policy(state, move, iteration, random_engine, run) } -> std::convertible_to<bool>;
+/** Loop state passed to `SingleMoveTrajectoryPolicy` hooks (`init`, `step`, `post_step`). */
+struct TrajectoryContext {
+  // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
+  SlotState& state;
+  std::mt19937& random_engine;
+  const SearchRun& run;
+  // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+  int64_t iteration = 0;
 };
 
-/** Post-step hook invoked after `SearchRun::record_candidate(state)` with exact `improved`. */
-template <typename PostStepPolicy>
-concept SingleMovePostStepPolicy = requires(
-    PostStepPolicy& policy,
-    SlotState& state,
-    int64_t iteration,
-    bool improved,
-    std::mt19937& random_engine,
-    const SearchRun& run
+/** Policy object accepted by `run_single_move_trajectory` (with optional `init(...)`). */
+template <typename Policy>
+concept SingleMoveTrajectoryPolicy = requires(
+    Policy& policy,
+    const TrajectoryContext& context,
+    const std::optional<NeighborhoodMove>& move,
+    bool improved
 ) {
-  { policy(state, iteration, improved, random_engine, run) } -> std::convertible_to<bool>;
+  { policy.step(context, move) } -> std::convertible_to<bool>;
+  { policy.post_step(context, improved) } -> std::convertible_to<bool>;
 };
 
 /**
- * Runs a standard single-move trajectory metaheuristic loop: checks budget, samples a
- * neighborhood move, delegates acceptance to `step_policy`, records new best incumbents, runs
- * `post_step_policy` with the exact improvement flag (re-recording if the hook perturbs `state`),
- * and advances `SearchRun` telemetry.
+ * Runs a standard single-move trajectory metaheuristic loop: validates stopping conditions, runs
+ * optional `policy.init(...)` once before iteration 0, checks budget, samples a neighborhood move,
+ * delegates acceptance to `policy.step(...)`, records new incumbents, runs `policy.post_step(...)`
+ * (re-recording if the hook perturbs `state`), and advances `SearchRun` telemetry.
  */
-/** Optional initialization hook invoked once before the first trajectory iteration. */
-template <typename InitPolicy>
-concept SingleMoveInitPolicy =
-    std::invocable<InitPolicy&, SlotState&, std::mt19937&, const SearchRun&>;
-
-struct NoOpInitPolicy {
-  // NOLINTNEXTLINE(readability-named-parameter)
-  void operator()(SlotState&, std::mt19937&, const SearchRun&) const noexcept {}
-};
-
-template <
-    SingleMoveStepPolicy StepPolicy,
-    SingleMovePostStepPolicy PostStepPolicy,
-    SingleMoveInitPolicy InitPolicy = NoOpInitPolicy>
+template <SingleMoveTrajectoryPolicy Policy>
 [[nodiscard]] auto run_single_move_trajectory(
     const ProblemData& problem,
     const Vector<int>& schedule,
@@ -115,9 +95,7 @@ template <
     uint64_t base_seed,
     const SlotProgressCallback& callback,
     std::string_view parameter_label,
-    StepPolicy step_policy,
-    PostStepPolicy post_step_policy,
-    InitPolicy init_policy = {},
+    Policy policy,
     PollingOptions polling = DEFAULT_TRAJECTORY_POLLING
 ) -> SlotResult {
   validate_stopping_condition(num_iters.has_value(), budget, bool(callback), parameter_label);
@@ -135,16 +113,23 @@ template <
         if (max_iterations == 0 || run.check_budget(true)) {
           return;
         }
-        init_policy(state, random_engine, run);
-        for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
-          if (iteration > 0 && run.check_budget()) {
+        TrajectoryContext context{
+            .state = state,
+            .random_engine = random_engine,
+            .run = run,
+        };
+        if constexpr (requires { policy.init(context); }) {
+          policy.init(context);
+        }
+        for (context.iteration = 0; context.iteration < max_iterations; ++context.iteration) {
+          if (context.iteration > 0 && run.check_budget()) {
             break;
           }
           const std::optional<NeighborhoodMove> move =
               sample_neighborhood_move(state, probabilities, random_engine);
-          const bool accepted = step_policy(state, move, iteration, random_engine, run);
+          const bool accepted = policy.step(context, move);
           bool improved = accepted && run.record_candidate(state);
-          if (post_step_policy(state, iteration, improved, random_engine, run)) {
+          if (policy.post_step(context, improved)) {
             improved = run.record_candidate(state) || improved;
           }
           if (!run.step_iteration(improved)) {

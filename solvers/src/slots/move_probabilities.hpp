@@ -72,4 +72,43 @@ struct MoveProbabilities {
   }
 };
 
+/** Non-polymorphic mixin for validated `MoveProbabilities` accessors in trajectory params. */
+class TrajectoryMoveParams {
+public:
+  [[nodiscard]] auto move_probabilities() const noexcept -> const MoveProbabilities& {
+    return move_probabilities_;
+  }
+  [[nodiscard]] auto prob_1_move() const noexcept -> double {
+    return move_probabilities_.prob_1_move;
+  }
+  [[nodiscard]] auto prob_kempe() const noexcept -> double {
+    return move_probabilities_.prob_kempe;
+  }
+  [[nodiscard]] auto guided_prob() const noexcept -> double {
+    return move_probabilities_.guided_prob;
+  }
+
+  void set_prob_1_move(double prob_1_move) {
+    move_probabilities_.set_prob_1_move(prob_1_move, owner_label_);
+  }
+  void set_prob_kempe(double prob_kempe) {
+    move_probabilities_.set_prob_kempe(prob_kempe, owner_label_);
+  }
+  void set_move_probs(double prob_1_move, double prob_kempe) {
+    move_probabilities_.set_both(prob_1_move, prob_kempe, owner_label_);
+  }
+  void set_guided_prob(double guided_prob) {
+    move_probabilities_.set_guided_prob(guided_prob, owner_label_);
+  }
+
+protected:
+  constexpr TrajectoryMoveParams(std::string_view owner_label, MoveProbabilities defaults) noexcept
+      : owner_label_(owner_label),
+        move_probabilities_(defaults) {}
+
+private:
+  std::string_view owner_label_;
+  MoveProbabilities move_probabilities_;
+};
+
 }  // namespace cetp::slots
