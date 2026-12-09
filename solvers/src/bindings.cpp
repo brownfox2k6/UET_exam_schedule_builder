@@ -72,6 +72,9 @@ auto make_progress_callback(const nb::object& python_callback) -> slots::SlotPro
   if (python_callback.is_none()) {
     return {};
   }
+  if (!nb::isinstance<nb::callable>(python_callback)) {
+    throw nb::type_error("callback must be callable or None");
+  }
   return [python_callback](int64_t iteration, double elapsed_seconds, double best_penalty) -> bool {
     const nb::gil_scoped_acquire acquire;
     const nb::object result = python_callback(iteration, elapsed_seconds, best_penalty);
@@ -222,16 +225,20 @@ void bind_models(nb::module_& module) {
   problem.def_ro("section_to_exam", &cetp::ProblemData::section_to_exam);
 }
 
-void init_eval_params(evaluation::Params* self, double penalty_decay_base) {
+void init_evaluation_params(evaluation::Params* self, double penalty_decay_base) {
   new (self) evaluation::Params();
   self->set_penalty_decay_base(penalty_decay_base);
 }
 
-void bind_eval_params(nb::module_& module) {
+void bind_evaluation_params(nb::module_& module) {
   using Params = evaluation::Params;
   const Params defaults;
   auto bound = bind_params_class<Params>(module, "EvalParams");
-  bound.def("__init__", &init_eval_params, "penalty_decay_base"_a = defaults.penalty_decay_base());
+  bound.def(
+      "__init__",
+      &init_evaluation_params,
+      "penalty_decay_base"_a = defaults.penalty_decay_base()
+  );
   bound.def_prop_rw(
       "penalty_decay_base",
       &Params::penalty_decay_base,
@@ -345,7 +352,7 @@ void bind_aco_params(nb::module_& module) {
 }
 
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-void init_ls_params(
+void init_local_search_params(
     local_search::Params* self,
     double prob_1_move,
     double prob_kempe,
@@ -363,13 +370,13 @@ void init_ls_params(
   self->set_guided_prob(guided_prob);
 }
 
-void bind_ls_params(nb::module_& module) {
+void bind_local_search_params(nb::module_& module) {
   using Params = local_search::Params;
   const Params defaults;
   auto bound = bind_trajectory_params_class<Params>(module, "LsParams");
   bound.def(
       "__init__",
-      &init_ls_params,
+      &init_local_search_params,
       "prob_1_move"_a = defaults.prob_1_move(),
       "prob_kempe"_a = defaults.prob_kempe(),
       "max_improvements"_a = defaults.max_improvements(),
@@ -441,7 +448,7 @@ void bind_tabu_params(nb::module_& module) {
 }
 
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-void init_sa_params(
+void init_simulated_annealing_params(
     simulated_annealing::Params* self,
     std::optional<int> num_iters,
     double initial_temp,
@@ -468,13 +475,13 @@ void init_sa_params(
   self->set_guided_prob(guided_prob);
 }
 
-void bind_sa_params(nb::module_& module) {
+void bind_simulated_annealing_params(nb::module_& module) {
   using Params = simulated_annealing::Params;
   const Params defaults;
   auto bound = bind_trajectory_params_class<Params>(module, "SaParams");
   bound.def(
       "__init__",
-      &init_sa_params,
+      &init_simulated_annealing_params,
       "num_iters"_a = defaults.num_iters(),
       "initial_temp"_a = defaults.initial_temp(),
       "cooling_rate"_a = defaults.cooling_rate(),
@@ -504,7 +511,7 @@ void bind_sa_params(nb::module_& module) {
 }
 
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-void init_lahc_params(
+void init_late_acceptance_params(
     late_acceptance::Params* self,
     std::optional<int> num_iters,
     int history_length,
@@ -522,13 +529,13 @@ void init_lahc_params(
   self->set_guided_prob(guided_prob);
 }
 
-void bind_lahc_params(nb::module_& module) {
+void bind_late_acceptance_params(nb::module_& module) {
   using Params = late_acceptance::Params;
   const Params defaults;
   auto bound = bind_trajectory_params_class<Params>(module, "LahcParams");
   bound.def(
       "__init__",
-      &init_lahc_params,
+      &init_late_acceptance_params,
       "num_iters"_a = defaults.num_iters(),
       "history_length"_a = defaults.history_length(),
       "prob_1_move"_a = defaults.prob_1_move(),
@@ -542,7 +549,7 @@ void bind_lahc_params(nb::module_& module) {
 }
 
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-void init_gd_params(
+void init_great_deluge_params(
     great_deluge::Params* self,
     std::optional<int> num_iters,
     double initial_level_factor,
@@ -566,13 +573,13 @@ void init_gd_params(
   self->set_guided_prob(guided_prob);
 }
 
-void bind_gd_params(nb::module_& module) {
+void bind_great_deluge_params(nb::module_& module) {
   using Params = great_deluge::Params;
   const Params defaults;
   auto bound = bind_trajectory_params_class<Params>(module, "GdParams");
   bound.def(
       "__init__",
-      &init_gd_params,
+      &init_great_deluge_params,
       "num_iters"_a = defaults.num_iters(),
       "initial_level_factor"_a = defaults.initial_level_factor(),
       "flexibility"_a = defaults.flexibility(),
@@ -620,15 +627,15 @@ void bind_room_params(nb::module_& module) {
 }
 
 void bind_params(nb::module_& module) {
-  bind_eval_params(module);
+  bind_evaluation_params(module);
   bind_search_budget(module);
   bind_construction_params(module);
   bind_aco_params(module);
-  bind_ls_params(module);
+  bind_local_search_params(module);
   bind_tabu_params(module);
-  bind_sa_params(module);
-  bind_lahc_params(module);
-  bind_gd_params(module);
+  bind_simulated_annealing_params(module);
+  bind_late_acceptance_params(module);
+  bind_great_deluge_params(module);
   bind_room_params(module);
 }
 

@@ -323,3 +323,29 @@ def test_great_deluge_handles_zero_initial_penalty_with_reheat():
     assert result.iterations == 50
     assert result.penalty == pytest.approx(0.0)
     assert_valid_schedule(problem, exams, result.schedule)
+
+
+def test_gd_reheat_with_positive_final_level_factor_keeps_valid_improvement():
+    exams, problem = _build_local_minimum_pair()
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots_gd(
+        problem,
+        [1, 2],
+        solvers.GdParams(
+            num_iters=500,
+            initial_level_factor=2.2,
+            final_level_factor=0.6,
+            flexibility=0.0,
+            reheat_patience=25,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert result.found
+    assert result.iterations == 500
+    assert result.schedule == [3, 0]
+    assert result.penalty == pytest.approx(3.75)
+    assert_valid_schedule(problem, exams, result.schedule)

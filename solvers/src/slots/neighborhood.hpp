@@ -18,13 +18,11 @@ enum class MoveKind : uint8_t {
 
 /** Feasible neighborhood move proposal paired with its exact objective `delta`. */
 struct NeighborhoodMove {
-  // NOLINTBEGIN(*-non-private-*)
   MoveKind kind = MoveKind::SINGLE_MOVE;
   int exam_1 = -1;
   int exam_2 = -1;
   int target_slot = -1;
   double delta = 0.0;
-  // NOLINTEND(*-non-private-*)
 };
 
 /**
@@ -42,10 +40,8 @@ struct NeighborhoodMove {
 
 /** Controls Kempe-first perturbation bursts used by trajectory restarts and diversification. */
 struct PerturbationOptions {
-  // NOLINTBEGIN(*-non-private-*)
   int target_moves = 0;
   int max_attempts = 0;
-  // NOLINTEND(*-non-private-*)
 };
 
 /** Commits a sampled `move` onto `state`; `KEMPE_CHAIN` requires the matching prepared chain. */

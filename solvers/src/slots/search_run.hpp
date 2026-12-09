@@ -18,6 +18,11 @@ namespace cetp::slots {
 
 constexpr double MIN_PROGRESS_SPAN = 1e-12;
 
+/** Converts an optional non-negative iteration/retry limit to `int64_t` (`INT64_MAX` if unset). */
+[[nodiscard]] inline auto resolve_optional_limit(std::optional<int> limit) noexcept -> int64_t {
+  return limit.has_value() ? int64_t(*limit) : INT64_MAX;
+}
+
 /** Normalizes `current_progress` within `[segment_start_progress, 1.0]` to `[0.0, 1.0]`. */
 [[nodiscard]] inline auto normalize_segment_progress(
     double current_progress,

@@ -230,9 +230,8 @@ void run_stochastic_local_search_loop(
     SearchRun& run
 ) {
   LoopProgress progress{
-      .max_improvements =
-          params.max_improvements().has_value() ? int64_t(*params.max_improvements()) : INT64_MAX,
-      .patience = params.patience().has_value() ? int64_t(*params.patience()) : INT64_MAX,
+      .max_improvements = resolve_optional_limit(params.max_improvements()),
+      .patience = resolve_optional_limit(params.patience()),
   };
 
   while (progress.within_limits()) {
@@ -272,13 +271,16 @@ void run_systematic_local_search_loop(
   // Systematic mode terminates naturally at a local optimum, so ignore stochastic `patience`
   // (whose default is 100) to avoid aborting a full neighborhood pass prematurely.
   LoopProgress progress{
-      .max_improvements =
-          params.max_improvements().has_value() ? int64_t(*params.max_improvements()) : INT64_MAX,
+      .max_improvements = resolve_optional_limit(params.max_improvements()),
       .patience = INT64_MAX,
   };
 
   Vector<int> exam_order(problem.num_exams);
   std::iota(exam_order.begin(), exam_order.end(), 0);
+  Vector<double> exam_penalties;
+  if (params.guided_prob() > 0.0) {
+    exam_penalties.assign(problem.num_exams, 0.0);
+  }
   Vector<int> candidate_slots;
   candidate_slots.reserve(problem.num_slots);
 
@@ -288,8 +290,11 @@ void run_systematic_local_search_loop(
     std::ranges::shuffle(exam_order, random_engine);
     if (params.guided_prob() > 0.0
         && random_double(random_engine, 0.0, 1.0) < params.guided_prob()) {
-      std::ranges::stable_sort(exam_order, [&state](int left, int right) -> bool {
-        return state.exam_penalty(left) > state.exam_penalty(right);
+      for (int exam : problem.exams()) {
+        exam_penalties[exam] = state.exam_penalty(exam);
+      }
+      std::ranges::stable_sort(exam_order, [&exam_penalties](int left, int right) -> bool {
+        return exam_penalties[left] > exam_penalties[right];
       });
     }
     bool pass_improved = allow_1_move && context.run_1_move_pass(exam_order);

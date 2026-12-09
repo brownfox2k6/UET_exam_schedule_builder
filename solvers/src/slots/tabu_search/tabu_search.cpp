@@ -351,10 +351,8 @@ void select_best_candidate(
 }
 
 struct TabuEntry {
-  // NOLINTBEGIN(*-non-private-*)
   int exam;
   int slot;
-  // NOLINTEND(*-non-private-*)
 };
 
 void mark_tabu(Matrix<int64_t>& tabu_until, TabuEntry entry, int64_t expiry) {
@@ -490,8 +488,7 @@ void run_tabu_loop(
       .stagnation = StagnationCounter(params.diversification_patience().value_or(INT_MAX)),
   };
 
-  const int64_t max_iterations =
-      params.num_iters().has_value() ? int64_t(*params.num_iters()) : INT64_MAX;
+  const int64_t max_iterations = resolve_optional_limit(params.num_iters());
   for (int64_t iteration = 1; iteration <= max_iterations; ++iteration) {
     if (run.check_budget()) {
       break;

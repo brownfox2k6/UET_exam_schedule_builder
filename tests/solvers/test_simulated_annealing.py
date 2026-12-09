@@ -494,3 +494,31 @@ def test_simulated_annealing_auto_initial_temp_falls_back_when_no_uphill_moves()
     assert result.found
     assert result.schedule == [0, 1]
     assert result.penalty == pytest.approx(0.0)
+
+
+def test_sa_derived_cooling_rate_does_not_underflow_on_extreme_temp_ratio():
+    # min_temp / initial_temp = 1e-400 underflows double to 0.0; log-space cooling must stay
+    # warm across the run and still escape the +15.0 barrier rather than freezing on step 1.
+    exams = _build_local_minimum_pair()
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 100)])
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots_sa(
+        problem,
+        [1, 2],
+        solvers.SaParams(
+            num_iters=400,
+            initial_temp=1e200,
+            cooling_rate=None,
+            min_temp=1e-200,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert result.found
+    assert result.iterations == 400
+    assert result.schedule == [3, 0]
+    assert result.penalty == pytest.approx(3.75)
+    assert_valid_schedule(problem, exams, result.schedule)

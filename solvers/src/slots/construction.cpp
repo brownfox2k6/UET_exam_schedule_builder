@@ -34,10 +34,8 @@ struct ExamPriority {
 };
 
 struct ScoredSlot {
-  // NOLINTBEGIN(*-non-private-*)
   double delta = 0.0;
   int slot = -1;
-  // NOLINTEND(*-non-private-*)
 };
 
 [[nodiscard]] auto choose_greedy_slot(const SlotState& state, int exam, std::mt19937& random_engine)
@@ -171,8 +169,7 @@ auto construct_slots(
     scored_slots.reserve(problem.num_slots);
   }
 
-  const int64_t retry_limit =
-      params.max_retries().has_value() ? int64_t(*params.max_retries()) : INT64_MAX;
+  const int64_t retry_limit = resolve_optional_limit(params.max_retries());
   for (int64_t retry = 0; retry < retry_limit; ++retry) {
     if (run.check_budget()) {
       break;

@@ -91,7 +91,20 @@ concept SingleMovePostStepPolicy = requires(
  * `post_step_policy` with the exact improvement flag (re-recording if the hook perturbs `state`),
  * and advances `SearchRun` telemetry.
  */
-template <SingleMoveStepPolicy StepPolicy, SingleMovePostStepPolicy PostStepPolicy>
+/** Optional initialization hook invoked once before the first trajectory iteration. */
+template <typename InitPolicy>
+concept SingleMoveInitPolicy =
+    std::invocable<InitPolicy&, SlotState&, std::mt19937&, const SearchRun&>;
+
+struct NoOpInitPolicy {
+  // NOLINTNEXTLINE(readability-named-parameter)
+  void operator()(SlotState&, std::mt19937&, const SearchRun&) const noexcept {}
+};
+
+template <
+    SingleMoveStepPolicy StepPolicy,
+    SingleMovePostStepPolicy PostStepPolicy,
+    SingleMoveInitPolicy InitPolicy = NoOpInitPolicy>
 [[nodiscard]] auto run_single_move_trajectory(
     const ProblemData& problem,
     const Vector<int>& schedule,
@@ -104,6 +117,7 @@ template <SingleMoveStepPolicy StepPolicy, SingleMovePostStepPolicy PostStepPoli
     std::string_view parameter_label,
     StepPolicy step_policy,
     PostStepPolicy post_step_policy,
+    InitPolicy init_policy = {},
     PollingOptions polling = DEFAULT_TRAJECTORY_POLLING
 ) -> SlotResult {
   validate_stopping_condition(num_iters.has_value(), budget, bool(callback), parameter_label);
@@ -117,9 +131,13 @@ template <SingleMoveStepPolicy StepPolicy, SingleMovePostStepPolicy PostStepPoli
       callback,
       polling,
       [&](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
-        const int64_t max_iterations = num_iters.has_value() ? int64_t(*num_iters) : INT64_MAX;
+        const int64_t max_iterations = resolve_optional_limit(num_iters);
+        if (max_iterations == 0 || run.check_budget(true)) {
+          return;
+        }
+        init_policy(state, random_engine, run);
         for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
-          if (run.check_budget()) {
+          if (iteration > 0 && run.check_budget()) {
             break;
           }
           const std::optional<NeighborhoodMove> move =

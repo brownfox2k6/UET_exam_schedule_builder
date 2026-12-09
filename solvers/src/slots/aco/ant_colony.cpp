@@ -28,6 +28,7 @@ namespace cetp::slots::aco {
 namespace {
 
 constexpr int COLONY_RANDOM_STREAM = -1;
+constexpr int HYBRID_LOCAL_SEARCH_CLOCK_CHECK_MASK = 255;
 constexpr double HYBRID_LOCAL_SEARCH_PROB_1_MOVE = 0.7;
 constexpr double HYBRID_LOCAL_SEARCH_PROB_KEMPE = 0.15;
 constexpr MoveProbabilities HYBRID_LOCAL_SEARCH_MOVE_PROBABILITIES{
@@ -87,8 +88,7 @@ public:
   }
 
   [[nodiscard]] auto run(SearchRun& run) -> SlotResult {
-    const int64_t max_iterations =
-        params_.num_iters().has_value() ? int64_t(*params_.num_iters()) : INT64_MAX;
+    const int64_t max_iterations = resolve_optional_limit(params_.num_iters());
     StagnationCounter stagnation(params_.stagnation_limit().value_or(INT_MAX));
 
     for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
@@ -228,7 +228,7 @@ private:
   auto polish_with_local_search(SlotState& state, const SearchRun& run) -> bool {
     const int steps = params_.local_search_steps();
     for (int step = 0; step < steps; ++step) {
-      if (run.clock().is_expired()) {
+      if ((step & HYBRID_LOCAL_SEARCH_CLOCK_CHECK_MASK) == 0 && run.clock().is_expired()) {
         return true;
       }
       const std::optional<NeighborhoodMove> move = sample_neighborhood_move(

@@ -641,3 +641,82 @@ def test_slot_improver_releases_gil(spec, large_problem_data):
     assert result.found
     assert result.stopped_early
     assert ticks >= 100
+
+
+@pytest.mark.parametrize("spec", SLOT_IMPROVERS)
+def test_slot_improver_rejects_non_callable_callback_immediately(spec):
+    exams = [
+        make_exam(0, 4, ["R0", "R1"], [0, DAY]),
+        make_exam(1, 4, ["R0", "R1"], [0, DAY]),
+    ]
+    problem = solvers.ProblemData(
+        exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)]
+    )
+
+    with pytest.raises(TypeError, match="callable"):
+        spec.improve_function(
+            problem,
+            [0, 1],
+            spec.unbounded_params(),
+            solvers.EvalParams(),
+            budget=solvers.SearchBudget(),
+            callback=123,
+        )
+
+
+def test_slot_constructors_reject_non_callable_callback_immediately():
+    exams = [make_exam(0, 4, ["R0"], [0])]
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
+
+    with pytest.raises(TypeError, match="callable"):
+        solvers.construct_slots(
+            problem,
+            solvers.ConstructionParams(max_retries=None),
+            solvers.EvalParams(),
+            callback=123,
+        )
+
+    with pytest.raises(TypeError, match="callable"):
+        solvers.solve_slots_aco(
+            problem,
+            solvers.AcoParams(num_iters=None),
+            solvers.EvalParams(),
+            callback=123,
+        )
+
+
+def test_systematic_local_search_zero_max_improvements_and_guided_swap_only(
+    large_problem_data,
+):
+    exams, _, rooms, helper_params = large_problem_data
+    problem, initial = _build_initial_schedule(exams, rooms, helper_params.eval)
+
+    zero_budget = solvers.improve_slots(
+        problem,
+        initial.schedule,
+        solvers.LsParams(systematic=True, max_improvements=0),
+        helper_params.eval,
+        base_seed=42,
+    )
+    assert zero_budget.found
+    assert zero_budget.iterations == 0
+    assert not zero_budget.stopped_early
+    assert zero_budget.schedule == initial.schedule
+    assert zero_budget.penalty == pytest.approx(initial.penalty)
+
+    guided_swap_only = solvers.improve_slots(
+        problem,
+        initial.schedule,
+        solvers.LsParams(
+            systematic=True,
+            prob_1_move=0.0,
+            prob_kempe=0.0,
+            guided_prob=1.0,
+            max_improvements=5,
+        ),
+        helper_params.eval,
+        base_seed=42,
+    )
+    assert guided_swap_only.found
+    assert guided_swap_only.penalty <= initial.penalty + 1e-12
+    assert_valid_schedule(problem, exams, guided_swap_only.schedule)
