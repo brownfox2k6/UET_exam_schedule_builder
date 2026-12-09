@@ -1,10 +1,10 @@
 #include "slots/tabu_search/tabu_search.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <optional>
 #include <random>
 #include <unordered_map>
@@ -45,8 +45,8 @@ constexpr uint64_t SPLITMIX_MULTIPLIER_2 = 0x94d049bb133111ebULL;
 constexpr unsigned SPLITMIX_SHIFT_3 = 31U;
 
 [[nodiscard]] auto saturating_multiply(int value, int multiplier) noexcept -> int {
-  const int limit = std::numeric_limits<int>::max() / multiplier;
-  return value > limit ? std::numeric_limits<int>::max() : value * multiplier;
+  const int limit = INT_MAX / multiplier;
+  return value > limit ? INT_MAX : value * multiplier;
 }
 
 [[nodiscard]] auto mix_exam_slot(int exam, int slot) noexcept -> uint64_t {
@@ -487,12 +487,12 @@ void run_tabu_loop(
       .run = run,
       .params = params,
       .random_engine = random_engine,
-      .stagnation = StagnationCounter(params.diversification_patience()),
+      .stagnation = StagnationCounter(params.diversification_patience().value_or(INT_MAX)),
   };
 
-  const std::optional<int> max_iterations = params.num_iters();
-  for (int64_t iteration = 1; !max_iterations.has_value() || iteration <= *max_iterations;
-       ++iteration) {
+  const int64_t max_iterations =
+      params.num_iters().has_value() ? int64_t(*params.num_iters()) : INT64_MAX;
+  for (int64_t iteration = 1; iteration <= max_iterations; ++iteration) {
     if (run.check_budget()) {
       break;
     }

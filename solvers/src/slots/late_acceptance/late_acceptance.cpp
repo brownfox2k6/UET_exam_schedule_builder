@@ -1,6 +1,7 @@
 #include "slots/late_acceptance/late_acceptance.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cstdint>
 #include <optional>
 #include <random>
@@ -100,7 +101,9 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  LateAcceptanceState acceptance_state{.stagnation = StagnationCounter(params.restart_patience())};
+  LateAcceptanceState acceptance_state{
+      .stagnation = StagnationCounter(params.restart_patience().value_or(INT_MAX)),
+  };
 
   return run_single_move_trajectory(
       problem,

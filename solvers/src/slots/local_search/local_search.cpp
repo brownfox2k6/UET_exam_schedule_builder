@@ -26,22 +26,19 @@ constexpr int64_t SYSTEMATIC_BUDGET_POLL_MASK = 255;
 
 struct LoopProgress {
   // NOLINTBEGIN(*-non-private-*)
-  std::optional<int> max_improvements;
-  std::optional<int> patience;
+  int64_t max_improvements = INT64_MAX;
+  int64_t patience = INT64_MAX;
   int64_t improvements = 0;
   int64_t consecutive_failures = 0;
   bool stopped = false;
   // NOLINTEND(*-non-private-*)
 
   [[nodiscard]] auto within_limits() const noexcept -> bool {
-    const bool under_improvements =
-        !max_improvements.has_value() || improvements < *max_improvements;
-    const bool under_patience = !patience.has_value() || consecutive_failures < *patience;
-    return under_improvements && under_patience;
+    return improvements < max_improvements && consecutive_failures < patience;
   }
 
   [[nodiscard]] auto has_more_improvements() const noexcept -> bool {
-    return !max_improvements.has_value() || improvements < *max_improvements;
+    return improvements < max_improvements;
   }
 };
 
@@ -233,8 +230,9 @@ void run_stochastic_local_search_loop(
     SearchRun& run
 ) {
   LoopProgress progress{
-      .max_improvements = params.max_improvements(),
-      .patience = params.patience(),
+      .max_improvements =
+          params.max_improvements().has_value() ? int64_t(*params.max_improvements()) : INT64_MAX,
+      .patience = params.patience().has_value() ? int64_t(*params.patience()) : INT64_MAX,
   };
 
   while (progress.within_limits()) {
@@ -274,8 +272,9 @@ void run_systematic_local_search_loop(
   // Systematic mode terminates naturally at a local optimum, so ignore stochastic `patience`
   // (whose default is 100) to avoid aborting a full neighborhood pass prematurely.
   LoopProgress progress{
-      .max_improvements = params.max_improvements(),
-      .patience = std::nullopt,
+      .max_improvements =
+          params.max_improvements().has_value() ? int64_t(*params.max_improvements()) : INT64_MAX,
+      .patience = INT64_MAX,
   };
 
   Vector<int> exam_order(problem.num_exams);

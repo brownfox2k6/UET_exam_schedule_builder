@@ -1,6 +1,7 @@
 #include "slots/great_deluge/great_deluge.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -118,7 +119,7 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  DelugeState deluge{.stagnation = StagnationCounter(params.reheat_patience())};
+  DelugeState deluge{.stagnation = StagnationCounter(params.reheat_patience().value_or(INT_MAX))};
 
   return run_single_move_trajectory(
       problem,

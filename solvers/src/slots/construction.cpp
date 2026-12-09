@@ -171,8 +171,9 @@ auto construct_slots(
     scored_slots.reserve(problem.num_slots);
   }
 
-  const std::optional<int> max_retries = params.max_retries();
-  for (int64_t retry = 0; !max_retries.has_value() || retry < *max_retries; ++retry) {
+  const int64_t retry_limit =
+      params.max_retries().has_value() ? int64_t(*params.max_retries()) : INT64_MAX;
+  for (int64_t retry = 0; retry < retry_limit; ++retry) {
     if (run.check_budget()) {
       break;
     }

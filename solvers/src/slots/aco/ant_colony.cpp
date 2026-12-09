@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -86,10 +87,11 @@ public:
   }
 
   [[nodiscard]] auto run(SearchRun& run) -> SlotResult {
-    const std::optional<int> num_iters = params_.num_iters();
-    StagnationCounter stagnation(params_.stagnation_limit());
+    const int64_t max_iterations =
+        params_.num_iters().has_value() ? int64_t(*params_.num_iters()) : INT64_MAX;
+    StagnationCounter stagnation(params_.stagnation_limit().value_or(INT_MAX));
 
-    for (int64_t iteration = 0; !num_iters.has_value() || iteration < *num_iters; ++iteration) {
+    for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
       if (run.check_budget()) {
         break;
       }

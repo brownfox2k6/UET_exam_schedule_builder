@@ -117,7 +117,8 @@ template <SingleMoveStepPolicy StepPolicy, SingleMovePostStepPolicy PostStepPoli
       callback,
       polling,
       [&](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
-        for (int64_t iteration = 0; !num_iters.has_value() || iteration < *num_iters; ++iteration) {
+        const int64_t max_iterations = num_iters.has_value() ? int64_t(*num_iters) : INT64_MAX;
+        for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
           if (run.check_budget()) {
             break;
           }

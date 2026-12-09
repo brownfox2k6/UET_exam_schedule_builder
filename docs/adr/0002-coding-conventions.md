@@ -8,6 +8,8 @@ All C++ and Python code must use clear, unabbreviated identifiers (for example, 
 
 For explicit 64-bit signed integers in C++, use `int64_t` (from `<cstdint>`) instead of `long long`.
 
+For standard numeric limits and floating-point infinity in C++, prefer `INT_MAX` (from `<climits>`), `INT64_MAX` (from `<cstdint>`), and `INFINITY` (from `<cmath>`) over `std::numeric_limits<...>::max()` or `std::numeric_limits<...>::infinity()`, which add visual noise and reduce readability.
+
 For explicit scalar numeric conversions in C++ (such as `int`, `double`, `std::size_t`), prefer functional-style casts (`int(value)`, `double(value)`) over `static_cast<int>(value)` or `static_cast<double>(value)`. Reserve `static_cast` for non-trivial or non-scalar conversions (such as enum, pointer, or multi-word type conversions where functional notation is invalid or unclear).
 
 Within `solvers/src/`, solver and domain code must prefer internal utilities and containers from `solvers/src/utils/` (`Vector`, `Span`, `Matrix`, `JaggedArray`, `CsrMatrix`, `AvailableSet`, `make_random_engine`, `random_int`, `random_int_inclusive`, `random_double`) over raw STL equivalents (`std::vector`, `std::span`, `std::uniform_int_distribution`, `std::uniform_real_distribution`). When a new general-purpose primitive is needed (such as inclusive integer sampling), extend `solvers/src/utils/` rather than bypassing it with direct STL calls.

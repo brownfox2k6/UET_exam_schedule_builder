@@ -1,6 +1,7 @@
 #include "slots/simulated_annealing/simulated_annealing.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -176,14 +177,15 @@ void run_simulated_annealing_loop(
       .log_minimum_temperature = std::log(params.min_temp()),
       .temperature = effective_initial_temperature,
       .segment_start_log_temperature = std::log(effective_initial_temperature),
-      .stagnation = StagnationCounter(params.reheat_patience()),
+      .stagnation = StagnationCounter(params.reheat_patience().value_or(INT_MAX)),
   };
 
   const bool has_time_limit = run.clock().time_limit().has_value();
   const bool uses_time_cooling = !params.cooling_rate().has_value() && has_time_limit;
 
-  for (int64_t iteration = 0; !max_iterations.has_value() || iteration < *max_iterations;
-       ++iteration) {
+  const int64_t iteration_limit =
+      max_iterations.has_value() ? int64_t(*max_iterations) : INT64_MAX;
+  for (int64_t iteration = 0; iteration < iteration_limit; ++iteration) {
     if (run.check_budget()) {
       break;
     }
