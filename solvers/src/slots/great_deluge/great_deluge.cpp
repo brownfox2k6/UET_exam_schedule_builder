@@ -1,8 +1,10 @@
 #include "slots/great_deluge/great_deluge.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <random>
+#include <stdexcept>
 
 #include "evaluation/params.hpp"
 #include "problem_data.hpp"
@@ -18,7 +20,65 @@
 namespace cetp::slots::great_deluge {
 namespace {
 
-constexpr double EPSILON = SearchRun::MIN_IMPROVEMENT;
+constexpr double FALLBACK_DECAY_RATE = 0.9995;
+
+[[nodiscard]] auto try_accept_deluge_move(
+    SlotState& state,
+    const std::optional<NeighborhoodMove>& move,
+    double water_level
+) -> bool {
+  if (!move.has_value()) {
+    return false;
+  }
+  const double candidate_penalty = state.penalty() + move->delta;
+  const double tolerance = SearchRun::improvement_tolerance(water_level);
+  if (move->delta <= 0.0 || candidate_penalty <= water_level + tolerance) {
+    apply_neighborhood_move(state, *move);
+    return true;
+  }
+  return false;
+}
+
+void run_great_deluge_loop(
+    SlotState& state,
+    const Params& params,
+    std::mt19937& random_engine,
+    SearchRun& run
+) {
+  const int64_t max_iterations = resolve_optional_limit(params.num_iters());
+  if (max_iterations == 0 || run.check_budget(true)) {
+    return;
+  }
+
+  const double initial_level = params.initial_level_factor() * state.penalty();
+  if (!std::isfinite(initial_level)) {
+    throw std::overflow_error("GD initial water level must be finite");
+  }
+  const bool has_horizon = params.num_iters().has_value() || run.clock().time_limit().has_value();
+  double fallback_water_level = initial_level;
+
+  for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
+    if (iteration > 0 && run.check_budget()) {
+      break;
+    }
+    const double water_level =
+        has_horizon ? initial_level * (1.0 - run.budget_progress(iteration, params.num_iters()))
+                    : fallback_water_level;
+
+    bool improved = false;
+    if (const std::optional<NeighborhoodMove> move =
+            sample_neighborhood_move(state, params.move_probabilities(), random_engine);
+        try_accept_deluge_move(state, move, water_level)) {
+      improved = run.record_candidate(state);
+    }
+    if (!has_horizon) {
+      fallback_water_level *= FALLBACK_DECAY_RATE;
+    }
+    if (!run.step_iteration(improved)) {
+      break;
+    }
+  }
+}
 
 }  // namespace
 
@@ -31,45 +91,22 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  const std::optional<int> num_iters = params.num_iters();
-  const double initial_level_factor = params.initial_level_factor();
-  const double flexibility = params.flexibility();
-  std::optional<double> initial_level;
-
-  return run_single_move_trajectory(
+  validate_stopping_condition(
+      params.num_iters().has_value(),
+      budget,
+      bool(callback),
+      "GD.num_iters"
+  );
+  return run_trajectory_search(
       problem,
       schedule,
-      num_iters,
-      params.move_probabilities(),
       eval_params,
       budget,
       base_seed,
       callback,
-      "GD.num_iters",
-      [&initial_level, initial_level_factor, flexibility, num_iters](
-          SlotState& state,
-          const std::optional<NeighborhoodMove>& move,
-          int64_t iteration,
-          std::mt19937&,
-          const SearchRun& run
-      ) -> bool {
-        if (!initial_level.has_value()) {
-          initial_level = initial_level_factor * state.penalty();
-        }
-        if (!move.has_value()) {
-          return false;
-        }
-        const double progress = run.budget_progress(iteration, num_iters);
-        const double water_level = *initial_level * (1.0 - progress);
-        const double current_penalty = state.penalty();
-        const double candidate_penalty = current_penalty + move->delta;
-        const double acceptance_level =
-            water_level + (flexibility * (current_penalty - water_level));
-        if (move->delta <= EPSILON || candidate_penalty <= acceptance_level + EPSILON) {
-          apply_neighborhood_move(state, *move);
-          return true;
-        }
-        return false;
+      DEFAULT_TRAJECTORY_POLLING,
+      [&params](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
+        run_great_deluge_loop(state, params, random_engine, run);
       }
   );
 }

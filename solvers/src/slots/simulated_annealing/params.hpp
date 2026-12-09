@@ -6,32 +6,27 @@
 #include <stdexcept>
 
 #include "slots/move_probabilities.hpp"
+#include "slots/param_validation.hpp"
 
 namespace cetp::slots::simulated_annealing {
 
 /** Hyperparameters controlling Simulated Annealing cooling schedule and move sampling. */
-class Params {
+class Params : public TrajectoryMoveParams {
 public:
+  static constexpr double DEFAULT_COOLING_RATE = 0.999;
+
+  Params() noexcept
+      : TrajectoryMoveParams("SA", DEFAULT_TRAJECTORY_MOVE_PROBABILITIES) {}
+
   [[nodiscard]] auto num_iters() const noexcept -> std::optional<int> { return num_iters_; }
   [[nodiscard]] auto initial_temp() const noexcept -> double { return initial_temp_; }
-  [[nodiscard]] auto cooling_rate() const noexcept -> double { return cooling_rate_; }
+  [[nodiscard]] auto cooling_rate() const noexcept -> std::optional<double> {
+    return cooling_rate_;
+  }
   [[nodiscard]] auto min_temp() const noexcept -> double { return min_temp_; }
-  [[nodiscard]] auto move_probabilities() const noexcept -> const MoveProbabilities& {
-    return move_probabilities_;
-  }
-  [[nodiscard]] auto prob_1_move() const noexcept -> double {
-    return move_probabilities_.prob_1_move;
-  }
-  [[nodiscard]] auto prob_kempe() const noexcept -> double {
-    return move_probabilities_.prob_kempe;
-  }
 
   void set_num_iters(std::optional<int> num_iters) {
-    if (num_iters.has_value() && *num_iters < 0) {
-      throw std::invalid_argument(
-          std::format("SA.num_iters must be non-negative or None (got: {})", *num_iters)
-      );
-    }
+    require_optional_non_negative(num_iters, "SA.num_iters");
     num_iters_ = num_iters;
   }
 
@@ -48,12 +43,8 @@ public:
     initial_temp_ = initial_temp;
   }
 
-  void set_cooling_rate(double cooling_rate) {
-    if (!std::isfinite(cooling_rate) || cooling_rate <= 0.0 || cooling_rate >= 1.0) {
-      throw std::invalid_argument(
-          std::format("SA.cooling_rate must be finite and in (0, 1) (got: {})", cooling_rate)
-      );
-    }
+  void set_cooling_rate(std::optional<double> cooling_rate) {
+    require_optional_open_unit_interval(cooling_rate, "SA.cooling_rate");
     cooling_rate_ = cooling_rate;
   }
 
@@ -86,23 +77,12 @@ public:
     initial_temp_ = initial_temp;
   }
 
-  void set_prob_1_move(double prob_1_move) {
-    move_probabilities_.set_prob_1_move(prob_1_move, "SA");
-  }
-
-  void set_prob_kempe(double prob_kempe) { move_probabilities_.set_prob_kempe(prob_kempe, "SA"); }
-
-  void set_move_probs(double prob_1_move, double prob_kempe) {
-    move_probabilities_.set_both(prob_1_move, prob_kempe, "SA");
-  }
-
 private:
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> num_iters_ = 10'000;  // Max SA iterations (nullopt = budget-only)
   double initial_temp_ = 100.0;            // Starting Metropolis temperature
-  double cooling_rate_ = 0.999;            // Geometric cooling factor per iteration
-  double min_temp_ = 1e-3;                 // Minimum temperature floor
-  MoveProbabilities move_probabilities_{.prob_1_move = 0.7, .prob_kempe = 0.15};
+  std::optional<double> cooling_rate_ = DEFAULT_COOLING_RATE;  // Geometric factor (nullopt = auto)
+  double min_temp_ = 1e-3;                                     // Minimum temperature floor
   // NOLINTEND(*-magic-numbers)
 };
 

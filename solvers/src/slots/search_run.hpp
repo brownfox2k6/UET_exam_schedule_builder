@@ -15,12 +15,15 @@
 
 namespace cetp::slots {
 
+/** Converts an optional non-negative iteration/retry limit to `int64_t` (`INT64_MAX` if unset). */
+[[nodiscard]] inline auto resolve_optional_limit(std::optional<int> limit) noexcept -> int64_t {
+  return limit.has_value() ? int64_t(*limit) : INT64_MAX;
+}
+
 /** Throttling bitmasks controlling wall-clock budget checks and progress callback polling. */
 struct PollingOptions {
-  // NOLINTBEGIN(*-non-private-*)
   int clock_check_mask = 0;
   int callback_poll_mask = 0;
-  // NOLINTEND(*-non-private-*)
 };
 
 /**
@@ -34,6 +37,10 @@ struct PollingOptions {
 class SearchRun {
 public:
   static constexpr double MIN_IMPROVEMENT = 1e-12;
+
+  [[nodiscard]] static auto improvement_tolerance(double reference) noexcept -> double {
+    return std::max(MIN_IMPROVEMENT, MIN_IMPROVEMENT * std::abs(reference));
+  }
 
   SearchRun(
       const evaluation::SlotEvaluator& evaluator,
@@ -71,6 +78,7 @@ public:
   ) = delete;
 
   [[nodiscard]] auto clock() const noexcept -> const SearchClock& { return clock_; }
+  [[nodiscard]] auto best_schedule() const noexcept -> const Vector<int>& { return best_schedule_; }
   [[nodiscard]] auto best_penalty() const noexcept -> double { return best_penalty_; }
   [[nodiscard]] auto has_incumbent() const noexcept -> bool { return !std::isinf(best_penalty_); }
   [[nodiscard]] auto iterations() const noexcept -> int64_t { return iterations_; }
@@ -93,19 +101,31 @@ public:
     return false;
   }
 
-  /** Fraction of active iteration/time budget consumed so far, clamped to [0, 1]. */
+  /**
+   * Fraction of active time budget consumed as of the latest `check_budget()` sample,
+   * clamped to [0, 1] (0 if no time limit).
+   */
+  [[nodiscard]] auto time_progress() const noexcept -> double {
+    if (const std::optional<double> limit = clock_.time_limit(); limit.has_value()) {
+      assert(*limit > 0.0);
+      return std::clamp(last_elapsed_seconds_ / *limit, 0.0, 1.0);
+    }
+    return 0.0;
+  }
+
+  /**
+   * Fraction of active iteration/time budget consumed so far (using the latest `check_budget()`
+   * wall-clock sample), clamped to [0, 1].
+   */
   [[nodiscard]] auto budget_progress(
       int64_t iteration,
       std::optional<int> max_iterations
   ) const noexcept -> double {
     double fraction = 0.0;
     if (max_iterations.has_value() && *max_iterations > 0) {
-      fraction = double(iteration) / double(*max_iterations);
+      fraction = std::clamp(double(iteration) / double(*max_iterations), 0.0, 1.0);
     }
-    if (const std::optional<double> limit = clock_.time_limit(); limit.has_value()) {
-      fraction = std::max(fraction, last_elapsed_seconds_ / *limit);
-    }
-    return std::clamp(fraction, 0.0, 1.0);
+    return std::max(fraction, time_progress());
   }
 
   /** Records the initial schedule before search begins and syncs exact penalty on `state`. */
@@ -123,12 +143,13 @@ public:
    */
   auto record_candidate(SlotState& state) -> bool {
     const bool is_first_incumbent = !has_incumbent();
-    if (!is_first_incumbent && state.penalty() >= best_penalty_ - MIN_IMPROVEMENT) {
+    const double tolerance = improvement_tolerance(best_penalty_);
+    if (!is_first_incumbent && state.penalty() >= best_penalty_ - tolerance) {
       return false;
     }
     const double exact_penalty = evaluator_->evaluate_schedule(state.assigned_slots());
     state.sync_penalty(exact_penalty);
-    if (!is_first_incumbent && exact_penalty >= best_penalty_ - MIN_IMPROVEMENT) {
+    if (!is_first_incumbent && exact_penalty >= best_penalty_ - tolerance) {
       return false;
     }
     best_schedule_ = state.assigned_slots();
@@ -144,10 +165,12 @@ public:
   [[nodiscard]] auto step_iteration(bool improved) -> bool {
     ++iterations_;
     if (*callback_ && (improved || (iterations_ & int64_t(polling_.callback_poll_mask)) == 0)) {
-      if (!(*callback_)(iterations_, clock_.elapsed_seconds(), best_penalty_)) {
+      const double elapsed_seconds = clock_.elapsed_seconds();
+      if (!(*callback_)(iterations_, elapsed_seconds, best_penalty_)) {
         stopped_early_ = true;
         return false;
       }
+      last_elapsed_seconds_ = clock_.elapsed_seconds();
     }
     return true;
   }

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
 import copy
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
@@ -145,7 +145,7 @@ def solve_timetable(
                 time_offset + elapsed_seconds,
                 best_penalty,
             )
-            if keep_going is False:
+            if keep_going is not None and not keep_going:
                 cancelled = True
                 return False
             return True
@@ -153,47 +153,31 @@ def solve_timetable(
         return forward
 
     stage_1a_callback = make_stage_callback(0, 0.0)
-    if slot_snapshot is None:
-        slot_result = slot_constructor(
-            problem,
-            eval_params=eval_snapshot,
-            budget=slot_budget,
-            base_seed=base_seed,
-            callback=stage_1a_callback,
-        )
-    else:
-        slot_result = slot_constructor(
-            problem,
-            slot_snapshot,
-            eval_snapshot,
-            budget=slot_budget,
-            base_seed=base_seed,
-            callback=stage_1a_callback,
-        )
+    slot_args = (problem,) if slot_snapshot is None else (problem, slot_snapshot)
+    slot_result = slot_constructor(
+        *slot_args,
+        eval_params=eval_snapshot,
+        budget=slot_budget,
+        base_seed=base_seed,
+        callback=stage_1a_callback,
+    )
 
     if slot_result.found and improver is not None and not cancelled:
         stage_1b_callback = make_stage_callback(
             slot_result.iterations, slot_result.elapsed_seconds
         )
-        if improver_snapshot is None:
-            improved = improver(
-                problem,
-                slot_result.schedule,
-                eval_params=eval_snapshot,
-                budget=stage_improver_budget,
-                base_seed=base_seed,
-                callback=stage_1b_callback,
-            )
-        else:
-            improved = improver(
-                problem,
-                slot_result.schedule,
-                improver_snapshot,
-                eval_snapshot,
-                budget=stage_improver_budget,
-                base_seed=base_seed,
-                callback=stage_1b_callback,
-            )
+        improver_args = (
+            (problem, slot_result.schedule)
+            if improver_snapshot is None
+            else (problem, slot_result.schedule, improver_snapshot)
+        )
+        improved = improver(
+            *improver_args,
+            eval_params=eval_snapshot,
+            budget=stage_improver_budget,
+            base_seed=base_seed,
+            callback=stage_1b_callback,
+        )
         slot_result = _merge_slot_results(slot_result, improved)
 
     rooms = (

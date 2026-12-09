@@ -19,7 +19,44 @@
 namespace cetp::slots::late_acceptance {
 namespace {
 
-constexpr double EPSILON = SearchRun::MIN_IMPROVEMENT;
+void run_late_acceptance_loop(
+    SlotState& state,
+    const Params& params,
+    std::mt19937& random_engine,
+    SearchRun& run
+) {
+  const int64_t max_iterations = resolve_optional_limit(params.num_iters());
+  if (max_iterations == 0 || run.check_budget(true)) {
+    return;
+  }
+
+  Vector<double> fitness_history(params.history_length(), state.penalty());
+  int64_t valid_steps = 0;
+
+  for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
+    if (iteration > 0 && run.check_budget()) {
+      break;
+    }
+    bool improved = false;
+    if (const std::optional<NeighborhoodMove> move =
+            sample_neighborhood_move(state, params.move_probabilities(), random_engine);
+        move.has_value()) {
+      const int history_index = int(valid_steps % int64_t(params.history_length()));
+      ++valid_steps;
+
+      const double threshold = fitness_history[history_index];
+      const double tolerance = SearchRun::improvement_tolerance(threshold);
+      if (move->delta <= 0.0 || (state.penalty() + move->delta) <= threshold + tolerance) {
+        apply_neighborhood_move(state, *move);
+        improved = run.record_candidate(state);
+      }
+      fitness_history[history_index] = std::min(fitness_history[history_index], state.penalty());
+    }
+    if (!run.step_iteration(improved)) {
+      break;
+    }
+  }
+}
 
 }  // namespace
 
@@ -32,44 +69,22 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  const int history_length = params.history_length();
-  Vector<double> fitness_history;
-
-  return run_single_move_trajectory(
+  validate_stopping_condition(
+      params.num_iters().has_value(),
+      budget,
+      bool(callback),
+      "LAHC.num_iters"
+  );
+  return run_trajectory_search(
       problem,
       schedule,
-      params.num_iters(),
-      params.move_probabilities(),
       eval_params,
       budget,
       base_seed,
       callback,
-      "LAHC.num_iters",
-      [&fitness_history, history_length](
-          SlotState& state,
-          const std::optional<NeighborhoodMove>& move,
-          int64_t iteration,
-          std::mt19937&,
-          const SearchRun&
-      ) -> bool {
-        if (fitness_history.empty()) {
-          fitness_history.assign(history_length, state.penalty());
-        }
-
-        const int history_index = int(iteration % int64_t(history_length));
-        bool accepted = false;
-        if (move.has_value()) {
-          const double current_penalty = state.penalty();
-          const double candidate_penalty = current_penalty + move->delta;
-          if (move->delta <= EPSILON
-              || candidate_penalty <= fitness_history[history_index] + EPSILON) {
-            apply_neighborhood_move(state, *move);
-            accepted = true;
-          }
-        }
-
-        fitness_history[history_index] = std::min(fitness_history[history_index], state.penalty());
-        return accepted;
+      DEFAULT_TRAJECTORY_POLLING,
+      [&params](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
+        run_late_acceptance_loop(state, params, random_engine, run);
       }
   );
 }

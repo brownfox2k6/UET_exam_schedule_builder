@@ -4,7 +4,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <optional>
 #include <random>
 
 #include "evaluation/params.hpp"
@@ -75,8 +74,9 @@ public:
   }
 
   [[nodiscard]] auto run(SearchRun& run) -> SlotResult {
-    const std::optional<int> num_iters = params_.num_iters();
-    for (int64_t iteration = 0; !num_iters.has_value() || iteration < *num_iters; ++iteration) {
+    const int64_t max_iterations = resolve_optional_limit(params_.num_iters());
+
+    for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
       if (run.check_budget()) {
         break;
       }
@@ -97,42 +97,63 @@ public:
 
 private:
   struct IterationOutcome {
-    // NOLINTBEGIN(*-non-private-*)
     bool improved = false;
     bool budget_expired = false;
-    // NOLINTEND(*-non-private-*)
   };
-  // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
-  const ProblemData& problem_;
-  // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+  const ProblemData& problem_;  // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
   Params params_;
   Matrix<double> pheromone_;
   Vector<AntWorker> workers_;
 
-  // Scores each available slot in log-space (`alpha * log(tau) + beta * log(eta)`) and applies the
-  // log-sum-exp shift before `exp()` to preserve exact probabilities without overflow or underflow.
+  // Scores each available slot in log-space (`alpha * log(tau) - beta * log1p(delta)`) and applies
+  // the log-sum-exp shift before `exp()` to preserve exact probabilities without overflow or
+  // underflow, falling back to uniform weights if extreme parameters produce any `NaN` log-weight
+  // or leave no finite log-weight.
   [[nodiscard]] auto score_available_slots(
       AntWorker& worker,
       int exam,
       Span<const int> available_slots
   ) const -> double {
+    const double alpha = params_.alpha();
+    const double beta = params_.beta();
     auto max_log_weight = double(-INFINITY);
+    bool has_nan_weight = false;
     for (int slot : available_slots) {
       const double delta = worker.state.delta_penalty(exam, slot);
       worker.slot_delta_penalties[slot] = delta;
 
-      const double eta = 1.0 / (1.0 + delta);     // heuristic
-      const double tau = pheromone_[exam, slot];  // pheromone
-      const double log_weight =
-          (params_.alpha() * std::log(tau)) + (params_.beta() * std::log(eta));
+      double log_weight = 0.0;
+      if (alpha > 0.0) {
+        log_weight += alpha * std::log(pheromone_[exam, slot]);
+      }
+      if (beta > 0.0) {
+        log_weight -= beta * std::log1p(std::max(0.0, delta));
+      }
+      if (std::isnan(log_weight)) {
+        has_nan_weight = true;
+      }
       worker.slot_weights[slot] = log_weight;
       max_log_weight = std::max(max_log_weight, log_weight);
+    }
+
+    const auto fallback_uniform = [&]() -> double {
+      for (int slot : available_slots) {
+        worker.slot_weights[slot] = 1.0;
+      }
+      return double(available_slots.size());
+    };
+
+    if (has_nan_weight || !std::isfinite(max_log_weight)) {
+      return fallback_uniform();
     }
 
     double total_weight = 0.0;
     for (int slot : available_slots) {
       worker.slot_weights[slot] = std::exp(worker.slot_weights[slot] - max_log_weight);
       total_weight += worker.slot_weights[slot];
+    }
+    if (!std::isfinite(total_weight) || total_weight <= 0.0) {
+      return fallback_uniform();
     }
     return total_weight;
   }
@@ -150,6 +171,39 @@ private:
       worker.state.assign(exam, slot, worker.slot_delta_penalties[slot]);
     }
     return true;
+  }
+
+  void run_ant_retries(
+      AntWorker& worker,
+      const SearchRun& run,
+      std::atomic<bool>& budget_expired
+  ) const {
+    worker.feasible = false;
+    if (budget_expired.load(std::memory_order_relaxed)) {
+      return;
+    }
+    bool is_feasible = false;
+    for (int retry = 0; !is_feasible && retry < params_.max_retries(); ++retry) {
+      if (run.clock().is_expired()) {
+        budget_expired.store(true, std::memory_order_relaxed);
+        break;
+      }
+      is_feasible = construct_ant(worker);
+    }
+    worker.feasible = is_feasible;
+  }
+
+  [[nodiscard]] auto find_best_worker() -> AntWorker* {
+    AntWorker* best_worker = nullptr;
+    for (AntWorker& worker : workers_) {
+      if (!worker.feasible) {
+        continue;
+      }
+      if (best_worker == nullptr || worker.state.penalty() < best_worker->state.penalty()) {
+        best_worker = &worker;
+      }
+    }
+    return best_worker;
   }
 
   void update_pheromone(const Vector<int>& schedule) {
@@ -170,37 +224,19 @@ private:
 
 #pragma omp parallel for schedule(dynamic) if (workers > 1) num_threads(workers)
     for (int ant = 0; ant < params_.num_ants(); ++ant) {
-      workers_[ant].feasible = false;
-      if (budget_expired.load(std::memory_order_relaxed)) {
-        continue;
-      }
-      bool is_feasible = false;
-      for (int retry = 0; !is_feasible && retry < params_.max_retries(); ++retry) {
-        if (run.clock().is_expired()) {
-          budget_expired.store(true, std::memory_order_relaxed);
-          break;
-        }
-        is_feasible = construct_ant(workers_[ant]);
-      }
-      workers_[ant].feasible = is_feasible;
+      run_ant_retries(workers_[ant], run, budget_expired);
     }
 
-    AntWorker* best_worker = nullptr;
-    for (AntWorker& worker : workers_) {
-      if (!worker.feasible) {
-        continue;
-      }
-      if (best_worker == nullptr || worker.state.penalty() < best_worker->state.penalty()) {
-        best_worker = &worker;
-      }
-    }
+    AntWorker* best_worker = find_best_worker();
     const bool expired = budget_expired.load(std::memory_order_relaxed);
     if (best_worker == nullptr) {
       return {.improved = false, .budget_expired = expired};
     }
 
     const bool improved = run.record_candidate(best_worker->state);
-    update_pheromone(best_worker->state.assigned_slots());
+    if (!expired) {
+      update_pheromone(best_worker->state.assigned_slots());
+    }
     return {.improved = improved, .budget_expired = expired};
   }
 };

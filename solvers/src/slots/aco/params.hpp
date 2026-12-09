@@ -5,6 +5,8 @@
 #include <optional>
 #include <stdexcept>
 
+#include "slots/param_validation.hpp"
+
 namespace cetp::slots::aco {
 
 class Params {
@@ -20,45 +22,27 @@ public:
   [[nodiscard]] auto num_workers() const noexcept -> int { return num_workers_; }
 
   void set_num_iters(std::optional<int> num_iters) {
-    if (num_iters.has_value() && *num_iters <= 0) {
-      throw std::invalid_argument(
-          std::format("ACO.num_iters must be positive or None (got: {})", *num_iters)
-      );
-    }
+    require_optional_positive(num_iters, "ACO.num_iters");
     num_iters_ = num_iters;
   }
 
   void set_num_ants(int num_ants) {
-    if (num_ants <= 0) {
-      throw std::invalid_argument(std::format("ACO.num_ants must be positive (got: {})", num_ants));
-    }
+    require_positive(num_ants, "ACO.num_ants");
     num_ants_ = num_ants;
   }
 
   void set_alpha(double alpha) {
-    if (!std::isfinite(alpha) || alpha < 0.0) {
-      throw std::invalid_argument(
-          std::format("ACO.alpha must be finite and non-negative (got: {})", alpha)
-      );
-    }
+    require_finite_non_negative(alpha, "ACO.alpha");
     alpha_ = alpha;
   }
 
   void set_beta(double beta) {
-    if (!std::isfinite(beta) || beta < 0.0) {
-      throw std::invalid_argument(
-          std::format("ACO.beta must be finite and non-negative (got: {})", beta)
-      );
-    }
+    require_finite_non_negative(beta, "ACO.beta");
     beta_ = beta;
   }
 
   void set_rho(double rho) {
-    if (!std::isfinite(rho) || rho < 0.0 || rho > 1.0) {
-      throw std::invalid_argument(
-          std::format("ACO.rho must be finite and in [0, 1] (got: {})", rho)
-      );
-    }
+    require_unit_interval(rho, "ACO.rho");
     rho_ = rho;
   }
 
@@ -104,20 +88,12 @@ public:
   }
 
   void set_max_retries(int max_retries) {
-    if (max_retries <= 0) {
-      throw std::invalid_argument(
-          std::format("ACO.max_retries must be positive (got: {})", max_retries)
-      );
-    }
+    require_positive(max_retries, "ACO.max_retries");
     max_retries_ = max_retries;
   }
 
   void set_num_workers(int num_workers) {
-    if (num_workers <= 0) {
-      throw std::invalid_argument(
-          std::format("ACO.num_workers must be positive (got: {})", num_workers)
-      );
-    }
+    require_positive(num_workers, "ACO.num_workers");
     num_workers_ = num_workers;
   }
 

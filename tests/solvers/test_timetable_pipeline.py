@@ -1,6 +1,7 @@
 """End-to-end Python solve_timetable pipeline and cross-stage integration contracts."""
 
 from math import inf
+from typing import Any, cast
 
 import pytest
 
@@ -114,6 +115,23 @@ def test_pipeline_cancellation_skips_local_search_and_returns_partial_best(
     assert timetable.slots.iterations == 1
     assert timetable.rooms is not None
     assert timetable.rooms.found
+
+
+def test_pipeline_zero_callback_result_cancels_like_native_callback():
+    problem = solvers.ProblemData(
+        [solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0])],
+        [solvers.Room("R0", 10)],
+    )
+    timetable = solvers.solve_timetable(
+        problem,
+        solvers.solve_slots_aco,
+        solvers.AcoParams(num_iters=5, num_ants=1),
+        solvers.EvalParams(),
+        callback=cast(solvers.ProgressCallback, lambda *_: 0),
+    )
+
+    assert timetable.slots.stopped_early
+    assert timetable.slots.iterations == 1
 
 
 def test_pipeline_cancellation_during_local_search_stops_early_and_assigns_rooms(
@@ -714,7 +732,11 @@ def test_construct_then_tabu_improve_and_assign_rooms_pipeline(large_problem_dat
     )
 
 
-def _make_stage_components(constructor_kind, improver_kind):
+def _make_stage_components(
+    constructor_kind: str, improver_kind: str
+) -> tuple[solvers.SlotConstructor[Any], Any, solvers.SlotImprover[Any], Any]:
+    slot_constructor: solvers.SlotConstructor[Any]
+    slot_params: Any
     if constructor_kind == "construct":
         slot_constructor = solvers.construct_slots
         slot_params = solvers.ConstructionParams(candidate_list_size=3, max_retries=20)
@@ -722,6 +744,8 @@ def _make_stage_components(constructor_kind, improver_kind):
         slot_constructor = solvers.solve_slots_aco
         slot_params = solvers.AcoParams(num_iters=3, num_ants=10)
 
+    improver: solvers.SlotImprover[Any]
+    improver_params: Any
     if improver_kind == "local_search":
         improver = solvers.improve_slots
         improver_params = solvers.LsParams(max_improvements=40, patience=120)
@@ -986,7 +1010,7 @@ def test_solve_timetable_with_custom_python_constructor_and_improver():
         make_exam(1, 4, ["R0"], [0, DAY]),
     ]
     problem = make_problem(exams, [10])
-    call_log = []
+    call_log: list[tuple[object, ...]] = []
 
     def custom_constructor(
         target_problem,

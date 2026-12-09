@@ -192,3 +192,61 @@ def test_lahc_zero_iterations_returns_initial_schedule_without_searching():
     assert result.schedule == [2, 3, 1, 0]
     assert result.penalty == pytest.approx(55.0)
     assert len(result.history) == 1
+
+
+def test_late_acceptance_handles_zero_initial_penalty():
+    rooms = [solvers.Room("R0", 20)]
+    exams = [
+        solvers.Exam("E0", 5, [solvers.ExamSection("S0", ["u0"], ["R0"])], [0, DAY]),
+        solvers.Exam(
+            "E1", 5, [solvers.ExamSection("S1", ["u1"], ["R0"])], [DAY, 2 * DAY]
+        ),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    result = solvers.improve_slots_lahc(
+        problem,
+        [0, 1],
+        solvers.LahcParams(
+            num_iters=50,
+            history_length=10,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        solvers.EvalParams(),
+        base_seed=42,
+    )
+    assert result.found
+    assert result.iterations == 50
+    assert result.penalty == pytest.approx(0.0)
+    assert_valid_schedule(problem, exams, result.schedule)
+
+
+def test_lahc_fully_locked_problem_and_history_longer_than_iterations():
+    rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
+    exams = [
+        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["s0"], ["R0"])], [0]),
+        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["s0"], ["R1"])], [DAY]),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots_lahc(
+        problem,
+        [0, 1],
+        solvers.LahcParams(
+            num_iters=5,
+            history_length=50,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert result.found
+    assert result.iterations == 5
+    assert not result.stopped_early
+    assert result.schedule == [0, 1]
+    assert result.penalty == pytest.approx(
+        solvers.evaluate_schedule(problem, [0, 1], evaluation_params)
+    )
+    assert_valid_schedule(problem, exams, result.schedule)

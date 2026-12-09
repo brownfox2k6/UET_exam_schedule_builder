@@ -175,7 +175,7 @@ def test_tabu_params_defaults_kwargs_and_copying():
         num_iters=50,
         min_tenure=2,
         max_tenure=4,
-        candidate_list_size=0,
+        candidate_list_size=16,
         prob_1_move=0.6,
         prob_kempe=0.2,
     )
@@ -192,7 +192,7 @@ def test_tabu_params_defaults_kwargs_and_copying():
             copied.candidate_list_size,
             copied.prob_1_move,
             copied.prob_kempe,
-        ) == (50, 2, 4, 0, 0.6, 0.2)
+        ) == (50, 2, 4, 16, 0.6, 0.2)
 
 
 def test_sa_params_defaults_kwargs_and_copying():
@@ -274,19 +274,17 @@ def test_gd_params_defaults_kwargs_and_copying():
     assert (
         gd_params.num_iters,
         gd_params.initial_level_factor,
-        gd_params.flexibility,
         gd_params.prob_1_move,
         gd_params.prob_kempe,
-    ) == (10_000, 1.05, 0.0, 0.7, 0.15)
+    ) == (10_000, 1.05, 0.7, 0.15)
     assert {"GdParams", "improve_slots_gd"}.issubset(solvers.__all__)
 
-    boundary = solvers.GdParams(initial_level_factor=1.0, flexibility=1.0)
-    assert (boundary.initial_level_factor, boundary.flexibility) == (1.0, 1.0)
+    boundary = solvers.GdParams(initial_level_factor=1.0)
+    assert boundary.initial_level_factor == 1.0
 
     gd_custom = solvers.GdParams(
         num_iters=250,
         initial_level_factor=1.25,
-        flexibility=0.4,
         prob_1_move=0.6,
         prob_kempe=0.2,
     )
@@ -294,16 +292,14 @@ def test_gd_params_defaults_kwargs_and_copying():
     gd_deep_copy = copy.deepcopy(gd_custom)
     gd_custom.num_iters = 999
     gd_custom.initial_level_factor = 2.0
-    gd_custom.flexibility = 0.9
     gd_custom.set_move_probs(0.1, 0.1)
     for copied in (gd_copy, gd_deep_copy):
         assert (
             copied.num_iters,
             copied.initial_level_factor,
-            copied.flexibility,
             copied.prob_1_move,
             copied.prob_kempe,
-        ) == (250, 1.25, 0.4, 0.6, 0.2)
+        ) == (250, 1.25, 0.6, 0.2)
 
 
 def test_returned_collections_are_defensive_copies():
@@ -392,3 +388,11 @@ def test_sparse_and_negative_timestamps_build_sorted_union_slots():
 
     assert problem.slot_timestamps == [-DAY, 0, 2 * DAY]
     assert problem.num_slots == 3
+
+
+def test_sa_auto_cooling_rate_none_defaults_and_copying():
+    auto_cooling_sa_params = solvers.SaParams(cooling_rate=None)
+    assert auto_cooling_sa_params.cooling_rate is None
+    sa_copy = copy.copy(auto_cooling_sa_params)
+    auto_cooling_sa_params.cooling_rate = 0.95
+    assert sa_copy.cooling_rate is None

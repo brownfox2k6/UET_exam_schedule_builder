@@ -863,7 +863,7 @@ def exhaustive_3level_optimum(
     best = None
     for assignment in product(*section_alternatives):
         uses = []
-        exam_locs = {}
+        exam_locs: dict[int, set[str]] = {}
         total_unused = 0
         for exam_id, count, combo, loc in assignment:
             slot = schedule[exam_id]

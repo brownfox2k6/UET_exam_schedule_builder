@@ -7,11 +7,25 @@
 
 #include "evaluation/slot_evaluator.hpp"
 #include "problem_data.hpp"
-#include "utils/matrix.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp::slots {
+namespace {
+
+auto compute_pool_max_demands(const ProblemData& problem) -> Vector<SlotLoad> {
+  Vector<SlotLoad> max_demands(problem.num_room_pools, SlotLoad{});
+  for (int exam : problem.exams()) {
+    for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
+      SlotLoad& entry = max_demands[demand.pool];
+      entry.students = std::max(entry.students, demand.load.students);
+      entry.min_rooms = std::max(entry.min_rooms, demand.load.min_rooms);
+    }
+  }
+  return max_demands;
+}
+
+}  // namespace
 
 SlotState::KempeScratch::KempeScratch(const ProblemData& problem)
     : in_chain(problem.num_exams, 0),
@@ -28,7 +42,11 @@ SlotState::SlotState(const evaluation::SlotEvaluator& evaluator)
       conflicting_exams_count_(problem_->num_exams, problem_->num_slots, 0),
       assigned_slots_(problem_->num_exams, -1),
       available_slots_by_exam_(problem_->feasible_slots_by_exam, problem_->num_slots),
-      slot_loads_(problem_->num_slots, problem_->num_room_pools, SlotLoad{}) {}
+      slot_loads_(problem_->num_slots, problem_->num_room_pools, SlotLoad{}),
+      pool_max_demands_(compute_pool_max_demands(*problem_)),
+      slot_tight_pools_(problem_->num_slots, 0) {
+  reset();
+}
 
 SlotState::~SlotState() = default;
 SlotState::SlotState(SlotState&&) noexcept = default;
@@ -45,6 +63,16 @@ void SlotState::reset() {
   std::ranges::fill(assigned_slots_, -1);
   available_slots_by_exam_.reset();
   slot_loads_.fill(SlotLoad{});
+
+  int base_tight_pools = 0;
+  for (int pool = 0; pool < problem_->num_room_pools; ++pool) {
+    if (!problem_->pool_limits[pool].accepts(pool_max_demands_[pool])) {
+      ++base_tight_pools;
+    }
+  }
+  std::ranges::fill(slot_tight_pools_, base_tight_pools);
+  tight_slot_count_ = base_tight_pools > 0 ? problem_->num_slots : 0;
+
   penalty_ = 0.0;
   mutation_count_ = 0;
   invalidate_prepared_kempe();
@@ -59,6 +87,32 @@ void SlotState::load(const Vector<int>& schedule) {
   penalty_ = evaluator_->evaluate_schedule(assigned_slots_);
 }
 
+void SlotState::update_slot_tightness(
+    int slot,
+    int pool,
+    SlotLoad previous_load,
+    SlotLoad new_load
+) {
+  const CapacityLimit limit = problem_->pool_limits[pool];
+  const SlotLoad max_demand = pool_max_demands_[pool];
+  const bool was_tight = !limit.accepts(previous_load + max_demand);
+  const bool is_tight = !limit.accepts(new_load + max_demand);
+  if (was_tight == is_tight) {
+    return;
+  }
+  int& count = slot_tight_pools_[slot];
+  if (is_tight) {
+    if (count++ == 0) {
+      ++tight_slot_count_;
+    }
+  } else {
+    assert(count > 0);
+    if (--count == 0) {
+      --tight_slot_count_;
+    }
+  }
+}
+
 void SlotState::assign(int exam, int slot, double precomputed_delta) {
   invalidate_prepared_kempe();
   place_exam(exam, slot);
@@ -66,6 +120,9 @@ void SlotState::assign(int exam, int slot, double precomputed_delta) {
 }
 
 auto SlotState::can_fit_capacity(int exam, int slot) const -> bool {
+  if (slot_tight_pools_[slot] == 0) {
+    return true;
+  }
   return std::ranges::all_of(
       problem_->exam_pool_demands[exam],
       [&](const PoolDemand& demand) -> bool {
@@ -79,6 +136,9 @@ auto SlotState::can_assign(int exam, int slot) const -> bool {
 }
 
 auto SlotState::count_feasible_slots(int exam) const -> int {
+  if (tight_slot_count_ == 0) {
+    return conflict_free_count(exam);
+  }
   return int(std::ranges::count_if(available_slots_by_exam_[exam], [&](int slot) -> bool {
     return can_fit_capacity(exam, slot);
   }));
@@ -86,6 +146,11 @@ auto SlotState::count_feasible_slots(int exam) const -> int {
 
 void SlotState::collect_feasible_slots(int exam, Vector<int>& feasible_slots) const {
   feasible_slots.clear();
+  if (tight_slot_count_ == 0) {
+    const Span<const int> slots = conflict_free_slots(exam);
+    feasible_slots.assign(slots.begin(), slots.end());
+    return;
+  }
   for (int slot : conflict_free_slots(exam)) {
     if (can_fit_capacity(exam, slot)) {
       feasible_slots.push_back(slot);
@@ -262,6 +327,16 @@ auto SlotState::prepare_kempe_chain(int seed_exam, int target_slot) -> std::opti
   return delta;
 }
 
+auto SlotState::prepared_kempe_exams() const -> Span<const int> {
+  assert(kempe_scratch_ != nullptr && kempe_scratch_->prepared);
+  return kempe_scratch_->exams;
+}
+
+auto SlotState::prepared_kempe_destination_slots() const -> Span<const int> {
+  assert(kempe_scratch_ != nullptr && kempe_scratch_->prepared);
+  return kempe_scratch_->destination_slots;
+}
+
 void SlotState::copy_prepared_kempe_chain(KempeChain& destination) const {
   assert(kempe_scratch_ != nullptr && kempe_scratch_->prepared);
   const KempeScratch& scratch = *kempe_scratch_;
@@ -304,8 +379,8 @@ void SlotState::commit_kempe_reassignments(
 
 void SlotState::record_penalty_delta(double delta) {
   penalty_ += delta;
-  ++mutation_count_;
-  if ((mutation_count_ & RECOMPUTE_PENALTY_MASK) == 0) {
+  if (++mutation_count_ == RECOMPUTE_PENALTY_INTERVAL) {
+    mutation_count_ = 0;
     penalty_ = evaluator_->evaluate_schedule(assigned_slots_);
   }
 }
@@ -324,7 +399,10 @@ void SlotState::place_exam(int exam, int slot) {
     }
   }
   for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
-    slot_loads_[slot, demand.pool] += demand.load;
+    SlotLoad& load = slot_loads_[slot, demand.pool];
+    const SlotLoad previous = load;
+    load += demand.load;
+    update_slot_tightness(slot, demand.pool, previous, load);
   }
   assigned_slots_[exam] = slot;
 }
@@ -343,7 +421,10 @@ void SlotState::remove_exam(int exam) {
     }
   }
   for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
-    slot_loads_[current_slot, demand.pool] -= demand.load;
+    SlotLoad& load = slot_loads_[current_slot, demand.pool];
+    const SlotLoad previous = load;
+    load -= demand.load;
+    update_slot_tightness(current_slot, demand.pool, previous, load);
   }
   assigned_slots_[exam] = -1;
 }

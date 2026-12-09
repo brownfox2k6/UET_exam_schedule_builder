@@ -165,9 +165,6 @@ struct ProblemData {
   [[nodiscard]] auto slots() const noexcept -> std::ranges::iota_view<int, int> {
     return std::views::iota(0, num_slots);
   }
-  [[nodiscard]] auto rooms() const noexcept -> std::ranges::iota_view<int, int> {
-    return std::views::iota(0, num_rooms);
-  }
 
   // Returns section indices belonging to the given `exam`
   [[nodiscard]] auto sections_of_exam(int exam) const noexcept -> std::ranges::iota_view<int, int>;

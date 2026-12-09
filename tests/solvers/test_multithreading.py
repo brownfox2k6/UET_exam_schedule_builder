@@ -150,57 +150,57 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
             [solvers.Room("R0", 10)],
         )
         construction_params = solvers.ConstructionParams(max_retries=50_000)
-        result, ticks = measure_background_ticks_during(
+        slot_result, ticks = measure_background_ticks_during(
             lambda: solvers.construct_slots(
                 infeasible, construction_params, eval_params, base_seed=42
             )
         )
-        assert not result.found
+        assert not slot_result.found
     elif binding_name == "solve_slots_aco":
         aco_params = solvers.AcoParams()
         aco_params.num_iters = 80
         aco_params.num_ants = 32
-        result, ticks = measure_background_ticks_during(
+        slot_result, ticks = measure_background_ticks_during(
             lambda: solvers.solve_slots_aco(
                 problem, aco_params, eval_params, base_seed=42
             )
         )
-        assert result.found
+        assert slot_result.found
     elif binding_name == "improve_slots":
         ls_params = solvers.LsParams()
         ls_params.max_improvements = 50_000
         ls_params.patience = 100_000
-        result, ticks = measure_background_ticks_during(
+        slot_result, ticks = measure_background_ticks_during(
             lambda: solvers.improve_slots(
                 problem, schedule, ls_params, eval_params, base_seed=42
             )
         )
-        assert result.found
+        assert slot_result.found
     elif binding_name == "improve_slots_tabu":
         tabu_params = solvers.TabuParams(num_iters=1_000, candidate_list_size=64)
-        result, ticks = measure_background_ticks_during(
+        slot_result, ticks = measure_background_ticks_during(
             lambda: solvers.improve_slots_tabu(
                 problem, schedule, tabu_params, eval_params, base_seed=42
             )
         )
-        assert result.found
+        assert slot_result.found
     elif binding_name == "assign_rooms":
         room_params = solvers.RoomAssignmentParams()
         room_params.num_workers = 1
-        result, ticks = measure_background_ticks_during(
+        room_result, ticks = measure_background_ticks_during(
             lambda: solvers.assign_rooms(problem, schedule, room_params)
         )
-        assert result.found
+        assert room_result.found
     elif binding_name == "evaluate_schedule":
 
-        def evaluate_many():
+        def evaluate_many() -> float:
             total = 0.0
             for _ in range(250):
                 total += solvers.evaluate_schedule(problem, schedule, eval_params)
             return total
 
-        result, ticks = measure_background_ticks_during(evaluate_many)
-        assert result > 0.0
+        total_penalty, ticks = measure_background_ticks_during(evaluate_many)
+        assert total_penalty > 0.0
     else:
         aco_params = solvers.AcoParams()
         aco_params.num_iters = 40
@@ -211,7 +211,7 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         room_params = solvers.RoomAssignmentParams()
         room_params.slot_time_limit = 0.5
         room_params.num_workers = min(2, _CPU_COUNT)
-        result, ticks = measure_background_ticks_during(
+        timetable, ticks = measure_background_ticks_during(
             lambda: solvers.solve_timetable(
                 problem,
                 solvers.solve_slots_aco,
@@ -223,9 +223,9 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
                 base_seed=42,
             )
         )
-        assert result.slots.found
-        assert result.rooms is not None
-        assert result.rooms.found
+        assert timetable.slots.found
+        assert timetable.rooms is not None
+        assert timetable.rooms.found
 
     assert ticks >= 100, (
         f"Background Python thread made insufficient progress ({ticks} ticks) during "
@@ -285,26 +285,77 @@ def test_concurrent_python_threads_share_problem_data_deterministically(
     assert concurrent == expected
 
 
-@pytest.mark.parametrize("pipeline_mode", ["construct_tabu", "aco_ls"])
+@pytest.mark.parametrize(
+    ("improver", "params"),
+    [
+        pytest.param(
+            solvers.improve_slots_sa,
+            solvers.SaParams(num_iters=30),
+            id="simulated-annealing",
+        ),
+        pytest.param(
+            solvers.improve_slots_lahc,
+            solvers.LahcParams(num_iters=30),
+            id="late-acceptance",
+        ),
+        pytest.param(
+            solvers.improve_slots_gd,
+            solvers.GdParams(num_iters=30),
+            id="great-deluge",
+        ),
+    ],
+)
+def test_concurrent_metaheuristics_share_problem_data_deterministically(
+    shared_problem_and_schedule, improver, params
+):
+    problem, schedule = shared_problem_and_schedule
+    evaluation_params = solvers.EvalParams()
+    seeds = [11, 22, 33, 44]
+
+    def run(seed):
+        result = improver(problem, schedule, params, evaluation_params, base_seed=seed)
+        return result.schedule, result.penalty, result.iterations
+
+    expected = [run(seed) for seed in seeds]
+    with ThreadPoolExecutor(max_workers=len(seeds)) as executor:
+        concurrent = list(executor.map(run, seeds))
+
+    assert concurrent == expected
+
+
+@pytest.mark.parametrize(
+    ("slot_constructor", "make_slot_params", "improver", "make_improver_params"),
+    [
+        pytest.param(
+            solvers.construct_slots,
+            lambda: solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
+            solvers.improve_slots_tabu,
+            lambda: solvers.TabuParams(num_iters=15, candidate_list_size=24),
+            id="construct_tabu",
+        ),
+        pytest.param(
+            solvers.solve_slots_aco,
+            lambda: solvers.AcoParams(num_iters=4, num_ants=8),
+            solvers.improve_slots,
+            lambda: solvers.LsParams(max_improvements=50, patience=200),
+            id="aco_ls",
+        ),
+    ],
+)
 def test_concurrent_solve_timetable_pipelines_are_deterministic(
-    pipeline_mode, shared_problem_and_schedule
+    slot_constructor,
+    make_slot_params,
+    improver,
+    make_improver_params,
+    shared_problem_and_schedule,
 ):
     problem, _ = shared_problem_and_schedule
     eval_params = solvers.EvalParams()
     room_params = solvers.RoomAssignmentParams()
     room_params.num_workers = 2
     seeds = [11, 22, 33, 44]
-
-    if pipeline_mode == "construct_tabu":
-        slot_constructor = solvers.construct_slots
-        slot_params = solvers.ConstructionParams(candidate_list_size=3, max_retries=20)
-        improver = solvers.improve_slots_tabu
-        improver_params = solvers.TabuParams(num_iters=15, candidate_list_size=24)
-    else:
-        slot_constructor = solvers.solve_slots_aco
-        slot_params = solvers.AcoParams(num_iters=4, num_ants=8)
-        improver = solvers.improve_slots
-        improver_params = solvers.LsParams(max_improvements=50, patience=200)
+    slot_params = make_slot_params()
+    improver_params = make_improver_params()
 
     def run_pipeline(seed: int):
         events: list[tuple[int, float]] = []

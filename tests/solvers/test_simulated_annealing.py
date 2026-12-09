@@ -180,3 +180,205 @@ def test_sa_zero_iterations_returns_initial_schedule_without_searching():
     assert result.schedule == [1, 2]
     assert result.penalty == pytest.approx(15.0)
     assert len(result.history) == 1
+
+
+def test_sa_dual_budget_respects_time_limit():
+    exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
+    rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
+    problem = solvers.ProblemData(exams, rooms)
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    dual_budget = solvers.improve_slots_sa(
+        problem,
+        [1, 2, 1, 2],
+        solvers.SaParams(
+            num_iters=10_000_000,
+            initial_temp=20.0,
+            cooling_rate=0.999999,
+            min_temp=1e-3,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        budget=solvers.SearchBudget(time_limit=0.02),
+        base_seed=42,
+    )
+    assert dual_budget.found
+    assert dual_budget.stopped_early
+    assert dual_budget.penalty <= 30.0 + 1e-12
+    assert_valid_schedule(problem, exams, dual_budget.schedule)
+
+
+def test_sa_auto_cooling_rate_none_escapes_local_minimum():
+    exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
+    rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
+    problem = solvers.ProblemData(exams, rooms)
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots_sa(
+        problem,
+        [1, 2, 1, 2],
+        solvers.SaParams(
+            num_iters=1000,
+            initial_temp=20.0,
+            cooling_rate=None,
+            min_temp=1e-3,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert result.found
+    assert result.iterations == 1000
+    assert result.schedule == [3, 0, 3, 0]
+    assert result.penalty == pytest.approx(7.5)
+    assert_valid_schedule(problem, exams, result.schedule)
+
+
+def test_simulated_annealing_respects_explicit_cooling_rate_with_time_limit_and_zero_iterations():
+    exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
+    rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
+    problem = solvers.ProblemData(exams, rooms)
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    # num_iters=None + time_limit with explicit rapid quench freezes before escaping both pairs.
+    result = solvers.improve_slots_sa(
+        problem,
+        [1, 2, 1, 2],
+        solvers.SaParams(
+            num_iters=None,
+            initial_temp=20.0,
+            cooling_rate=1e-3,
+            min_temp=1e-9,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        budget=solvers.SearchBudget(time_limit=0.02),
+        base_seed=42,
+    )
+    assert result.found
+    assert result.stopped_early
+    assert result.penalty >= 18.75 - 1e-12
+    assert_valid_schedule(problem, exams, result.schedule)
+
+    # num_iters=0 returns immediately without mutating schedule.
+    zero_iterations = solvers.improve_slots_sa(
+        problem,
+        [1, 2, 1, 2],
+        solvers.SaParams(
+            num_iters=0,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert zero_iterations.found
+    assert zero_iterations.iterations == 0
+    assert zero_iterations.schedule == [1, 2, 1, 2]
+    assert zero_iterations.penalty == pytest.approx(30.0)
+
+
+def test_simulated_annealing_explicit_slow_cooling_not_quenched_by_time_limit():
+    import time
+
+    # 6 independent local-minimum pairs plus a tiny auxiliary exam that improves early,
+    # triggering the callback to advance wall-clock time past 50% of time_limit while leaving
+    # ample wall-clock margin (~100ms) for all 5000 iterations even in Debug builds.
+    # With explicit cooling_rate=0.99999, temperature must stay near initial_temp=20.0 so the
+    # pairs escape, instead of being prematurely quenched by the time-based schedule.
+    num_pairs = 6
+    exams = []
+    rooms = []
+    initial_schedule = []
+    for index in range(num_pairs):
+        room_code = f"R{index}"
+        rooms.append(solvers.Room(room_code, 100))
+        exams.extend(_build_local_minimum_pair(f"p{index}", room_code))
+        initial_schedule.extend([1, 2])
+
+    rooms.append(solvers.Room("R_aux", 10))
+    exams.extend(
+        [
+            solvers.Exam(
+                "E_anchor",
+                1,
+                [solvers.ExamSection("S_anchor", ["aux"], ["R_aux"])],
+                [DAY],
+            ),
+            solvers.Exam(
+                "E_aux",
+                1,
+                [solvers.ExamSection("S_aux", ["aux"], ["R_aux"])],
+                [2 * DAY, 5 * DAY],
+            ),
+        ]
+    )
+    initial_schedule.extend([0, 1])
+
+    problem = solvers.ProblemData(exams, rooms)
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    slept = False
+
+    def progress_callback(_iterations: int, _elapsed: float, _penalty: float) -> bool:
+        nonlocal slept
+        if not slept:
+            slept = True
+            time.sleep(0.1)
+        return True
+
+    result = solvers.improve_slots_sa(
+        problem,
+        initial_schedule,
+        solvers.SaParams(
+            num_iters=5000,
+            initial_temp=20.0,
+            cooling_rate=0.99999,
+            min_temp=1e-12,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        budget=solvers.SearchBudget(time_limit=0.2),
+        base_seed=42,
+        callback=progress_callback,
+    )
+    assert slept
+    assert result.found
+    assert result.iterations == 5000
+    # Each escaped pair drops from 15.0 to 3.75 (22.5 for all 6 pairs + 0.375 aux = 22.875).
+    # If time-based quenching overrides explicit cooling_rate after the callback sleep,
+    # temperature drops to ~4.5e-6 and most pairs remain frozen at 15.0 (penalty > 60.0).
+    assert result.penalty < 35.0
+    assert_valid_schedule(problem, exams, result.schedule)
+
+
+def test_sa_derived_cooling_rate_does_not_underflow_on_extreme_temp_ratio():
+    # min_temp / initial_temp = 1e-400 underflows double to 0.0; log-space cooling must stay
+    # warm across the run and still escape the +15.0 barrier rather than freezing on step 1.
+    exams = _build_local_minimum_pair()
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 100)])
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots_sa(
+        problem,
+        [1, 2],
+        solvers.SaParams(
+            num_iters=400,
+            initial_temp=1e200,
+            cooling_rate=None,
+            min_temp=1e-200,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert result.found
+    assert result.iterations == 400
+    assert result.schedule == [3, 0]
+    assert result.penalty == pytest.approx(3.75)
+    assert_valid_schedule(problem, exams, result.schedule)

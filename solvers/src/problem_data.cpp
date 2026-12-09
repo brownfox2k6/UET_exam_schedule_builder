@@ -83,6 +83,27 @@ void populate_exams(ProblemData& data, const Vector<Exam>& exams) {
   }
 }
 
+auto deduplicate_strings(Vector<std::string_view>& values) -> Vector<std::string> {
+  std::ranges::sort(values);
+  const auto unique_end = std::ranges::unique(values).begin();
+  Vector<std::string> unique_values;
+  unique_values.reserve(int(unique_end - values.begin()));
+  for (std::string_view value : std::ranges::subrange(values.begin(), unique_end)) {
+    unique_values.emplace_back(value);
+  }
+  return unique_values;
+}
+
+template <typename T, typename Key>
+auto find_sorted_index(const Vector<T>& sorted_values, const Key& key) noexcept -> int {
+  const auto iterator =
+      // NOLINTNEXTLINE(modernize-use-ranges) -- clangd strict-includes flags
+      // std::ranges::lower_bound on Apple libc++.
+      std::lower_bound(sorted_values.begin(), sorted_values.end(), key);
+  assert(iterator != sorted_values.end() && *iterator == key);
+  return int(iterator - sorted_values.begin());
+}
+
 void populate_students(ProblemData& data, const Vector<Exam>& exams) {
   Vector<std::string_view> all_enrollments;
   all_enrollments.reserve(data.num_enrollments);
@@ -93,21 +114,8 @@ void populate_students(ProblemData& data, const Vector<Exam>& exams) {
       }
     }
   }
-  // Deduplicate enrollments to build sorted unique student IDs.
-  std::ranges::sort(all_enrollments);
-  const auto unique_end = std::ranges::unique(all_enrollments).begin();
-  data.num_students = int(unique_end - all_enrollments.begin());
-  data.student_codes.reserve(data.num_students);
-  for (std::string_view student : std::ranges::subrange(all_enrollments.begin(), unique_end)) {
-    data.student_codes.emplace_back(student);
-  }
-}
-
-auto find_student_id(const Vector<std::string>& student_codes, std::string_view student) noexcept
-    -> int {
-  const auto student_iterator = std::ranges::lower_bound(student_codes, student);
-  assert(student_iterator != student_codes.end() && *student_iterator == student);
-  return int(student_iterator - student_codes.begin());
+  data.student_codes = deduplicate_strings(all_enrollments);
+  data.num_students = data.student_codes.size();
 }
 
 auto populate_sections(ProblemData& data, const Vector<Exam>& exams) -> JaggedArray<int> {
@@ -128,7 +136,7 @@ auto populate_sections(ProblemData& data, const Vector<Exam>& exams) -> JaggedAr
       data.section_codes.emplace_back(section.code);
       data.section_student_counts.emplace_back(section.students.size());
       for (std::string_view student : section.students) {
-        section_students.append(find_student_id(data.student_codes, student));
+        section_students.append(find_sorted_index(data.student_codes, student));
       }
       section_students.finish_row();
     }
@@ -202,22 +210,12 @@ void populate_rooms(ProblemData& data, const Vector<Room>& rooms) {
     unique_locations.push_back(room.location());
   }
 
-  std::ranges::sort(unique_locations);
-  const auto unique_end = std::ranges::unique(unique_locations).begin();
-  data.num_locations = int(unique_end - unique_locations.begin());
-  data.location_names.reserve(data.num_locations);
-  for (std::string_view location : std::ranges::subrange(unique_locations.begin(), unique_end)) {
-    data.location_names.emplace_back(location);
-  }
+  data.location_names = deduplicate_strings(unique_locations);
+  data.num_locations = data.location_names.size();
 
   data.room_location_ids.reserve(data.num_rooms);
   for (const Room& room : rooms) {
-    const auto location_iterator =
-        // NOLINTNEXTLINE(modernize-use-ranges) -- clangd strict-includes flags
-        // std::ranges::lower_bound on Apple libc++.
-        std::lower_bound(data.location_names.begin(), data.location_names.end(), room.location());
-    assert(location_iterator != data.location_names.end() && *location_iterator == room.location());
-    data.room_location_ids.push_back(int(location_iterator - data.location_names.begin()));
+    data.room_location_ids.push_back(find_sorted_index(data.location_names, room.location()));
   }
 }
 
@@ -250,13 +248,7 @@ void populate_feasible_slots(ProblemData& data, const Vector<Exam>& exams) {
   data.feasible_slots_by_exam.reserve_num_elements(total_num_feasible_slots);
   for (const Exam& exam : exams) {
     for (int64_t timestamp : exam.feasible_timestamps) {
-      const auto slot_iterator =
-          // NOLINTNEXTLINE(modernize-use-ranges) -- clangd strict-includes flags
-          // std::ranges::lower_bound on Apple libc++.
-          std::lower_bound(data.slot_timestamps.begin(), data.slot_timestamps.end(), timestamp);
-      assert(slot_iterator != data.slot_timestamps.end() && *slot_iterator == timestamp);
-      const int timeslot = int(slot_iterator - data.slot_timestamps.begin());
-      data.feasible_slots_by_exam.append(timeslot);
+      data.feasible_slots_by_exam.append(find_sorted_index(data.slot_timestamps, timestamp));
     }
     data.feasible_slots_by_exam.finish_row();
   }

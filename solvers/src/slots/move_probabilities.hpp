@@ -7,7 +7,7 @@
 
 namespace cetp::slots {
 
-/** Validated simplex weights for 1-move, Kempe-chain swap, and fallback 2-swap operators. */
+/** Validated simplex weights for 1-move, Kempe-chain swap, and fallback 2-swap sampling. */
 struct MoveProbabilities {
   // NOLINTBEGIN(*-non-private-*)
   double prob_1_move = 0.0;
@@ -60,6 +60,48 @@ struct MoveProbabilities {
     prob_1_move = new_prob_1_move;
     prob_kempe = new_prob_kempe;
   }
+};
+
+inline constexpr double DEFAULT_TRAJECTORY_PROB_1_MOVE = 0.7;
+inline constexpr double DEFAULT_TRAJECTORY_PROB_KEMPE = 0.15;
+
+/** Default move-operator split shared by trajectory improvers. */
+inline constexpr MoveProbabilities DEFAULT_TRAJECTORY_MOVE_PROBABILITIES{
+    .prob_1_move = DEFAULT_TRAJECTORY_PROB_1_MOVE,
+    .prob_kempe = DEFAULT_TRAJECTORY_PROB_KEMPE,
+};
+
+/** Non-polymorphic mixin for validated `MoveProbabilities` accessors in trajectory params. */
+class TrajectoryMoveParams {
+public:
+  [[nodiscard]] auto move_probabilities() const noexcept -> const MoveProbabilities& {
+    return move_probabilities_;
+  }
+  [[nodiscard]] auto prob_1_move() const noexcept -> double {
+    return move_probabilities_.prob_1_move;
+  }
+  [[nodiscard]] auto prob_kempe() const noexcept -> double {
+    return move_probabilities_.prob_kempe;
+  }
+
+  void set_prob_1_move(double prob_1_move) {
+    move_probabilities_.set_prob_1_move(prob_1_move, owner_label_);
+  }
+  void set_prob_kempe(double prob_kempe) {
+    move_probabilities_.set_prob_kempe(prob_kempe, owner_label_);
+  }
+  void set_move_probs(double prob_1_move, double prob_kempe) {
+    move_probabilities_.set_both(prob_1_move, prob_kempe, owner_label_);
+  }
+
+protected:
+  constexpr TrajectoryMoveParams(std::string_view owner_label, MoveProbabilities defaults) noexcept
+      : owner_label_(owner_label),
+        move_probabilities_(defaults) {}
+
+private:
+  std::string_view owner_label_;
+  MoveProbabilities move_probabilities_;
 };
 
 }  // namespace cetp::slots

@@ -609,6 +609,34 @@ def test_aco_log_space_weights_handle_extreme_parameters(tau_bounds, alpha, beta
         assert result.schedule == [0, 2]
 
 
+def test_aco_log_space_weights_handle_inf_minus_inf_nan():
+    exams = [
+        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
+        solvers.Exam(
+            "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [DAY, 30 * DAY]
+        ),
+    ]
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
+    aco = solvers.AcoParams()
+    aco.num_ants = 10
+    aco.num_iters = 5
+    aco.rho = 0.5
+    aco.set_tau_bounds(0.5, 2.0)
+    aco.alpha = 1e308
+    aco.beta = 1e308
+    eval_params = solvers.EvalParams()
+
+    result = solvers.solve_slots_aco(problem, aco, eval_params, base_seed=42)
+    assert result.found
+    assert isfinite(result.penalty)
+    assert_valid_schedule(problem, exams, result.schedule)
+    assert result.penalty == pytest.approx(
+        compute_exact_penalty(
+            problem, exams, result.schedule, eval_params.penalty_decay_base
+        )
+    )
+
+
 def test_aco_solves_tight_graph_coloring_with_multi_section_conflicts():
     rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
     codes = ["R0", "R1"]
@@ -1222,6 +1250,20 @@ def test_improve_slots_tabu_rejects_invalid_schedule():
             solvers.improve_slots_tabu(problem, bad_schedule, tabu_params, eval_params)
 
 
+def test_improve_slots_tabu_zero_iterations_returns_initial_schedule():
+    exam = solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0])
+    problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
+
+    result = solvers.improve_slots_tabu(
+        problem, [0], solvers.TabuParams(num_iters=0), solvers.EvalParams()
+    )
+
+    assert result.found
+    assert result.iterations == 0
+    assert result.schedule == [0]
+    assert len(result.history) == 1
+
+
 def test_improve_slots_tabu_improves_suboptimal_schedule(large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
@@ -1280,7 +1322,7 @@ def test_improve_slots_tabu_escapes_strict_local_minimum():
         num_iters=5,
         min_tenure=2,
         max_tenure=2,
-        candidate_list_size=0,
+        candidate_list_size=32,
         prob_1_move=1.0,
         prob_kempe=0.0,
     )
@@ -1326,7 +1368,7 @@ def test_improve_slots_tabu_overrides_tabu_via_aspiration_criterion():
         num_iters=5,
         min_tenure=20,
         max_tenure=20,
-        candidate_list_size=0,
+        candidate_list_size=32,
         prob_1_move=1.0,
         prob_kempe=0.0,
     )
@@ -1661,15 +1703,18 @@ def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
     assert_valid_schedule(problem, exams, tabu_res.schedule)
 
     callback_only_iters = []
+
+    def cancel_tabu(iteration: int, _elapsed: float, _penalty: float) -> bool:
+        callback_only_iters.append(iteration)
+        return False
+
     tabu_callback = solvers.improve_slots_tabu(
         problem,
         constructed.schedule,
         solvers.TabuParams(num_iters=None, candidate_list_size=8),
         helper_params.eval,
         base_seed=17,
-        callback=lambda iteration, _elapsed, _penalty: (
-            callback_only_iters.append(iteration) or False
-        ),
+        callback=cancel_tabu,
     )
     assert tabu_callback.stopped_early
     assert len(callback_only_iters) == 1
@@ -1764,7 +1809,12 @@ def test_tabu_handles_int_max_tenure_without_overflow():
     problem = solvers.ProblemData(exams, rooms)
     int_max = (2**31) - 1
     tabu_params = solvers.TabuParams(
-        num_iters=5, min_tenure=int_max, max_tenure=int_max, candidate_list_size=0
+        num_iters=5,
+        min_tenure=int_max,
+        max_tenure=int_max,
+        candidate_list_size=16,
+        prob_1_move=1.0,
+        prob_kempe=0.0,
     )
 
     result = solvers.improve_slots_tabu(
@@ -1773,3 +1823,123 @@ def test_tabu_handles_int_max_tenure_without_overflow():
     assert result.found
     assert result.schedule == [0, 2]
     assert result.iterations == 5
+
+
+def test_tabu_full_kempe_chain_tabu_determinism(large_problem_data):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    initial = solvers.construct_slots(
+        problem,
+        solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
+        helper_params.eval,
+        base_seed=19,
+    )
+    assert initial.found
+
+    params = solvers.TabuParams(
+        num_iters=60,
+        min_tenure=5,
+        max_tenure=10,
+        candidate_list_size=32,
+        prob_1_move=0.5,
+        prob_kempe=0.3,
+    )
+    first = solvers.improve_slots_tabu(
+        problem, initial.schedule, params, helper_params.eval, base_seed=77
+    )
+    second = solvers.improve_slots_tabu(
+        problem, initial.schedule, params, helper_params.eval, base_seed=77
+    )
+    assert first.found
+    assert first.iterations == 60
+    assert first.schedule == second.schedule
+    assert first.penalty == second.penalty
+    assert first.penalty <= initial.penalty + 1e-12
+    assert_valid_schedule(problem, exams, first.schedule)
+    assert first.penalty == pytest.approx(
+        compute_exact_penalty(
+            problem, exams, first.schedule, helper_params.eval.penalty_decay_base
+        )
+    )
+
+
+def test_tabu_all_tabu_fallback_and_periodic_penalty_recompute():
+    # Two-slot single-exam problem forces all-tabu fallback on consecutive steps,
+    # and running >4096 steps exercises the periodic exact penalty recomputation.
+    rooms = [solvers.Room("R0", 10)]
+    exams = [
+        solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["s0"], ["R0"])], [0, DAY]),
+        solvers.Exam("E1", 2, [solvers.ExamSection("S1", ["s0"], ["R0"])], [2 * DAY]),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots_tabu(
+        problem,
+        [1, 2],
+        solvers.TabuParams(
+            num_iters=4200,
+            min_tenure=10,
+            max_tenure=10,
+            candidate_list_size=8,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert result.found
+    assert result.iterations == 4200
+    assert result.schedule == [0, 2]
+    assert result.penalty == pytest.approx(
+        compute_exact_penalty(
+            problem, exams, result.schedule, evaluation_params.penalty_decay_base
+        )
+    )
+    assert_valid_schedule(problem, exams, result.schedule)
+
+
+def test_aco_score_available_slots_handles_extreme_beta_and_zero_beta_without_nan():
+    rooms = [solvers.Room("R0", 20)]
+    # E1 has two symmetric feasible slots at equal distance from E0 (identical delta > 0 and tau).
+    # With beta=1e308, beta * log(eta) overflows to -inf for every slot; without a finite
+    # log-sum-exp fallback, exp(-inf - -inf) produces NaN weights and sample_slot degenerates
+    # into always picking available_slots.back().
+    exams = [
+        solvers.Exam(
+            "E0", 10, [solvers.ExamSection("S0", ["shared"], ["R0"])], [5 * DAY]
+        ),
+        solvers.Exam(
+            "E1",
+            10,
+            [solvers.ExamSection("S1", ["shared"], ["R0"])],
+            [4 * DAY, 6 * DAY],
+        ),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    chosen_slots = set()
+    for seed in range(20):
+        result = solvers.solve_slots_aco(
+            problem,
+            solvers.AcoParams(
+                num_iters=1, num_ants=1, alpha=1.0, beta=1e308, num_workers=1
+            ),
+            evaluation_params,
+            base_seed=seed,
+        )
+        assert result.found
+        assert_valid_schedule(problem, exams, result.schedule)
+        chosen_slots.add(result.schedule[1])
+    assert chosen_slots == {0, 2}
+
+    zero_beta_result = solvers.solve_slots_aco(
+        problem,
+        solvers.AcoParams(num_iters=3, num_ants=4, alpha=1.0, beta=0.0, num_workers=1),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert zero_beta_result.found
+    assert_valid_schedule(problem, exams, zero_beta_result.schedule)
+

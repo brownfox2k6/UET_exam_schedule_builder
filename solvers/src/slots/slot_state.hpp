@@ -26,10 +26,8 @@ class SlotState {
 public:
   /** Precomputed Kempe-chain exam reassignments produced by `prepare_kempe_chain`. */
   struct KempeChain {
-    // NOLINTBEGIN(*-non-private-*)
     Vector<int> exams;
     Vector<int> destination_slots;
-    // NOLINTEND(*-non-private-*)
   };
 
   explicit SlotState(const evaluation::SlotEvaluator& evaluator);
@@ -45,9 +43,6 @@ public:
   void assign(int exam, int slot, double precomputed_delta);
 
   [[nodiscard]] auto problem() const noexcept -> const ProblemData& { return *problem_; }
-  [[nodiscard]] auto evaluator() const noexcept -> const evaluation::SlotEvaluator& {
-    return *evaluator_;
-  }
   [[nodiscard]] auto assigned_slots() const noexcept -> const Vector<int>& {
     return assigned_slots_;
   }
@@ -62,7 +57,6 @@ public:
     return available_slots_by_exam_.get_available_count(exam);
   }
   [[nodiscard]] auto can_fit_capacity(int exam, int slot) const -> bool;
-  [[nodiscard]] auto can_assign(int exam, int slot) const -> bool;
   [[nodiscard]] auto count_feasible_slots(int exam) const -> int;
   void collect_feasible_slots(int exam, Vector<int>& feasible_slots) const;
   [[nodiscard]] auto sample_other_conflict_free_slot(int exam, std::mt19937& random_engine) const
@@ -81,7 +75,6 @@ public:
   /** Penalty change of assigning or moving `exam` to `new_slot`. */
   [[nodiscard]] auto delta_penalty(int exam, int new_slot) const -> double;
 
-  [[nodiscard]] auto can_move(int exam, int new_slot) const -> bool;
   void apply_move(int exam, int new_slot, double precomputed_delta);
 
   [[nodiscard]] auto can_swap(int exam_1, int exam_2) const -> bool;
@@ -90,6 +83,8 @@ public:
 
   /** Evaluates and caches a Kempe chain swapping `seed_exam` toward `target_slot`. */
   [[nodiscard]] auto prepare_kempe_chain(int seed_exam, int target_slot) -> std::optional<double>;
+  [[nodiscard]] auto prepared_kempe_exams() const -> Span<const int>;
+  [[nodiscard]] auto prepared_kempe_destination_slots() const -> Span<const int>;
   void copy_prepared_kempe_chain(KempeChain& destination) const;
   void apply_prepared_kempe_chain(double precomputed_delta);
   void apply_kempe_chain(const KempeChain& chain, double precomputed_delta);
@@ -109,7 +104,10 @@ private:
     explicit KempeScratch(const ProblemData& problem);
   };
 
+  [[nodiscard]] auto can_assign(int exam, int slot) const -> bool;
+  [[nodiscard]] auto can_move(int exam, int new_slot) const -> bool;
   void invalidate_prepared_kempe() noexcept;
+  void update_slot_tightness(int slot, int pool, SlotLoad previous_load, SlotLoad new_load);
   void place_exam(int exam, int slot);
   void remove_exam(int exam);
   void record_penalty_delta(double delta);
@@ -131,12 +129,14 @@ private:
   Vector<int> assigned_slots_;
   AvailableSet available_slots_by_exam_;
   Matrix<SlotLoad> slot_loads_;
+  Vector<SlotLoad> pool_max_demands_;
+  Vector<int> slot_tight_pools_;
+  int tight_slot_count_ = 0;
 
-  // NOLINTNEXTLINE(*-magic-numbers)
-  static constexpr int64_t RECOMPUTE_PENALTY_MASK = 4095;
+  static constexpr int RECOMPUTE_PENALTY_INTERVAL = 4096;
 
   double penalty_ = 0.0;
-  int64_t mutation_count_ = 0;
+  int mutation_count_ = 0;
   std::unique_ptr<KempeScratch> kempe_scratch_;
 };
 
