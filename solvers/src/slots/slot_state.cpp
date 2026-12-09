@@ -7,7 +7,6 @@
 
 #include "evaluation/slot_evaluator.hpp"
 #include "problem_data.hpp"
-#include "utils/matrix.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
 
@@ -74,9 +73,6 @@ void SlotState::reset() {
   std::ranges::fill(slot_tight_pools_, base_tight_pools);
   tight_slot_count_ = base_tight_pools > 0 ? problem_->num_slots : 0;
 
-  if (delta_table_enabled_) {
-    slot_penalties_.fill(0.0);
-  }
   penalty_ = 0.0;
   mutation_count_ = 0;
   invalidate_prepared_kempe();
@@ -84,52 +80,11 @@ void SlotState::reset() {
 
 void SlotState::load(const Vector<int>& schedule) {
   assert(schedule.size() == problem_->num_exams);
-  const bool had_delta_table = delta_table_enabled_;
-  delta_table_enabled_ = false;
   reset();
   for (int exam : problem_->exams()) {
     place_exam(exam, schedule[exam]);
   }
   penalty_ = evaluator_->evaluate_schedule(assigned_slots_);
-  if (had_delta_table) {
-    delta_table_enabled_ = true;
-    rebuild_delta_table();
-  }
-}
-
-void SlotState::enable_delta_table() {
-  if (delta_table_enabled_) {
-    return;
-  }
-  slot_penalties_ = Matrix<double>(problem_->num_exams, problem_->num_slots, 0.0);
-  delta_table_enabled_ = true;
-  rebuild_delta_table();
-}
-
-void SlotState::rebuild_delta_table() {
-  slot_penalties_.fill(0.0);
-  for (int exam : problem_->exams()) {
-    const int slot = assigned_slots_[exam];
-    if (slot != -1) {
-      update_delta_table_for_exam(exam, slot, DeltaDirection::ADD);
-    }
-  }
-}
-
-void SlotState::update_delta_table_for_exam(int exam, int slot, DeltaDirection direction) {
-  const double sign = direction == DeltaDirection::ADD ? 1.0 : -1.0;
-  const Span<const int> conflict_exams = problem_->conflicts_csr[exam].indices;
-  const Span<const double> weights = evaluator_->conflict_weights(exam);
-  for (int neighbor_index = 0; neighbor_index < conflict_exams.size(); ++neighbor_index) {
-    const int neighbor = conflict_exams[neighbor_index];
-    const double signed_weight = sign * weights[neighbor_index];
-    for (int candidate_slot : problem_->feasible_slots_by_exam[neighbor]) {
-      if (candidate_slot != slot) {
-        slot_penalties_[neighbor, candidate_slot] +=
-            signed_weight * evaluator_->proximity_penalty(candidate_slot, slot);
-      }
-    }
-  }
 }
 
 void SlotState::update_slot_tightness(
@@ -203,35 +158,7 @@ void SlotState::collect_feasible_slots(int exam, Vector<int>& feasible_slots) co
   }
 }
 
-auto SlotState::exam_penalty(int exam) const -> double {
-  const int current_slot = assigned_slots_[exam];
-  if (current_slot == -1) {
-    return 0.0;
-  }
-  if (delta_table_enabled_) {
-    return slot_penalties_[exam, current_slot];
-  }
-  const Span<const int> conflict_exams = problem_->conflicts_csr[exam].indices;
-  const Span<const double> weights = evaluator_->conflict_weights(exam);
-  double total = 0.0;
-  for (int neighbor_index = 0; neighbor_index < conflict_exams.size(); ++neighbor_index) {
-    const int neighbor_slot = assigned_slots_[conflict_exams[neighbor_index]];
-    if (neighbor_slot != -1) {
-      total += weights[neighbor_index] * evaluator_->proximity_penalty(current_slot, neighbor_slot);
-    }
-  }
-  return total;
-}
-
 auto SlotState::delta_penalty(int exam, int new_slot) const -> double {
-  if (delta_table_enabled_) {
-    const int current_slot = assigned_slots_[exam];
-    if (new_slot == current_slot) {
-      return 0.0;
-    }
-    const double current_penalty = current_slot != -1 ? slot_penalties_[exam, current_slot] : 0.0;
-    return slot_penalties_[exam, new_slot] - current_penalty;
-  }
   return evaluator_->delta_move(assigned_slots_, exam, new_slot);
 }
 
@@ -455,9 +382,6 @@ void SlotState::record_penalty_delta(double delta) {
   if (++mutation_count_ == RECOMPUTE_PENALTY_INTERVAL) {
     mutation_count_ = 0;
     penalty_ = evaluator_->evaluate_schedule(assigned_slots_);
-    if (delta_table_enabled_) {
-      rebuild_delta_table();
-    }
   }
 }
 
@@ -481,9 +405,6 @@ void SlotState::place_exam(int exam, int slot) {
     update_slot_tightness(slot, demand.pool, previous, load);
   }
   assigned_slots_[exam] = slot;
-  if (delta_table_enabled_) {
-    update_delta_table_for_exam(exam, slot, DeltaDirection::ADD);
-  }
 }
 
 void SlotState::remove_exam(int exam) {
@@ -492,9 +413,6 @@ void SlotState::remove_exam(int exam) {
   const int current_slot = assigned_slots_[exam];
   assert(current_slot >= 0 && current_slot < problem.num_slots);
 
-  if (delta_table_enabled_) {
-    update_delta_table_for_exam(exam, current_slot, DeltaDirection::REMOVE);
-  }
   for (int conflict_exam : problem.conflicts_csr[exam].indices) {
     int& count = conflicting_exams_count_[conflict_exam, current_slot];
     assert(count > 0);

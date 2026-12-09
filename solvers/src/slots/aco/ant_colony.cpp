@@ -23,8 +23,6 @@
 namespace cetp::slots::aco {
 namespace {
 
-constexpr int COLONY_RANDOM_STREAM = -1;
-
 // Per-ant mutable state and reusable scratch buffers so OpenMP threads never share or reallocate
 // per-slot arrays across iterations.
 class AntWorker {
@@ -67,8 +65,7 @@ public:
   AntColony(const evaluation::SlotEvaluator& evaluator, const Params& params, uint64_t base_seed)
       : problem_(evaluator.problem()),
         params_(params),
-        pheromone_(problem_.num_exams, problem_.num_slots, params_.tau_max()),
-        colony_random_engine_(make_random_engine(base_seed, COLONY_RANDOM_STREAM)) {
+        pheromone_(problem_.num_exams, problem_.num_slots, params_.tau_max()) {
     const int num_ants = params_.num_ants();
     workers_.reserve(num_ants);
     for (int ant = 0; ant < num_ants; ++ant) {
@@ -78,7 +75,6 @@ public:
 
   [[nodiscard]] auto run(SearchRun& run) -> SlotResult {
     const int64_t max_iterations = resolve_optional_limit(params_.num_iters());
-    StagnationCounter stagnation(params_.stagnation_limit());
 
     for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
       if (run.check_budget()) {
@@ -95,9 +91,6 @@ public:
       if (!run.step_iteration(outcome.improved)) {
         break;
       }
-      if (stagnation.record(outcome.improved)) {
-        pheromone_.fill(params_.tau_max());
-      }
     }
     return run.finalize();
   }
@@ -111,7 +104,6 @@ private:
   Params params_;
   Matrix<double> pheromone_;
   Vector<AntWorker> workers_;
-  std::mt19937 colony_random_engine_;
 
   // Scores each available slot in log-space (`alpha * log(tau) - beta * log1p(delta)`) and applies
   // the log-sum-exp shift before `exp()` to preserve exact probabilities without overflow or
@@ -243,10 +235,7 @@ private:
 
     const bool improved = run.record_candidate(best_worker->state);
     if (!expired) {
-      const bool use_incumbent =
-          params_.incumbent_prob() > 0.0 && run.has_incumbent()
-          && random_double(colony_random_engine_, 0.0, 1.0) < params_.incumbent_prob();
-      update_pheromone(use_incumbent ? run.best_schedule() : best_worker->state.assigned_slots());
+      update_pheromone(best_worker->state.assigned_slots());
     }
     return {.improved = improved, .budget_expired = expired};
   }

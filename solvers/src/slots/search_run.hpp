@@ -15,53 +15,10 @@
 
 namespace cetp::slots {
 
-constexpr double MIN_PROGRESS_SPAN = 1e-12;
-
 /** Converts an optional non-negative iteration/retry limit to `int64_t` (`INT64_MAX` if unset). */
 [[nodiscard]] inline auto resolve_optional_limit(std::optional<int> limit) noexcept -> int64_t {
   return limit.has_value() ? int64_t(*limit) : INT64_MAX;
 }
-
-/** Normalizes `current_progress` within `[segment_start_progress, 1.0]` to `[0.0, 1.0]`. */
-[[nodiscard]] inline auto normalize_segment_progress(
-    double current_progress,
-    double segment_start_progress
-) noexcept -> double {
-  const double remaining_span = std::max(MIN_PROGRESS_SPAN, 1.0 - segment_start_progress);
-  return std::clamp((current_progress - segment_start_progress) / remaining_span, 0.0, 1.0);
-}
-
-/**
- * Tracks consecutive non-improving steps against an optional patience threshold.
- *
- * Resets automatically on improvement or whenever the patience limit is reached.
- */
-class StagnationCounter {
-public:
-  explicit StagnationCounter(std::optional<int> patience = std::nullopt) noexcept
-      : patience_(resolve_optional_limit(patience)) {}
-
-  /** Records one step outcome and returns `true` when stagnation reaches `patience`. */
-  [[nodiscard]] auto record(bool improved) noexcept -> bool {
-    if (patience_ == INT64_MAX) {
-      return false;
-    }
-    if (improved) {
-      steps_ = 0;
-      return false;
-    }
-    ++steps_;
-    if (steps_ < patience_) {
-      return false;
-    }
-    steps_ = 0;
-    return true;
-  }
-
-private:
-  int64_t patience_;
-  int64_t steps_ = 0;
-};
 
 /** Throttling bitmasks controlling wall-clock budget checks and progress callback polling. */
 struct PollingOptions {

@@ -122,16 +122,16 @@ SLOT_IMPROVERS = [
         SlotImproverSpec(
             improve_function=solvers.improve_slots_gd,
             fast_params=lambda: solvers.GdParams(
-                num_iters=1500, initial_level_factor=1.1, flexibility=0.2
+                num_iters=1500, initial_level_factor=1.1
             ),
             stochastic_params=lambda: solvers.GdParams(
-                num_iters=1500, initial_level_factor=1.1, flexibility=0.2
+                num_iters=1500, initial_level_factor=1.1
             ),
             long_params=lambda: solvers.GdParams(
-                num_iters=10_000_000, initial_level_factor=1.1, flexibility=0.2
+                num_iters=10_000_000, initial_level_factor=1.1
             ),
             unbounded_params=lambda: solvers.GdParams(
-                num_iters=None, initial_level_factor=1.1, flexibility=0.2
+                num_iters=None, initial_level_factor=1.1
             ),
             expected_fast_iterations=1500,
             expected_long_max_iterations=10_000_000,
@@ -684,39 +684,3 @@ def test_slot_constructors_reject_non_callable_callback_immediately():
             callback=123,
         )
 
-
-def test_systematic_local_search_zero_max_improvements_and_guided_swap_only(
-    large_problem_data,
-):
-    exams, _, rooms, helper_params = large_problem_data
-    problem, initial = _build_initial_schedule(exams, rooms, helper_params.eval)
-
-    zero_budget = solvers.improve_slots(
-        problem,
-        initial.schedule,
-        solvers.LsParams(systematic=True, max_improvements=0),
-        helper_params.eval,
-        base_seed=42,
-    )
-    assert zero_budget.found
-    assert zero_budget.iterations == 0
-    assert not zero_budget.stopped_early
-    assert zero_budget.schedule == initial.schedule
-    assert zero_budget.penalty == pytest.approx(initial.penalty)
-
-    guided_swap_only = solvers.improve_slots(
-        problem,
-        initial.schedule,
-        solvers.LsParams(
-            systematic=True,
-            prob_1_move=0.0,
-            prob_kempe=0.0,
-            guided_prob=1.0,
-            max_improvements=5,
-        ),
-        helper_params.eval,
-        base_seed=42,
-    )
-    assert guided_swap_only.found
-    assert guided_swap_only.penalty <= initial.penalty + 1e-12
-    assert_valid_schedule(problem, exams, guided_swap_only.schedule)

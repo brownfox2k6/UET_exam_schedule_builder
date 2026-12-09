@@ -24,14 +24,6 @@ public:
     return cooling_rate_;
   }
   [[nodiscard]] auto min_temp() const noexcept -> double { return min_temp_; }
-  [[nodiscard]] auto auto_initial_temp() const noexcept -> bool { return auto_initial_temp_; }
-  [[nodiscard]] auto initial_acceptance_prob() const noexcept -> double {
-    return initial_acceptance_prob_;
-  }
-  [[nodiscard]] auto reheat_patience() const noexcept -> std::optional<int> {
-    return reheat_patience_;
-  }
-  [[nodiscard]] auto reheat_factor() const noexcept -> double { return reheat_factor_; }
 
   void set_num_iters(std::optional<int> num_iters) {
     require_optional_non_negative(num_iters, "SA.num_iters");
@@ -85,39 +77,12 @@ public:
     initial_temp_ = initial_temp;
   }
 
-  void set_auto_initial_temp(bool auto_initial_temp) noexcept {
-    auto_initial_temp_ = auto_initial_temp;
-  }
-
-  void set_initial_acceptance_prob(double initial_acceptance_prob) {
-    require_open_unit_interval(initial_acceptance_prob, "SA.initial_acceptance_prob");
-    initial_acceptance_prob_ = initial_acceptance_prob;
-  }
-
-  void set_reheat_patience(std::optional<int> reheat_patience) {
-    require_optional_positive(reheat_patience, "SA.reheat_patience");
-    reheat_patience_ = reheat_patience;
-  }
-
-  void set_reheat_factor(double reheat_factor) {
-    if (!std::isfinite(reheat_factor) || reheat_factor <= 0.0 || reheat_factor > 1.0) {
-      throw std::invalid_argument(
-          std::format("SA.reheat_factor must be finite and in (0, 1] (got: {})", reheat_factor)
-      );
-    }
-    reheat_factor_ = reheat_factor;
-  }
-
 private:
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> num_iters_ = 10'000;  // Max SA iterations (nullopt = budget-only)
   double initial_temp_ = 100.0;            // Starting Metropolis temperature
   std::optional<double> cooling_rate_ = DEFAULT_COOLING_RATE;  // Geometric factor (nullopt = auto)
   double min_temp_ = 1e-3;                                     // Minimum temperature floor
-  bool auto_initial_temp_ = false;        // Calibrate initial_temp from positive deltas
-  double initial_acceptance_prob_ = 0.8;  // Target acceptance prob for auto_initial_temp
-  std::optional<int> reheat_patience_;    // Non-improving steps before reheat (nullopt = off)
-  double reheat_factor_ = 0.5;            // Fraction of initial_temp restored on reheat
   // NOLINTEND(*-magic-numbers)
 };
 

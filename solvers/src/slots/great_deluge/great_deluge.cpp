@@ -25,17 +25,14 @@ constexpr double FALLBACK_DECAY_RATE = 0.9995;
 [[nodiscard]] auto try_accept_deluge_move(
     SlotState& state,
     const std::optional<NeighborhoodMove>& move,
-    double water_level,
-    double flexibility
+    double water_level
 ) -> bool {
   if (!move.has_value()) {
     return false;
   }
-  const double current_penalty = state.penalty();
-  const double candidate_penalty = current_penalty + move->delta;
-  const double acceptance_level = water_level + (flexibility * (current_penalty - water_level));
-  const double tolerance = SearchRun::improvement_tolerance(acceptance_level);
-  if (move->delta <= 0.0 || candidate_penalty <= acceptance_level + tolerance) {
+  const double candidate_penalty = state.penalty() + move->delta;
+  const double tolerance = SearchRun::improvement_tolerance(water_level);
+  if (move->delta <= 0.0 || candidate_penalty <= water_level + tolerance) {
     apply_neighborhood_move(state, *move);
     return true;
   }
@@ -53,12 +50,10 @@ void run_great_deluge_loop(
     return;
   }
 
-  const double initial_penalty = state.penalty();
-  const double initial_level = params.initial_level_factor() * initial_penalty;
+  const double initial_level = params.initial_level_factor() * state.penalty();
   if (!std::isfinite(initial_level)) {
     throw std::overflow_error("GD initial water level must be finite");
   }
-  const double final_level = params.final_level_factor() * initial_penalty;
   const bool has_horizon = params.num_iters().has_value() || run.clock().time_limit().has_value();
   double fallback_water_level = initial_level;
 
@@ -67,20 +62,17 @@ void run_great_deluge_loop(
       break;
     }
     const double water_level =
-        has_horizon ? final_level
-                          + ((initial_level - final_level)
-                             * (1.0 - run.budget_progress(iteration, params.num_iters())))
+        has_horizon ? initial_level * (1.0 - run.budget_progress(iteration, params.num_iters()))
                     : fallback_water_level;
 
     bool improved = false;
     if (const std::optional<NeighborhoodMove> move =
             sample_neighborhood_move(state, params.move_probabilities(), random_engine);
-        try_accept_deluge_move(state, move, water_level, params.flexibility())) {
+        try_accept_deluge_move(state, move, water_level)) {
       improved = run.record_candidate(state);
     }
     if (!has_horizon) {
-      fallback_water_level =
-          final_level + ((fallback_water_level - final_level) * FALLBACK_DECAY_RATE);
+      fallback_water_level *= FALLBACK_DECAY_RATE;
     }
     if (!run.step_iteration(improved)) {
       break;

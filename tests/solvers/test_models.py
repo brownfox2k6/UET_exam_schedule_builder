@@ -175,7 +175,7 @@ def test_tabu_params_defaults_kwargs_and_copying():
         num_iters=50,
         min_tenure=2,
         max_tenure=4,
-        candidate_list_size=0,
+        candidate_list_size=16,
         prob_1_move=0.6,
         prob_kempe=0.2,
     )
@@ -192,7 +192,7 @@ def test_tabu_params_defaults_kwargs_and_copying():
             copied.candidate_list_size,
             copied.prob_1_move,
             copied.prob_kempe,
-        ) == (50, 2, 4, 0, 0.6, 0.2)
+        ) == (50, 2, 4, 16, 0.6, 0.2)
 
 
 def test_sa_params_defaults_kwargs_and_copying():
@@ -274,19 +274,17 @@ def test_gd_params_defaults_kwargs_and_copying():
     assert (
         gd_params.num_iters,
         gd_params.initial_level_factor,
-        gd_params.flexibility,
         gd_params.prob_1_move,
         gd_params.prob_kempe,
-    ) == (10_000, 1.05, 0.0, 0.7, 0.15)
+    ) == (10_000, 1.05, 0.7, 0.15)
     assert {"GdParams", "improve_slots_gd"}.issubset(solvers.__all__)
 
-    boundary = solvers.GdParams(initial_level_factor=1.0, flexibility=1.0)
-    assert (boundary.initial_level_factor, boundary.flexibility) == (1.0, 1.0)
+    boundary = solvers.GdParams(initial_level_factor=1.0)
+    assert boundary.initial_level_factor == 1.0
 
     gd_custom = solvers.GdParams(
         num_iters=250,
         initial_level_factor=1.25,
-        flexibility=0.4,
         prob_1_move=0.6,
         prob_kempe=0.2,
     )
@@ -294,16 +292,14 @@ def test_gd_params_defaults_kwargs_and_copying():
     gd_deep_copy = copy.deepcopy(gd_custom)
     gd_custom.num_iters = 999
     gd_custom.initial_level_factor = 2.0
-    gd_custom.flexibility = 0.9
     gd_custom.set_move_probs(0.1, 0.1)
     for copied in (gd_copy, gd_deep_copy):
         assert (
             copied.num_iters,
             copied.initial_level_factor,
-            copied.flexibility,
             copied.prob_1_move,
             copied.prob_kempe,
-        ) == (250, 1.25, 0.4, 0.6, 0.2)
+        ) == (250, 1.25, 0.6, 0.2)
 
 
 def test_returned_collections_are_defensive_copies():
@@ -394,84 +390,7 @@ def test_sparse_and_negative_timestamps_build_sorted_union_slots():
     assert problem.num_slots == 3
 
 
-def test_extended_metaheuristic_params_defaults_kwargs_and_copying():
-    aco_default = solvers.AcoParams()
-    assert (aco_default.incumbent_prob, aco_default.stagnation_limit) == (0.0, None)
-    aco_custom = solvers.AcoParams(incumbent_prob=0.35, stagnation_limit=12)
-    aco_copy = copy.deepcopy(aco_custom)
-    aco_custom.incumbent_prob = 0.9
-    aco_custom.stagnation_limit = None
-    assert (aco_copy.incumbent_prob, aco_copy.stagnation_limit) == (0.35, 12)
-
-    ls_default = solvers.LsParams()
-    assert ls_default.systematic is False
-    ls_custom = solvers.LsParams(systematic=True)
-    ls_copy = copy.copy(ls_custom)
-    ls_custom.systematic = False
-    assert ls_copy.systematic is True
-
-    tabu_default = solvers.TabuParams()
-    assert tabu_default.diversification_patience is None
-    tabu_custom = solvers.TabuParams(diversification_patience=25)
-    tabu_copy = copy.copy(tabu_custom)
-    tabu_custom.diversification_patience = None
-    assert tabu_copy.diversification_patience == 25
-
-    sa_default = solvers.SaParams()
-    assert (
-        sa_default.auto_initial_temp,
-        sa_default.initial_acceptance_prob,
-        sa_default.reheat_patience,
-        sa_default.reheat_factor,
-    ) == (False, 0.8, None, 0.5)
-    sa_custom = solvers.SaParams(
-        auto_initial_temp=True,
-        initial_acceptance_prob=0.65,
-        reheat_patience=200,
-        reheat_factor=0.75,
-    )
-    sa_copy = copy.deepcopy(sa_custom)
-    sa_custom.auto_initial_temp = False
-    sa_custom.initial_acceptance_prob = 0.5
-    sa_custom.reheat_patience = None
-    sa_custom.reheat_factor = 0.25
-    assert (
-        sa_copy.auto_initial_temp,
-        sa_copy.initial_acceptance_prob,
-        sa_copy.reheat_patience,
-        sa_copy.reheat_factor,
-    ) == (True, 0.65, 200, 0.75)
-
-    lahc_default = solvers.LahcParams()
-    assert lahc_default.restart_patience is None
-    lahc_custom = solvers.LahcParams(restart_patience=300)
-    lahc_copy = copy.copy(lahc_custom)
-    lahc_custom.restart_patience = None
-    assert lahc_copy.restart_patience == 300
-
-    gd_default = solvers.GdParams()
-    assert gd_default.final_level_factor == 0.0
-    gd_custom = solvers.GdParams(final_level_factor=0.25)
-    gd_copy = copy.deepcopy(gd_custom)
-    gd_custom.final_level_factor = 0.5
-    assert gd_copy.final_level_factor == 0.25
-
-
-def test_guided_prob_and_auto_cooling_rate_defaults_and_copying():
-    for factory in (
-        solvers.LsParams,
-        solvers.TabuParams,
-        solvers.SaParams,
-        solvers.LahcParams,
-        solvers.GdParams,
-    ):
-        default_params = factory()
-        assert default_params.guided_prob == 0.0
-        custom = factory(guided_prob=0.6)
-        copied = copy.copy(custom)
-        custom.guided_prob = 0.1
-        assert copied.guided_prob == 0.6
-
+def test_sa_auto_cooling_rate_none_defaults_and_copying():
     auto_cooling_sa_params = solvers.SaParams(cooling_rate=None)
     assert auto_cooling_sa_params.cooling_rate is None
     sa_copy = copy.copy(auto_cooling_sa_params)

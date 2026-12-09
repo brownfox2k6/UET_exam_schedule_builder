@@ -1322,7 +1322,7 @@ def test_improve_slots_tabu_escapes_strict_local_minimum():
         num_iters=5,
         min_tenure=2,
         max_tenure=2,
-        candidate_list_size=0,
+        candidate_list_size=32,
         prob_1_move=1.0,
         prob_kempe=0.0,
     )
@@ -1368,7 +1368,7 @@ def test_improve_slots_tabu_overrides_tabu_via_aspiration_criterion():
         num_iters=5,
         min_tenure=20,
         max_tenure=20,
-        candidate_list_size=0,
+        candidate_list_size=32,
         prob_1_move=1.0,
         prob_kempe=0.0,
     )
@@ -1809,7 +1809,12 @@ def test_tabu_handles_int_max_tenure_without_overflow():
     problem = solvers.ProblemData(exams, rooms)
     int_max = (2**31) - 1
     tabu_params = solvers.TabuParams(
-        num_iters=5, min_tenure=int_max, max_tenure=int_max, candidate_list_size=0
+        num_iters=5,
+        min_tenure=int_max,
+        max_tenure=int_max,
+        candidate_list_size=16,
+        prob_1_move=1.0,
+        prob_kempe=0.0,
     )
 
     result = solvers.improve_slots_tabu(
@@ -1820,62 +1825,7 @@ def test_tabu_handles_int_max_tenure_without_overflow():
     assert result.iterations == 5
 
 
-def test_local_search_systematic_reaches_local_optimum_and_terminates_without_patience():
-    rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
-    codes = ["R0", "R1"]
-    exams = [
-        solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["s01"], codes)], [0, DAY]),
-        solvers.Exam(
-            "E1", 2, [solvers.ExamSection("S1", ["s01", "s12"], codes)], [0, DAY]
-        ),
-        solvers.Exam(
-            "E2", 6, [solvers.ExamSection("S2", ["s12", "s23"], codes)], [0, DAY]
-        ),
-        solvers.Exam("E3", 6, [solvers.ExamSection("S3", ["s23"], codes)], [10 * DAY]),
-    ]
-    problem = solvers.ProblemData(exams, rooms)
-    evaluation_params = solvers.EvalParams()
-
-    # Systematic mode with patience=None and no time_limit terminates cleanly at a local optimum.
-    result = solvers.improve_slots(
-        problem,
-        [1, 0, 1, 2],
-        solvers.LsParams(
-            prob_1_move=1.0,
-            prob_kempe=0.0,
-            max_improvements=None,
-            patience=None,
-            systematic=True,
-        ),
-        evaluation_params,
-        base_seed=42,
-    )
-    assert result.found
-    assert not result.stopped_early
-    assert result.schedule == [1, 0, 1, 2]
-
-    # Enabling prob_kempe > 0 in systematic mode escapes the 1-move dead-end via Kempe pass.
-    escaped = solvers.improve_slots(
-        problem,
-        [1, 0, 1, 2],
-        solvers.LsParams(
-            prob_1_move=0.5,
-            prob_kempe=0.5,
-            max_improvements=None,
-            patience=None,
-            systematic=True,
-        ),
-        evaluation_params,
-        base_seed=42,
-    )
-    assert escaped.found
-    assert not escaped.stopped_early
-    assert escaped.schedule == [0, 1, 0, 2]
-    assert escaped.penalty < result.penalty
-    assert_valid_schedule(problem, exams, escaped.schedule)
-
-
-def test_tabu_diversification_and_full_kempe_chain_tabu_enforcement(large_problem_data):
+def test_tabu_full_kempe_chain_tabu_determinism(large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
     initial = solvers.construct_slots(
@@ -1893,7 +1843,6 @@ def test_tabu_diversification_and_full_kempe_chain_tabu_enforcement(large_proble
         candidate_list_size=32,
         prob_1_move=0.5,
         prob_kempe=0.3,
-        diversification_patience=15,
     )
     first = solvers.improve_slots_tabu(
         problem, initial.schedule, params, helper_params.eval, base_seed=77
@@ -1914,158 +1863,9 @@ def test_tabu_diversification_and_full_kempe_chain_tabu_enforcement(large_proble
     )
 
 
-def test_aco_incumbent_and_stagnation_reset_determinism(large_problem_data):
-    exams, _, rooms, helper_params = large_problem_data
-    problem = solvers.ProblemData(exams, rooms)
-
-    params = solvers.AcoParams(
-        num_iters=4,
-        num_ants=8,
-        num_workers=1,
-        incumbent_prob=0.5,
-        stagnation_limit=2,
-    )
-    first = solvers.solve_slots_aco(
-        problem, params, helper_params.eval, base_seed=42
-    )
-    second = solvers.solve_slots_aco(
-        problem, params, helper_params.eval, base_seed=42
-    )
-
-    assert first.found
-    assert first.schedule == second.schedule
-    assert first.penalty == second.penalty
-    assert_valid_schedule(problem, exams, first.schedule)
-    assert first.penalty == pytest.approx(
-        compute_exact_penalty(
-            problem, exams, first.schedule, helper_params.eval.penalty_decay_base
-        )
-    )
-
-
-def test_local_search_systematic_supports_pure_2_swap_mode():
-    rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
-    codes = ["R0", "R1"]
-    exams = [
-        solvers.Exam(
-            "E0", 10, [solvers.ExamSection("S0", ["s01", "s02"], codes)], [0, 9 * DAY]
-        ),
-        solvers.Exam("E1", 10, [solvers.ExamSection("S1", ["s01"], codes)], [10 * DAY]),
-        solvers.Exam(
-            "E2", 1, [solvers.ExamSection("S2", ["s02"], codes)], [0, 9 * DAY]
-        ),
-    ]
-    problem = solvers.ProblemData(exams, rooms)
-    evaluation_params = solvers.EvalParams()
-
-    result = solvers.improve_slots(
-        problem,
-        [1, 2, 0],
-        solvers.LsParams(
-            prob_1_move=0.0,
-            prob_kempe=0.0,
-            max_improvements=None,
-            patience=None,
-            systematic=True,
-        ),
-        evaluation_params,
-        base_seed=42,
-    )
-    assert result.found
-    assert not result.stopped_early
-    assert result.schedule == [0, 2, 1]
-    assert_valid_schedule(problem, exams, result.schedule)
-
-
-def test_tabu_delta_table_and_disabled_kempe_diversification(
-    large_problem_data,
-):
-    exams, _, rooms, helper_params = large_problem_data
-    problem = solvers.ProblemData(exams, rooms)
-    initial = solvers.construct_slots(
-        problem,
-        solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
-        helper_params.eval,
-        base_seed=19,
-    )
-    assert initial.found
-
-    # Exhaustive 1-move uses the O(1) incremental delta table and diversification.
-    exhaustive_params = solvers.TabuParams(
-        num_iters=30,
-        min_tenure=4,
-        max_tenure=8,
-        candidate_list_size=0,
-        prob_1_move=1.0,
-        prob_kempe=0.0,
-        diversification_patience=10,
-        guided_prob=0.5,
-    )
-    first = solvers.improve_slots_tabu(
-        problem, initial.schedule, exhaustive_params, helper_params.eval, base_seed=42
-    )
-    second = solvers.improve_slots_tabu(
-        problem, initial.schedule, exhaustive_params, helper_params.eval, base_seed=42
-    )
-    assert first.found
-    assert first.iterations == 30
-    assert first.schedule == second.schedule
-    assert first.penalty == second.penalty
-    assert first.penalty <= initial.penalty + 1e-12
-    assert_valid_schedule(problem, exams, first.schedule)
-    assert first.penalty == pytest.approx(
-        compute_exact_penalty(
-            problem, exams, first.schedule, helper_params.eval.penalty_decay_base
-        )
-    )
-
-
-def test_local_search_systematic_reaches_kempe_pass_with_more_than_100_exams():
-    # 105 isolated exams that cannot improve via 1-move + 4-exam Kempe chain dead-end.
-    rooms = [solvers.Room(f"R{index}", 10) for index in range(110)]
-    codes = [room.code for room in rooms]
-    exams = [
-        solvers.Exam(f"PAD{index}", 1, [solvers.ExamSection(f"PS{index}", [f"p{index}"], codes)], [0])
-        for index in range(105)
-    ]
-    exams.extend(
-        [
-            solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["s01"], codes)], [0, DAY]),
-            solvers.Exam(
-                "E1", 2, [solvers.ExamSection("S1", ["s01", "s12"], codes)], [0, DAY]
-            ),
-            solvers.Exam(
-                "E2", 2, [solvers.ExamSection("S2", ["s12", "s23"], codes)], [0, DAY]
-            ),
-            solvers.Exam("E3", 2, [solvers.ExamSection("S3", ["s23"], codes)], [10 * DAY]),
-        ]
-    )
-    problem = solvers.ProblemData(exams, rooms)
-    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
-    initial_schedule = [0] * 105 + [1, 0, 1, 2]
-
-    # Default patience=100 must NOT abort systematic mode before reaching the Kempe pass.
-    result = solvers.improve_slots(
-        problem,
-        initial_schedule,
-        solvers.LsParams(
-            prob_1_move=0.5,
-            prob_kempe=0.5,
-            max_improvements=None,
-            systematic=True,
-        ),
-        evaluation_params,
-        base_seed=42,
-    )
-    assert result.found
-    assert not result.stopped_early
-    assert result.schedule[105:] == [0, 1, 0, 2]
-    assert_valid_schedule(problem, exams, result.schedule)
-
-
-def test_tabu_all_tabu_fallback_and_delta_table_rebuild():
-    # Two-slot single-exam problem forces all-tabu fallback on consecutive exhaustive steps,
-    # and running >4096 steps exercises the periodic O(1) delta-table rebuild.
+def test_tabu_all_tabu_fallback_and_periodic_penalty_recompute():
+    # Two-slot single-exam problem forces all-tabu fallback on consecutive steps,
+    # and running >4096 steps exercises the periodic exact penalty recomputation.
     rooms = [solvers.Room("R0", 10)]
     exams = [
         solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["s0"], ["R0"])], [0, DAY]),
@@ -2081,7 +1881,7 @@ def test_tabu_all_tabu_fallback_and_delta_table_rebuild():
             num_iters=4200,
             min_tenure=10,
             max_tenure=10,
-            candidate_list_size=0,
+            candidate_list_size=8,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
@@ -2097,31 +1897,6 @@ def test_tabu_all_tabu_fallback_and_delta_table_rebuild():
         )
     )
     assert_valid_schedule(problem, exams, result.schedule)
-
-
-def test_tabu_handles_int_max_tenure_without_overflow():
-    rooms = [solvers.Room("R0", 20)]
-    exams = [
-        solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
-        solvers.Exam(
-            "E1", 2, [solvers.ExamSection("S1", ["shared"], ["R0"])], [DAY, 5 * DAY]
-        ),
-    ]
-    problem = solvers.ProblemData(exams, rooms)
-    int_max = (2**31) - 1
-    tabu_params = solvers.TabuParams(
-        num_iters=5,
-        min_tenure=int_max,
-        max_tenure=int_max,
-        candidate_list_size=0,
-    )
-
-    result = solvers.improve_slots_tabu(
-        problem, [0, 1], tabu_params, solvers.EvalParams(), base_seed=42
-    )
-    assert result.found
-    assert result.schedule == [0, 2]
-    assert result.iterations == 5
 
 
 def test_aco_score_available_slots_handles_extreme_beta_and_zero_beta_without_nan():
@@ -2168,56 +1943,3 @@ def test_aco_score_available_slots_handles_extreme_beta_and_zero_beta_without_na
     assert zero_beta_result.found
     assert_valid_schedule(problem, exams, zero_beta_result.schedule)
 
-
-def test_local_search_systematic_respects_guided_prob_for_exam_ordering():
-    rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
-    small_students = ["small_0"]
-    large_students = [f"large_{index}" for index in range(20)]
-    exams = [
-        solvers.Exam(
-            "E_small_anchor",
-            1,
-            [solvers.ExamSection("S0", small_students, ["R0"])],
-            [0],
-        ),
-        solvers.Exam(
-            "E_small_movable",
-            1,
-            [solvers.ExamSection("S1", small_students, ["R0"])],
-            [DAY, 6 * DAY],
-        ),
-        solvers.Exam(
-            "E_large_anchor",
-            1,
-            [solvers.ExamSection("S2", large_students, ["R1"])],
-            [0],
-        ),
-        solvers.Exam(
-            "E_large_movable",
-            1,
-            [solvers.ExamSection("S3", large_students, ["R1"])],
-            [DAY, 6 * DAY],
-        ),
-    ]
-    problem = solvers.ProblemData(exams, rooms)
-    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
-
-    # With max_improvements=1 and guided_prob=1.0, systematic mode must sort exams by descending
-    # exam penalty so E_large_movable is always improved before E_small_movable regardless of seed.
-    for seed in range(15):
-        result = solvers.improve_slots(
-            problem,
-            [0, 1, 0, 1],
-            solvers.LsParams(
-                max_improvements=1,
-                prob_1_move=1.0,
-                prob_kempe=0.0,
-                guided_prob=1.0,
-                systematic=True,
-            ),
-            evaluation_params,
-            base_seed=seed,
-        )
-        assert result.found
-        assert result.schedule == [0, 1, 0, 2]
-        assert_valid_schedule(problem, exams, result.schedule)

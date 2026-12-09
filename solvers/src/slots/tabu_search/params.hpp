@@ -19,9 +19,6 @@ public:
   [[nodiscard]] auto min_tenure() const noexcept -> int { return min_tenure_; }
   [[nodiscard]] auto max_tenure() const noexcept -> int { return max_tenure_; }
   [[nodiscard]] auto candidate_list_size() const noexcept -> int { return candidate_list_size_; }
-  [[nodiscard]] auto diversification_patience() const noexcept -> std::optional<int> {
-    return diversification_patience_;
-  }
 
   void set_num_iters(std::optional<int> num_iters) {
     require_optional_non_negative(num_iters, "Tabu.num_iters");
@@ -69,13 +66,8 @@ public:
   }
 
   void set_candidate_list_size(int candidate_list_size) {
-    require_non_negative(candidate_list_size, "Tabu.candidate_list_size");
+    require_positive(candidate_list_size, "Tabu.candidate_list_size");
     candidate_list_size_ = candidate_list_size;
-  }
-
-  void set_diversification_patience(std::optional<int> diversification_patience) {
-    require_optional_positive(diversification_patience, "Tabu.diversification_patience");
-    diversification_patience_ = diversification_patience;
   }
 
 private:
@@ -83,8 +75,7 @@ private:
   std::optional<int> num_iters_ = 500;  // Number of Tabu Search iterations (nullopt = budget-only)
   int min_tenure_ = 7;                  // Minimum tabu tenure in iterations
   int max_tenure_ = 15;                 // Maximum tabu tenure in iterations
-  int candidate_list_size_ = 64;        // Sampled candidates per step (0 = full 1-move)
-  std::optional<int> diversification_patience_;  // Non-improving steps before restart/perturbation
+  int candidate_list_size_ = 64;        // Sampled candidates evaluated per iteration
   // NOLINTEND(*-magic-numbers)
 };
 

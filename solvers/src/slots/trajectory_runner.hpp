@@ -9,8 +9,6 @@
 #include "evaluation/slot_evaluator.hpp"
 #include "problem_data.hpp"
 #include "schedule_validation.hpp"
-#include "slots/move_probabilities.hpp"
-#include "slots/neighborhood.hpp"
 #include "slots/search_budget.hpp"
 #include "slots/search_run.hpp"
 #include "slots/slot_result.hpp"
@@ -25,20 +23,6 @@ inline constexpr PollingOptions DEFAULT_TRAJECTORY_POLLING{
     .clock_check_mask = 255,
     .callback_poll_mask = 1023,
 };
-
-/** Reloads the current incumbent (when available) and applies a perturbation burst to `state`. */
-inline void restart_from_incumbent(
-    SlotState& state,
-    const SearchRun& run,
-    const MoveProbabilities& probabilities,
-    PerturbationOptions options,
-    std::mt19937& random_engine
-) {
-  if (run.has_incumbent()) {
-    state.load(run.best_schedule());
-  }
-  perturb_state(state, probabilities, options, random_engine);
-}
 
 /**
  * Validates `schedule`, initializes `SlotEvaluator`/`SlotState`/`SearchRun`, records the initial

@@ -19,7 +19,7 @@ void validate_code(std::string_view code, std::string_view message) {
   }
 }
 
-struct StringListSpec {
+struct StringListRules {
   std::string_view field_name;
   std::string_view item_label;
   bool quote_duplicate = false;
@@ -28,11 +28,11 @@ struct StringListSpec {
 void sort_and_validate_unique_strings(
     std::string_view section_code,
     Vector<std::string>& values,
-    StringListSpec spec
+    StringListRules rules
 ) {
   if (values.empty()) {
     throw std::invalid_argument(
-        std::format("Section '{}': {} must not be empty", section_code, spec.field_name)
+        std::format("Section '{}': {} must not be empty", section_code, rules.field_name)
     );
   }
   std::ranges::sort(values);
@@ -41,20 +41,20 @@ void sort_and_validate_unique_strings(
         std::format(
             "Section '{}': {} must have nonempty {}",
             section_code,
-            spec.field_name,
-            spec.item_label
+            rules.field_name,
+            rules.item_label
         )
     );
   }
   const auto duplicate = std::ranges::adjacent_find(values);
   if (duplicate != values.end()) {
-    if (spec.quote_duplicate) {
+    if (rules.quote_duplicate) {
       throw std::invalid_argument(
           std::format(
               "Section '{}': {} must have unique {} (duplicate: '{}')",
               section_code,
-              spec.field_name,
-              spec.item_label,
+              rules.field_name,
+              rules.item_label,
               *duplicate
           )
       );
@@ -63,8 +63,8 @@ void sort_and_validate_unique_strings(
         std::format(
             "Section '{}': {} must have unique {} (duplicate: {})",
             section_code,
-            spec.field_name,
-            spec.item_label,
+            rules.field_name,
+            rules.item_label,
             *duplicate
         )
     );

@@ -5,16 +5,13 @@
 #include <stdexcept>
 #include <string_view>
 
-#include "slots/param_validation.hpp"
-
 namespace cetp::slots {
 
-/** Validated simplex weights for 1-move, Kempe-chain swap, fallback 2-swap, and guided sampling. */
+/** Validated simplex weights for 1-move, Kempe-chain swap, and fallback 2-swap sampling. */
 struct MoveProbabilities {
   // NOLINTBEGIN(*-non-private-*)
   double prob_1_move = 0.0;
   double prob_kempe = 0.0;
-  double guided_prob = 0.0;
   // NOLINTEND(*-non-private-*)
 
   void set_prob_1_move(double value, std::string_view owner_label) {
@@ -63,11 +60,6 @@ struct MoveProbabilities {
     prob_1_move = new_prob_1_move;
     prob_kempe = new_prob_kempe;
   }
-
-  void set_guided_prob(double value, std::string_view owner_label) {
-    require_unit_interval(value, std::format("{}.guided_prob", owner_label));
-    guided_prob = value;
-  }
 };
 
 inline constexpr double DEFAULT_TRAJECTORY_PROB_1_MOVE = 0.7;
@@ -91,9 +83,6 @@ public:
   [[nodiscard]] auto prob_kempe() const noexcept -> double {
     return move_probabilities_.prob_kempe;
   }
-  [[nodiscard]] auto guided_prob() const noexcept -> double {
-    return move_probabilities_.guided_prob;
-  }
 
   void set_prob_1_move(double prob_1_move) {
     move_probabilities_.set_prob_1_move(prob_1_move, owner_label_);
@@ -103,9 +92,6 @@ public:
   }
   void set_move_probs(double prob_1_move, double prob_kempe) {
     move_probabilities_.set_both(prob_1_move, prob_kempe, owner_label_);
-  }
-  void set_guided_prob(double guided_prob) {
-    move_probabilities_.set_guided_prob(guided_prob, owner_label_);
   }
 
 protected:

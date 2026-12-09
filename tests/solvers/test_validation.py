@@ -114,6 +114,7 @@ def test_local_search_set_move_probs_rejects_sum_above_one_without_mutating():
         ("min_tenure", -1),
         ("min_tenure", 16),
         ("max_tenure", 6),
+        ("candidate_list_size", 0),
         ("candidate_list_size", -1),
     ]
     + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
@@ -222,10 +223,6 @@ def test_lahc_set_move_probs_rejects_sum_above_one_without_mutating():
         ("initial_level_factor", value)
         for value in (0.99, 0.0, -1.0, float("nan"), float("inf"))
     ]
-    + [
-        ("flexibility", value)
-        for value in (-0.1, 1.1, float("nan"), float("inf"))
-    ]
     + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
     + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],
 )
@@ -249,9 +246,14 @@ def test_gd_set_move_probs_rejects_sum_above_one_without_mutating():
     "factory",
     [
         pytest.param(lambda: solvers.TabuParams(num_iters=-1), id="tabu"),
+        pytest.param(
+            lambda: solvers.TabuParams(candidate_list_size=0), id="tabu-candidate-zero"
+        ),
         pytest.param(lambda: solvers.SaParams(cooling_rate=1.0), id="sa"),
         pytest.param(lambda: solvers.LahcParams(history_length=0), id="lahc"),
-        pytest.param(lambda: solvers.GdParams(flexibility=1.1), id="great-deluge"),
+        pytest.param(
+            lambda: solvers.GdParams(initial_level_factor=0.5), id="great-deluge"
+        ),
     ],
 )
 def test_metaheuristic_param_kwargs_constructors_reject_invalid_values(factory):
@@ -636,64 +638,3 @@ def test_param_kwargs_constructors_reject_invalid_values(factory):
     with pytest.raises(ValueError):
         factory()
 
-
-@pytest.mark.parametrize(
-    "factory,field,value",
-    [
-        (solvers.AcoParams, "incumbent_prob", value)
-        for value in (-0.1, 1.1, float("nan"), float("inf"))
-    ]
-    + [
-        (solvers.AcoParams, "stagnation_limit", 0),
-        (solvers.AcoParams, "stagnation_limit", -5),
-        (solvers.TabuParams, "diversification_patience", 0),
-        (solvers.TabuParams, "diversification_patience", -3),
-    ]
-    + [
-        (solvers.SaParams, "initial_acceptance_prob", value)
-        for value in (0.0, -0.1, 1.0, 1.1, float("nan"), float("inf"))
-    ]
-    + [
-        (solvers.SaParams, "reheat_patience", 0),
-        (solvers.SaParams, "reheat_patience", -1),
-    ]
-    + [
-        (solvers.SaParams, "reheat_factor", value)
-        for value in (0.0, -0.1, 1.1, float("nan"), float("inf"))
-    ]
-    + [
-        (solvers.LahcParams, "restart_patience", 0),
-        (solvers.LahcParams, "restart_patience", -2),
-    ]
-    + [
-        (solvers.GdParams, "final_level_factor", value)
-        for value in (-0.1, 1.1, float("nan"), float("inf"))
-    ],
-)
-def test_extended_metaheuristic_params_reject_invalid_values_without_mutating(
-    factory, field, value
-):
-    params = factory()
-    previous = getattr(params, field)
-    with pytest.raises(ValueError, match=field):
-        setattr(params, field, value)
-    assert getattr(params, field) == previous
-
-
-@pytest.mark.parametrize(
-    "factory",
-    [
-        solvers.LsParams,
-        solvers.TabuParams,
-        solvers.SaParams,
-        solvers.LahcParams,
-        solvers.GdParams,
-    ],
-)
-@pytest.mark.parametrize("value", [-0.1, 1.1, float("nan"), float("inf")])
-def test_trajectory_params_reject_invalid_guided_prob_without_mutating(factory, value):
-    params = factory()
-    params.guided_prob = 0.4
-    with pytest.raises(ValueError, match="guided_prob"):
-        params.guided_prob = value
-    assert params.guided_prob == 0.4

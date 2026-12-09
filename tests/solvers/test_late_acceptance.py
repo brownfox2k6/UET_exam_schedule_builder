@@ -194,71 +194,7 @@ def test_lahc_zero_iterations_returns_initial_schedule_without_searching():
     assert len(result.history) == 1
 
 
-def test_lahc_restart_patience_escapes_local_minimum_starting_inside_basin():
-    exams, problem = _build_funnel_local_minimum_problem()
-    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
-    local_minimum_schedule = [2, 3, 5, 0]
-
-    # Starting directly inside the strict local minimum with restart_patience enabled perturbs
-    # out of the basin and finds the global optimum [4, 1, 5, 0] (penalty 5.0).
-    restarted = solvers.improve_slots_lahc(
-        problem,
-        local_minimum_schedule,
-        solvers.LahcParams(
-            num_iters=1000,
-            history_length=20,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
-            restart_patience=30,
-        ),
-        evaluation_params,
-        base_seed=42,
-    )
-    assert restarted.found
-    assert restarted.schedule == [4, 1, 5, 0]
-    assert restarted.penalty == pytest.approx(5.0)
-    assert_valid_schedule(problem, exams, restarted.schedule)
-
-
-def test_lahc_restart_respects_disabled_kempe_moves():
-    # In this 4-exam Kempe-only dead-end, neither 1-move nor 2-swap can move [1, 0, 1, 2]
-    # to [0, 1, 0, 2]; only a Kempe chain can. With prob_kempe=0.0, restart_patience must
-    # not silently invoke Kempe chains.
-    rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
-    codes = ["R0", "R1"]
-    exams = [
-        solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["s01"], codes)], [0, DAY]),
-        solvers.Exam(
-            "E1", 2, [solvers.ExamSection("S1", ["s01", "s12"], codes)], [0, DAY]
-        ),
-        solvers.Exam(
-            "E2", 6, [solvers.ExamSection("S2", ["s12", "s23"], codes)], [0, DAY]
-        ),
-        solvers.Exam("E3", 6, [solvers.ExamSection("S3", ["s23"], codes)], [10 * DAY]),
-    ]
-    problem = solvers.ProblemData(exams, rooms)
-    evaluation_params = solvers.EvalParams()
-
-    result = solvers.improve_slots_lahc(
-        problem,
-        [1, 0, 1, 2],
-        solvers.LahcParams(
-            num_iters=300,
-            history_length=10,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
-            restart_patience=20,
-            guided_prob=0.5,
-        ),
-        evaluation_params,
-        base_seed=42,
-    )
-    assert result.found
-    assert result.schedule == [1, 0, 1, 2]
-    assert_valid_schedule(problem, exams, result.schedule)
-
-
-def test_late_acceptance_handles_zero_initial_penalty_with_restart():
+def test_late_acceptance_handles_zero_initial_penalty():
     rooms = [solvers.Room("R0", 20)]
     exams = [
         solvers.Exam("E0", 5, [solvers.ExamSection("S0", ["u0"], ["R0"])], [0, DAY]),
@@ -273,7 +209,6 @@ def test_late_acceptance_handles_zero_initial_penalty_with_restart():
         solvers.LahcParams(
             num_iters=50,
             history_length=10,
-            restart_patience=10,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),

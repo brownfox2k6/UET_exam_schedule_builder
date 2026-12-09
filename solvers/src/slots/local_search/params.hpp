@@ -9,14 +9,15 @@ namespace cetp::slots::local_search {
 
 class Params : public TrajectoryMoveParams {
 public:
-  // NOLINTNEXTLINE(*-magic-numbers)
-  Params() noexcept : TrajectoryMoveParams("LS", {.prob_1_move = 0.5, .prob_kempe = 0.0}) {}
+  // NOLINTBEGIN(*-magic-numbers)
+  Params() noexcept
+      : TrajectoryMoveParams("LS", {.prob_1_move = 0.5, .prob_kempe = 0.0}) {}
+  // NOLINTEND(*-magic-numbers)
 
   [[nodiscard]] auto max_improvements() const noexcept -> std::optional<int> {
     return max_improvements_;
   }
   [[nodiscard]] auto patience() const noexcept -> std::optional<int> { return patience_; }
-  [[nodiscard]] auto systematic() const noexcept -> bool { return systematic_; }
 
   void set_max_improvements(std::optional<int> max_improvements) {
     require_optional_non_negative(max_improvements, "LS.max_improvements");
@@ -28,13 +29,10 @@ public:
     patience_ = patience;
   }
 
-  void set_systematic(bool systematic) noexcept { systematic_ = systematic; }
-
 private:
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> max_improvements_ = 10;  // Max successful downhill moves (nullopt = unbounded)
   std::optional<int> patience_ = 100;         // Max non-improving stochastic steps
-  bool systematic_ = false;                   // Full shuffled first-improvement passes vs. sampling
   // NOLINTEND(*-magic-numbers)
 };
 

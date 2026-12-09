@@ -182,96 +182,12 @@ def test_sa_zero_iterations_returns_initial_schedule_without_searching():
     assert len(result.history) == 1
 
 
-def test_sa_auto_initial_temp_scales_to_large_penalty_barrier():
-    # Scale shared students by 100x so the uphill barrier is +1500.0 instead of +15.0.
-    students = [f"s_{index}" for index in range(1000)]
-    exams = [
-        solvers.Exam(
-            "E0",
-            3,
-            [solvers.ExamSection("S0", students, ["R0"])],
-            [2 * DAY, 5 * DAY],
-        ),
-        solvers.Exam(
-            "E1",
-            3,
-            [solvers.ExamSection("S1", students, ["R0"])],
-            [DAY, 4 * DAY],
-        ),
-    ]
-    problem = solvers.ProblemData(exams, [solvers.Room("R0", 2000)])
-    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
-
-    # Fixed cold initial_temp=1.0 cannot jump a +1500.0 barrier.
-    frozen = solvers.improve_slots_sa(
-        problem,
-        [1, 2],
-        solvers.SaParams(
-            num_iters=500,
-            initial_temp=1.0,
-            cooling_rate=0.99,
-            min_temp=1e-3,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
-            auto_initial_temp=False,
-        ),
-        evaluation_params,
-        base_seed=42,
-    )
-    assert frozen.schedule == [1, 2]
-
-    # auto_initial_temp calibrates temperature from the +1500.0 delta sample and escapes.
-    calibrated = solvers.improve_slots_sa(
-        problem,
-        [1, 2],
-        solvers.SaParams(
-            num_iters=500,
-            initial_temp=1.0,
-            cooling_rate=0.99,
-            min_temp=1e-3,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
-            auto_initial_temp=True,
-            initial_acceptance_prob=0.8,
-        ),
-        evaluation_params,
-        base_seed=42,
-    )
-    assert calibrated.found
-    assert calibrated.schedule == [3, 0]
-    assert calibrated.penalty == pytest.approx(375.0)
-    assert_valid_schedule(problem, exams, calibrated.schedule)
-
-
-def test_sa_reheat_and_dual_budget_cooling():
+def test_sa_dual_budget_respects_time_limit():
     exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
     rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
     problem = solvers.ProblemData(exams, rooms)
     evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
 
-    # Rapid quench freezes after step 0, but reheating restores temperature to escape both pairs.
-    reheated = solvers.improve_slots_sa(
-        problem,
-        [1, 2, 1, 2],
-        solvers.SaParams(
-            num_iters=2000,
-            initial_temp=20.0,
-            cooling_rate=1e-3,
-            min_temp=1e-9,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
-            reheat_patience=25,
-            reheat_factor=0.9,
-        ),
-        evaluation_params,
-        base_seed=42,
-    )
-    assert reheated.found
-    assert reheated.schedule == [3, 0, 3, 0]
-    assert reheated.penalty == pytest.approx(7.5)
-    assert_valid_schedule(problem, exams, reheated.schedule)
-
-    # Dual budget (both num_iters and time_limit) runs cleanly and respects time_limit.
     dual_budget = solvers.improve_slots_sa(
         problem,
         [1, 2, 1, 2],
@@ -293,7 +209,7 @@ def test_sa_reheat_and_dual_budget_cooling():
     assert_valid_schedule(problem, exams, dual_budget.schedule)
 
 
-def test_sa_auto_cooling_rate_none_and_guided_sampling():
+def test_sa_auto_cooling_rate_none_escapes_local_minimum():
     exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
     rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
     problem = solvers.ProblemData(exams, rooms)
@@ -309,36 +225,6 @@ def test_sa_auto_cooling_rate_none_and_guided_sampling():
             min_temp=1e-3,
             prob_1_move=1.0,
             prob_kempe=0.0,
-            guided_prob=0.5,
-        ),
-        evaluation_params,
-        base_seed=42,
-    )
-    assert result.found
-    assert result.iterations == 1000
-    assert result.schedule == [3, 0, 3, 0]
-    assert result.penalty == pytest.approx(7.5)
-    assert_valid_schedule(problem, exams, result.schedule)
-
-
-def test_sa_auto_cooling_retargets_after_reheat_without_time_limit():
-    exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
-    rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
-    problem = solvers.ProblemData(exams, rooms)
-    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
-
-    result = solvers.improve_slots_sa(
-        problem,
-        [1, 2, 1, 2],
-        solvers.SaParams(
-            num_iters=1000,
-            initial_temp=20.0,
-            cooling_rate=None,
-            min_temp=1e-3,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
-            reheat_patience=100,
-            reheat_factor=0.5,
         ),
         evaluation_params,
         base_seed=42,
@@ -377,13 +263,12 @@ def test_simulated_annealing_respects_explicit_cooling_rate_with_time_limit_and_
     assert result.penalty >= 18.75 - 1e-12
     assert_valid_schedule(problem, exams, result.schedule)
 
-    # num_iters=0 with auto_initial_temp returns immediately without mutating schedule.
+    # num_iters=0 returns immediately without mutating schedule.
     zero_iterations = solvers.improve_slots_sa(
         problem,
         [1, 2, 1, 2],
         solvers.SaParams(
             num_iters=0,
-            auto_initial_temp=True,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
@@ -469,31 +354,6 @@ def test_simulated_annealing_explicit_slow_cooling_not_quenched_by_time_limit():
     # temperature drops to ~4.5e-6 and most pairs remain frozen at 15.0 (penalty > 60.0).
     assert result.penalty < 35.0
     assert_valid_schedule(problem, exams, result.schedule)
-
-
-def test_simulated_annealing_auto_initial_temp_falls_back_when_no_uphill_moves():
-    rooms = [solvers.Room("R0", 20)]
-    exams = [
-        solvers.Exam("E0", 5, [solvers.ExamSection("S0", ["u0"], ["R0"])], [0]),
-        solvers.Exam("E1", 5, [solvers.ExamSection("S1", ["u1"], ["R0"])], [DAY]),
-    ]
-    problem = solvers.ProblemData(exams, rooms)
-    result = solvers.improve_slots_sa(
-        problem,
-        [0, 1],
-        solvers.SaParams(
-            num_iters=10,
-            initial_temp=5.0,
-            auto_initial_temp=True,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
-        ),
-        solvers.EvalParams(),
-        base_seed=42,
-    )
-    assert result.found
-    assert result.schedule == [0, 1]
-    assert result.penalty == pytest.approx(0.0)
 
 
 def test_sa_derived_cooling_rate_does_not_underflow_on_extreme_temp_ratio():

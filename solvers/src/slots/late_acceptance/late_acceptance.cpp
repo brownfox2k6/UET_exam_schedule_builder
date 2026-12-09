@@ -19,9 +19,6 @@
 namespace cetp::slots::late_acceptance {
 namespace {
 
-constexpr int RESTART_PERTURB_MOVES = 2;
-constexpr int RESTART_MAX_ATTEMPTS = 16;
-
 void run_late_acceptance_loop(
     SlotState& state,
     const Params& params,
@@ -34,7 +31,6 @@ void run_late_acceptance_loop(
   }
 
   Vector<double> fitness_history(params.history_length(), state.penalty());
-  StagnationCounter stagnation(params.restart_patience());
   int64_t valid_steps = 0;
 
   for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
@@ -55,17 +51,6 @@ void run_late_acceptance_loop(
         improved = run.record_candidate(state);
       }
       fitness_history[history_index] = std::min(fitness_history[history_index], state.penalty());
-    }
-    if (stagnation.record(improved)) {
-      restart_from_incumbent(
-          state,
-          run,
-          params.move_probabilities(),
-          {.target_moves = RESTART_PERTURB_MOVES, .max_attempts = RESTART_MAX_ATTEMPTS},
-          random_engine
-      );
-      fitness_history.assign(params.history_length(), state.penalty());
-      improved = run.record_candidate(state) || improved;
     }
     if (!run.step_iteration(improved)) {
       break;
