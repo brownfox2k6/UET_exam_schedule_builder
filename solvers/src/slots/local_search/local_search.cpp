@@ -15,6 +15,7 @@
 #include "slots/slot_result.hpp"
 #include "slots/slot_state.hpp"
 #include "slots/trajectory_runner.hpp"
+#include "utils/random.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp::slots::local_search {
@@ -44,29 +45,6 @@ struct LoopProgress {
   }
 };
 
-struct SystematicContext {
-  // NOLINTBEGIN(*-non-private-*, cppcoreguidelines-avoid-const-or-ref-data-members)
-  SlotState& state;
-  std::mt19937& random_engine;
-  SearchRun& run;
-  LoopProgress& progress;
-  Vector<int>& candidate_slots;
-  int64_t candidate_probes = 0;
-  // NOLINTEND(*-non-private-*, cppcoreguidelines-avoid-const-or-ref-data-members)
-
-  [[nodiscard]] auto check_budget() -> bool {
-    ++candidate_probes;
-    if ((candidate_probes & SYSTEMATIC_BUDGET_POLL_MASK) != 0) {
-      return false;
-    }
-    if (run.check_budget(true)) {
-      progress.stopped = true;
-      return true;
-    }
-    return false;
-  }
-};
-
 void record_improvement(SlotState& state, SearchRun& run, LoopProgress& progress) {
   progress.consecutive_failures = 0;
   ++progress.improvements;
@@ -87,13 +65,163 @@ void record_failure(SearchRun& run, LoopProgress& progress) {
   }
 }
 
-[[nodiscard]] auto can_continue(SearchRun& run, LoopProgress& progress) -> bool {
-  if (progress.stopped || !progress.within_limits() || run.check_budget()) {
-    progress.stopped = true;
+class SystematicContext {
+public:
+  SystematicContext(
+      SlotState& state,
+      std::mt19937& random_engine,
+      SearchRun& run,
+      LoopProgress& progress,
+      Vector<int>& candidate_slots
+  )
+      : state_(state),
+        random_engine_(random_engine),
+        run_(run),
+        progress_(progress),
+        candidate_slots_(candidate_slots) {}
+
+  [[nodiscard]] auto run_1_move_pass(const Vector<int>& exam_order) -> bool {
+    bool pass_improved = false;
+    for (int exam : exam_order) {
+      if (!can_continue()) {
+        break;
+      }
+      if (try_exam_1_move(exam)) {
+        pass_improved = true;
+      }
+    }
+    return pass_improved;
+  }
+
+  [[nodiscard]] auto run_kempe_pass(const Vector<int>& exam_order) -> bool {
+    for (int exam : exam_order) {
+      if (!can_continue()) {
+        return false;
+      }
+      if (try_exam_kempe(exam)) {
+        return true;
+      }
+    }
     return false;
   }
-  return true;
-}
+
+  [[nodiscard]] auto run_swap_pass(const Vector<int>& exam_order) -> bool {
+    for (int index = 0; index + 1 < exam_order.size(); ++index) {
+      if (!can_continue()) {
+        return false;
+      }
+      if (try_exam_swap(exam_order, index)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+private:
+  // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
+  SlotState& state_;
+  std::mt19937& random_engine_;
+  SearchRun& run_;
+  LoopProgress& progress_;
+  Vector<int>& candidate_slots_;
+  // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+  int64_t candidate_probes_ = 0;
+
+  [[nodiscard]] auto check_budget() -> bool {
+    ++candidate_probes_;
+    if ((candidate_probes_ & SYSTEMATIC_BUDGET_POLL_MASK) != 0) {
+      return false;
+    }
+    if (run_.check_budget(true)) {
+      progress_.stopped = true;
+      return true;
+    }
+    return false;
+  }
+
+  [[nodiscard]] auto can_continue() -> bool {
+    if (progress_.stopped || !progress_.within_limits() || run_.check_budget()) {
+      progress_.stopped = true;
+      return false;
+    }
+    return true;
+  }
+
+  [[nodiscard]] auto try_exam_1_move(int exam) -> bool {
+    const int current_slot = state_.assigned_slot(exam);
+    candidate_slots_.clear();
+    for (int slot : state_.conflict_free_slots(exam)) {
+      if (slot != current_slot && state_.can_fit_capacity(exam, slot)) {
+        candidate_slots_.push_back(slot);
+      }
+    }
+    std::ranges::shuffle(candidate_slots_, random_engine_);
+
+    for (int new_slot : candidate_slots_) {
+      if (check_budget()) {
+        return false;
+      }
+      const double delta = state_.delta_penalty(exam, new_slot);
+      const double tolerance = SearchRun::improvement_tolerance(state_.penalty());
+      if (delta < -tolerance) {
+        state_.apply_move(exam, new_slot, delta);
+        record_improvement(state_, run_, progress_);
+        return true;
+      }
+    }
+    record_failure(run_, progress_);
+    return false;
+  }
+
+  [[nodiscard]] auto try_exam_kempe(int exam) -> bool {
+    const int current_slot = state_.assigned_slot(exam);
+    candidate_slots_.clear();
+    for (int slot : state_.problem().feasible_slots_by_exam[exam]) {
+      if (slot != current_slot) {
+        candidate_slots_.push_back(slot);
+      }
+    }
+    std::ranges::shuffle(candidate_slots_, random_engine_);
+
+    for (int target_slot : candidate_slots_) {
+      if (check_budget()) {
+        return false;
+      }
+      const std::optional<double> delta = state_.prepare_kempe_chain(exam, target_slot);
+      const double tolerance = SearchRun::improvement_tolerance(state_.penalty());
+      if (delta.has_value() && *delta < -tolerance) {
+        state_.apply_prepared_kempe_chain(*delta);
+        record_improvement(state_, run_, progress_);
+        return true;
+      }
+    }
+    record_failure(run_, progress_);
+    return false;
+  }
+
+  [[nodiscard]] auto try_exam_swap(const Vector<int>& exam_order, int first_index) -> bool {
+    const int exam_1 = exam_order[first_index];
+    const int slot_1 = state_.assigned_slot(exam_1);
+    for (int second_index = first_index + 1; second_index < exam_order.size(); ++second_index) {
+      if (check_budget()) {
+        return false;
+      }
+      const int exam_2 = exam_order[second_index];
+      if (state_.assigned_slot(exam_2) == slot_1 || !state_.can_swap(exam_1, exam_2)) {
+        continue;
+      }
+      const double delta = state_.delta_swap(exam_1, exam_2);
+      const double tolerance = SearchRun::improvement_tolerance(state_.penalty());
+      if (delta < -tolerance) {
+        state_.apply_swap(exam_1, exam_2, delta);
+        record_improvement(state_, run_, progress_);
+        return true;
+      }
+    }
+    record_failure(run_, progress_);
+    return false;
+  }
+};
 
 void run_stochastic_local_search_loop(
     SlotState& state,
@@ -125,125 +253,6 @@ void run_stochastic_local_search_loop(
   }
 }
 
-[[nodiscard]] auto try_exam_1_move(SystematicContext& context, int exam) -> bool {
-  const int current_slot = context.state.assigned_slot(exam);
-  context.candidate_slots.clear();
-  for (int slot : context.state.conflict_free_slots(exam)) {
-    if (slot != current_slot && context.state.can_fit_capacity(exam, slot)) {
-      context.candidate_slots.push_back(slot);
-    }
-  }
-  std::ranges::shuffle(context.candidate_slots, context.random_engine);
-
-  for (int new_slot : context.candidate_slots) {
-    if (context.check_budget()) {
-      return false;
-    }
-    const double delta = context.state.delta_penalty(exam, new_slot);
-    const double tolerance = SearchRun::improvement_tolerance(context.state.penalty());
-    if (delta < -tolerance) {
-      context.state.apply_move(exam, new_slot, delta);
-      record_improvement(context.state, context.run, context.progress);
-      return true;
-    }
-  }
-  record_failure(context.run, context.progress);
-  return false;
-}
-
-[[nodiscard]] auto try_exam_kempe(SystematicContext& context, int exam) -> bool {
-  const int current_slot = context.state.assigned_slot(exam);
-  context.candidate_slots.clear();
-  for (int slot : context.state.problem().feasible_slots_by_exam[exam]) {
-    if (slot != current_slot) {
-      context.candidate_slots.push_back(slot);
-    }
-  }
-  std::ranges::shuffle(context.candidate_slots, context.random_engine);
-
-  for (int target_slot : context.candidate_slots) {
-    if (context.check_budget()) {
-      return false;
-    }
-    const std::optional<double> delta = context.state.prepare_kempe_chain(exam, target_slot);
-    const double tolerance = SearchRun::improvement_tolerance(context.state.penalty());
-    if (delta.has_value() && *delta < -tolerance) {
-      context.state.apply_prepared_kempe_chain(*delta);
-      record_improvement(context.state, context.run, context.progress);
-      return true;
-    }
-  }
-  record_failure(context.run, context.progress);
-  return false;
-}
-
-[[nodiscard]] auto try_exam_swap(
-    SystematicContext& context,
-    const Vector<int>& exam_order,
-    int first_index
-) -> bool {
-  const int exam_1 = exam_order[first_index];
-  const int slot_1 = context.state.assigned_slot(exam_1);
-  for (int second_index = first_index + 1; second_index < exam_order.size(); ++second_index) {
-    if (context.check_budget()) {
-      return false;
-    }
-    const int exam_2 = exam_order[second_index];
-    if (context.state.assigned_slot(exam_2) == slot_1 || !context.state.can_swap(exam_1, exam_2)) {
-      continue;
-    }
-    const double delta = context.state.delta_swap(exam_1, exam_2);
-    const double tolerance = SearchRun::improvement_tolerance(context.state.penalty());
-    if (delta < -tolerance) {
-      context.state.apply_swap(exam_1, exam_2, delta);
-      record_improvement(context.state, context.run, context.progress);
-      return true;
-    }
-  }
-  record_failure(context.run, context.progress);
-  return false;
-}
-
-[[nodiscard]] auto run_1_move_pass(SystematicContext& context, const Vector<int>& exam_order)
-    -> bool {
-  bool pass_improved = false;
-  for (int exam : exam_order) {
-    if (!can_continue(context.run, context.progress)) {
-      break;
-    }
-    if (try_exam_1_move(context, exam)) {
-      pass_improved = true;
-    }
-  }
-  return pass_improved;
-}
-
-[[nodiscard]] auto run_kempe_pass(SystematicContext& context, const Vector<int>& exam_order)
-    -> bool {
-  for (int exam : exam_order) {
-    if (!can_continue(context.run, context.progress)) {
-      return false;
-    }
-    if (try_exam_kempe(context, exam)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-[[nodiscard]] auto run_swap_pass(SystematicContext& context, const Vector<int>& exam_order)
-    -> bool {
-  for (int index = 0; index + 1 < exam_order.size(); ++index) {
-    if (!can_continue(context.run, context.progress)) {
-      return false;
-    }
-    if (try_exam_swap(context, exam_order, index)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 void run_systematic_local_search_loop(
     SlotState& state,
     const Params& params,
@@ -269,22 +278,22 @@ void run_systematic_local_search_loop(
   Vector<int> candidate_slots;
   candidate_slots.reserve(problem.num_slots);
 
-  SystematicContext context{
-      .state = state,
-      .random_engine = random_engine,
-      .run = run,
-      .progress = progress,
-      .candidate_slots = candidate_slots,
-  };
+  SystematicContext context(state, random_engine, run, progress, candidate_slots);
 
   while (!progress.stopped && progress.within_limits()) {
     std::ranges::shuffle(exam_order, random_engine);
-    bool pass_improved = allow_1_move && run_1_move_pass(context, exam_order);
+    if (params.guided_prob() > 0.0
+        && random_double(random_engine, 0.0, 1.0) < params.guided_prob()) {
+      std::ranges::stable_sort(exam_order, [&state](int left, int right) -> bool {
+        return state.exam_penalty(left) > state.exam_penalty(right);
+      });
+    }
+    bool pass_improved = allow_1_move && context.run_1_move_pass(exam_order);
     if (!progress.stopped && !pass_improved && allow_kempe) {
-      pass_improved = run_kempe_pass(context, exam_order);
+      pass_improved = context.run_kempe_pass(exam_order);
     }
     if (!progress.stopped && !pass_improved && allow_swap) {
-      pass_improved = run_swap_pass(context, exam_order);
+      pass_improved = context.run_swap_pass(exam_order);
     }
     if (!pass_improved) {
       break;

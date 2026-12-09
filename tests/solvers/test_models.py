@@ -502,8 +502,8 @@ def test_guided_prob_reactive_tenure_and_auto_cooling_rate_defaults_and_copying(
     tabu_custom.reactive_tenure = False
     assert tabu_copy.reactive_tenure is True
 
-    sa_auto_cool = solvers.SaParams(cooling_rate=None)
-    assert sa_auto_cool.cooling_rate is None
-    sa_copy = copy.copy(sa_auto_cool)
-    sa_auto_cool.cooling_rate = 0.95
+    auto_cooling_sa_params = solvers.SaParams(cooling_rate=None)
+    assert auto_cooling_sa_params.cooling_rate is None
+    sa_copy = copy.copy(auto_cooling_sa_params)
+    auto_cooling_sa_params.cooling_rate = 0.95
     assert sa_copy.cooling_rate is None

@@ -6,6 +6,10 @@
 
 All C++ and Python code must use clear, unabbreviated identifiers (for example, `index` instead of `idx`, `iteration` instead of `it`/`iter`, `elapsed_seconds` instead of `el`, `penalty` instead of `pen`, `callback` instead of `cb`, `history` instead of `hist`, `point` instead of `pt`, `feasible_slots` instead of `out`), keeping only established domain acronyms (`aco`, `cetp`) and existing public Python parameter names consistent.
 
+For explicit 64-bit signed integers in C++, use `std::int64_t` (from `<cstdint>`) instead of `long long`.
+
+For explicit scalar numeric conversions in C++ (such as `int`, `double`, `std::size_t`), prefer functional-style casts (`int(value)`, `double(value)`) over `static_cast<int>(value)` or `static_cast<double>(value)`. Reserve `static_cast` for non-trivial or non-scalar conversions (such as enum, pointer, or multi-word type conversions where functional notation is invalid or unclear).
+
 Within `solvers/src/`, solver and domain code must prefer internal utilities and containers from `solvers/src/utils/` (`Vector`, `Span`, `Matrix`, `JaggedArray`, `CsrMatrix`, `AvailableSet`, `make_random_engine`, `random_int`, `random_int_inclusive`, `random_double`) over raw STL equivalents (`std::vector`, `std::span`, `std::uniform_int_distribution`, `std::uniform_real_distribution`). When a new general-purpose primitive is needed (such as inclusive integer sampling), extend `solvers/src/utils/` rather than bypassing it with direct STL calls.
 
 Every C++ header and source file under `solvers/src/` must build under `COMPILE_WARNING_AS_ERROR ON`, format per `solvers/.clang-format`, and pass `solvers/.clangd` with zero diagnostics (`-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Wold-style-cast -Wnon-virtual-dtor -Wuninitialized -Werror`, strict `UnusedIncludes`/`MissingIncludes`, and all enabled `clang-tidy` checks including `bugprone-easily-swappable-parameters` and `cppcoreguidelines-avoid-magic-numbers`).

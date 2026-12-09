@@ -26,7 +26,6 @@ struct LateAcceptanceState {
   // NOLINTBEGIN(*-non-private-*)
   Vector<double> fitness_history;
   int64_t valid_steps = 0;
-  double best_seen_penalty = 0.0;
   int64_t stagnation_steps = 0;
   // NOLINTEND(*-non-private-*)
 };
@@ -74,8 +73,6 @@ void restart_from_incumbent(
       random_engine
   );
   acceptance_state.fitness_history.assign(params.history_length(), state.penalty());
-  acceptance_state.best_seen_penalty =
-      std::min(acceptance_state.best_seen_penalty, state.penalty());
   acceptance_state.stagnation_steps = 0;
 }
 
@@ -83,7 +80,7 @@ void restart_from_incumbent(
     SlotState& state,
     LateAcceptanceState& acceptance_state,
     const Params& params,
-    bool accepted,
+    bool improved,
     const SearchRun& run,
     std::mt19937& random_engine
 ) -> bool {
@@ -91,9 +88,7 @@ void restart_from_incumbent(
   if (!restart_patience.has_value()) {
     return false;
   }
-  const double tolerance = SearchRun::improvement_tolerance(acceptance_state.best_seen_penalty);
-  if (accepted && state.penalty() < (acceptance_state.best_seen_penalty - tolerance)) {
-    acceptance_state.best_seen_penalty = state.penalty();
+  if (improved) {
     acceptance_state.stagnation_steps = 0;
     return false;
   }
@@ -132,21 +127,22 @@ auto improve(
           SlotState& state,
           const std::optional<NeighborhoodMove>& move,
           int64_t,
+          std::mt19937&,
+          const SearchRun&
+      ) -> bool {
+        if (acceptance_state.fitness_history.empty()) {
+          acceptance_state.fitness_history.assign(params.history_length(), state.penalty());
+        }
+        return apply_late_acceptance_move(state, acceptance_state, params.history_length(), move);
+      },
+      [&acceptance_state, &params](
+          SlotState& state,
+          int64_t,
+          bool improved,
           std::mt19937& random_engine,
           const SearchRun& run
       ) -> bool {
-        if (acceptance_state.fitness_history.empty()) {
-          acceptance_state.best_seen_penalty = state.penalty();
-          acceptance_state.fitness_history.assign(
-              params.history_length(),
-              acceptance_state.best_seen_penalty
-          );
-        }
-        const bool accepted =
-            apply_late_acceptance_move(state, acceptance_state, params.history_length(), move);
-        const bool restarted =
-            restart_if_stagnated(state, acceptance_state, params, accepted, run, random_engine);
-        return accepted || restarted;
+        return restart_if_stagnated(state, acceptance_state, params, improved, run, random_engine);
       }
   );
 }

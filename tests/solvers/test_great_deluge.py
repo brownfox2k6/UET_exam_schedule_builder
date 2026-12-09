@@ -206,7 +206,7 @@ def test_gd_rejects_overflowed_initial_water_level():
 
 def test_gd_callback_only_mode_decays_water_level_and_escapes():
     exams, problem = _build_local_minimum_pair()
-    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
 
     result = solvers.improve_slots_gd(
         problem,
@@ -218,7 +218,7 @@ def test_gd_callback_only_mode_decays_water_level_and_escapes():
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
         callback=lambda iteration, _elapsed, _penalty: iteration < 2500,
     )
@@ -294,3 +294,32 @@ def test_gd_reheat_with_unit_initial_level_factor_and_guided_prob(large_problem_
             problem, exams, result.schedule, helper_params.eval.penalty_decay_base
         )
     )
+
+
+def test_great_deluge_handles_zero_initial_penalty_with_reheat():
+    rooms = [solvers.Room("R0", 20)]
+    exams = [
+        solvers.Exam("E0", 5, [solvers.ExamSection("S0", ["u0"], ["R0"])], [0, DAY]),
+        solvers.Exam(
+            "E1", 5, [solvers.ExamSection("S1", ["u1"], ["R0"])], [DAY, 2 * DAY]
+        ),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    result = solvers.improve_slots_gd(
+        problem,
+        [0, 1],
+        solvers.GdParams(
+            num_iters=50,
+            initial_level_factor=1.2,
+            final_level_factor=0.5,
+            reheat_patience=10,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        solvers.EvalParams(),
+        base_seed=42,
+    )
+    assert result.found
+    assert result.iterations == 50
+    assert result.penalty == pytest.approx(0.0)
+    assert_valid_schedule(problem, exams, result.schedule)

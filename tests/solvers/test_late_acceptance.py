@@ -196,7 +196,7 @@ def test_lahc_zero_iterations_returns_initial_schedule_without_searching():
 
 def test_lahc_restart_patience_escapes_local_minimum_starting_inside_basin():
     exams, problem = _build_funnel_local_minimum_problem()
-    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
     local_minimum_schedule = [2, 3, 5, 0]
 
     # Starting directly inside the strict local minimum with restart_patience enabled perturbs
@@ -211,7 +211,7 @@ def test_lahc_restart_patience_escapes_local_minimum_starting_inside_basin():
             prob_kempe=0.0,
             restart_patience=30,
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
     )
     assert restarted.found
@@ -237,7 +237,7 @@ def test_lahc_restart_respects_disabled_kempe_moves():
         solvers.Exam("E3", 6, [solvers.ExamSection("S3", ["s23"], codes)], [10 * DAY]),
     ]
     problem = solvers.ProblemData(exams, rooms)
-    eval_params = solvers.EvalParams()
+    evaluation_params = solvers.EvalParams()
 
     result = solvers.improve_slots_lahc(
         problem,
@@ -250,9 +250,37 @@ def test_lahc_restart_respects_disabled_kempe_moves():
             restart_patience=20,
             guided_prob=0.5,
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
     )
     assert result.found
     assert result.schedule == [1, 0, 1, 2]
+    assert_valid_schedule(problem, exams, result.schedule)
+
+
+def test_late_acceptance_handles_zero_initial_penalty_with_restart():
+    rooms = [solvers.Room("R0", 20)]
+    exams = [
+        solvers.Exam("E0", 5, [solvers.ExamSection("S0", ["u0"], ["R0"])], [0, DAY]),
+        solvers.Exam(
+            "E1", 5, [solvers.ExamSection("S1", ["u1"], ["R0"])], [DAY, 2 * DAY]
+        ),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    result = solvers.improve_slots_lahc(
+        problem,
+        [0, 1],
+        solvers.LahcParams(
+            num_iters=50,
+            history_length=10,
+            restart_patience=10,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        solvers.EvalParams(),
+        base_seed=42,
+    )
+    assert result.found
+    assert result.iterations == 50
+    assert result.penalty == pytest.approx(0.0)
     assert_valid_schedule(problem, exams, result.schedule)

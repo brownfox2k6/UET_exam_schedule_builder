@@ -22,7 +22,6 @@ namespace cetp::slots::great_deluge {
 namespace {
 
 constexpr double FALLBACK_DECAY_RATE = 0.9995;
-constexpr double MIN_PROGRESS_SPAN = 1e-12;
 constexpr double MIN_REHEAT_MULTIPLIER = 1.05;
 
 struct DelugeState {
@@ -33,7 +32,8 @@ struct DelugeState {
   double segment_start_level = 0.0;
   double segment_start_progress = 0.0;
   double fallback_water_level = 0.0;
-  double best_seen_penalty = 0.0;
+  double last_water_level = 0.0;
+  double last_progress = 0.0;
   int64_t stagnation_steps = 0;
   // NOLINTEND(*-non-private-*)
 };
@@ -43,15 +43,6 @@ struct WaterLevelQuery {
   double progress = 0.0;
   double decay_exponent = 1.0;
   bool has_horizon = true;
-  // NOLINTEND(*-non-private-*)
-};
-
-struct ReheatUpdate {
-  // NOLINTBEGIN(*-non-private-*)
-  double new_penalty = 0.0;
-  double water_level = 0.0;
-  double progress = 0.0;
-  bool accepted = false;
   // NOLINTEND(*-non-private-*)
 };
 
@@ -66,7 +57,6 @@ void ensure_initialized(DelugeState& deluge, const Params& params, double initia
   }
   deluge.segment_start_level = deluge.initial_level;
   deluge.fallback_water_level = deluge.initial_level;
-  deluge.best_seen_penalty = initial_penalty;
   deluge.initialized = true;
 }
 
@@ -75,9 +65,8 @@ void ensure_initialized(DelugeState& deluge, const Params& params, double initia
   if (!query.has_horizon) {
     return deluge.fallback_water_level;
   }
-  const double remaining_span = std::max(MIN_PROGRESS_SPAN, 1.0 - deluge.segment_start_progress);
   const double local_progress =
-      std::clamp((query.progress - deluge.segment_start_progress) / remaining_span, 0.0, 1.0);
+      normalize_segment_progress(query.progress, deluge.segment_start_progress);
   const double decay_factor = query.decay_exponent == 1.0
                                   ? (1.0 - local_progress)
                                   : std::pow(1.0 - local_progress, query.decay_exponent);
@@ -104,14 +93,17 @@ void ensure_initialized(DelugeState& deluge, const Params& params, double initia
   return false;
 }
 
-void update_deluge_reheat(DelugeState& deluge, const Params& params, ReheatUpdate update) {
+void update_deluge_reheat(
+    DelugeState& deluge,
+    const Params& params,
+    bool improved,
+    double best_penalty
+) {
   const std::optional<int> reheat_patience = params.reheat_patience();
   if (!reheat_patience.has_value()) {
     return;
   }
-  const double tolerance = SearchRun::improvement_tolerance(deluge.best_seen_penalty);
-  if (update.accepted && update.new_penalty < (deluge.best_seen_penalty - tolerance)) {
-    deluge.best_seen_penalty = update.new_penalty;
+  if (improved) {
     deluge.stagnation_steps = 0;
     return;
   }
@@ -121,10 +113,10 @@ void update_deluge_reheat(DelugeState& deluge, const Params& params, ReheatUpdat
   }
   const double reheat_multiplier = std::max(params.initial_level_factor(), MIN_REHEAT_MULTIPLIER);
   const double reheat_level =
-      std::max(update.water_level, deluge.best_seen_penalty * reheat_multiplier);
+      std::max(deluge.last_water_level, best_penalty * reheat_multiplier);
   if (std::isfinite(reheat_level)) {
     deluge.segment_start_level = reheat_level;
-    deluge.segment_start_progress = update.progress;
+    deluge.segment_start_progress = deluge.last_progress;
     deluge.fallback_water_level = reheat_level;
   }
   deluge.stagnation_steps = 0;
@@ -171,6 +163,8 @@ auto improve(
              .decay_exponent = params.decay_exponent(),
              .has_horizon = has_horizon}
         );
+        deluge.last_water_level = water_level;
+        deluge.last_progress = progress;
 
         const bool accepted =
             try_accept_deluge_move(state, move, water_level, params.flexibility());
@@ -179,15 +173,17 @@ auto improve(
               deluge.final_level
               + ((deluge.fallback_water_level - deluge.final_level) * FALLBACK_DECAY_RATE);
         }
-        update_deluge_reheat(
-            deluge,
-            params,
-            {.new_penalty = state.penalty(),
-             .water_level = water_level,
-             .progress = progress,
-             .accepted = accepted}
-        );
         return accepted;
+      },
+      [&deluge, &params](
+          SlotState&,
+          int64_t,
+          bool improved,
+          std::mt19937&,
+          const SearchRun& run
+      ) -> bool {
+        update_deluge_reheat(deluge, params, improved, run.best_penalty());
+        return false;
       }
   );
 }

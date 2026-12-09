@@ -27,12 +27,12 @@ namespace cetp::slots::aco {
 namespace {
 
 constexpr int COLONY_RNG_STREAM = -1;
-// NOLINTBEGIN(*-magic-numbers)
+constexpr double HYBRID_LOCAL_SEARCH_PROB_1_MOVE = 0.7;
+constexpr double HYBRID_LOCAL_SEARCH_PROB_KEMPE = 0.15;
 constexpr MoveProbabilities HYBRID_LOCAL_SEARCH_MOVE_PROBABILITIES{
-    .prob_1_move = 0.7,
-    .prob_kempe = 0.15,
+    .prob_1_move = HYBRID_LOCAL_SEARCH_PROB_1_MOVE,
+    .prob_kempe = HYBRID_LOCAL_SEARCH_PROB_KEMPE,
 };
-// NOLINTEND(*-magic-numbers)
 
 // Per-ant mutable state and reusable scratch buffers so OpenMP threads never share or reallocate
 // per-slot arrays across iterations.
@@ -140,24 +140,38 @@ private:
     }
   }
 
-  // Scores each available slot in log-space (`alpha * log(tau) + beta * log(eta)`) and applies the
-  // log-sum-exp shift before `exp()` to preserve exact probabilities without overflow or underflow.
+  // Scores each available slot in log-space (`alpha * log(tau) - beta * log1p(delta)`) and applies
+  // the log-sum-exp shift before `exp()` to preserve exact probabilities without overflow or
+  // underflow, falling back to uniform weights if extreme parameters make all log-weights
+  // non-finite.
   [[nodiscard]] auto score_available_slots(
       AntWorker& worker,
       int exam,
       Span<const int> available_slots
   ) const -> double {
+    const double alpha = params_.alpha();
+    const double beta = params_.beta();
     auto max_log_weight = double(-INFINITY);
     for (int slot : available_slots) {
       const double delta = worker.state.delta_penalty(exam, slot);
       worker.slot_delta_penalties[slot] = delta;
 
-      const double eta = 1.0 / (1.0 + delta);     // heuristic
-      const double tau = pheromone_[exam, slot];  // pheromone
-      const double log_weight =
-          (params_.alpha() * std::log(tau)) + (params_.beta() * std::log(eta));
+      double log_weight = 0.0;
+      if (alpha > 0.0) {
+        log_weight += alpha * std::log(pheromone_[exam, slot]);
+      }
+      if (beta > 0.0) {
+        log_weight -= beta * std::log1p(std::max(0.0, delta));
+      }
       worker.slot_weights[slot] = log_weight;
       max_log_weight = std::max(max_log_weight, log_weight);
+    }
+
+    if (!std::isfinite(max_log_weight)) {
+      for (int slot : available_slots) {
+        worker.slot_weights[slot] = 1.0;
+      }
+      return double(available_slots.size());
     }
 
     double total_weight = 0.0;
@@ -222,12 +236,11 @@ private:
       if (run.clock().is_expired()) {
         return true;
       }
-      const std::optional<NeighborhoodMove> move =
-          sample_neighborhood_move(
-              state,
-              HYBRID_LOCAL_SEARCH_MOVE_PROBABILITIES,
-              colony_random_engine_
-          );
+      const std::optional<NeighborhoodMove> move = sample_neighborhood_move(
+          state,
+          HYBRID_LOCAL_SEARCH_MOVE_PROBABILITIES,
+          colony_random_engine_
+      );
       const double tolerance = SearchRun::improvement_tolerance(state.penalty());
       if (move.has_value() && move->delta < -tolerance) {
         apply_neighborhood_move(state, *move);

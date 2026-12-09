@@ -36,19 +36,25 @@ constexpr int REACTIVE_TENURE_CAP_MULTIPLIER = 4;
 constexpr int MIN_REACTIVE_DECAY_WINDOW = 20;
 constexpr size_t MAX_REACTIVE_HISTORY = 4096;
 
+constexpr unsigned HIGH_WORD_SHIFT = 32U;
+constexpr uint64_t SPLITMIX_GAMMA = 0x9e3779b97f4a7c15ULL;
+constexpr unsigned SPLITMIX_SHIFT_1 = 30U;
+constexpr uint64_t SPLITMIX_MULTIPLIER_1 = 0xbf58476d1ce4e5b9ULL;
+constexpr unsigned SPLITMIX_SHIFT_2 = 27U;
+constexpr uint64_t SPLITMIX_MULTIPLIER_2 = 0x94d049bb133111ebULL;
+constexpr unsigned SPLITMIX_SHIFT_3 = 31U;
+
 [[nodiscard]] auto saturating_multiply(int value, int multiplier) noexcept -> int {
   const int limit = std::numeric_limits<int>::max() / multiplier;
-  return std::min(value, limit) * multiplier;
+  return value > limit ? std::numeric_limits<int>::max() : value * multiplier;
 }
 
 [[nodiscard]] auto mix_exam_slot(int exam, int slot) noexcept -> uint64_t {
-  // NOLINTBEGIN(*-magic-numbers)
-  uint64_t value = (uint64_t(uint32_t(exam)) << 32) ^ uint64_t(uint32_t(slot));
-  value += 0x9e3779b97f4a7c15ULL;
-  value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
-  value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
-  return value ^ (value >> 31);
-  // NOLINTEND(*-magic-numbers)
+  uint64_t value = (uint64_t(uint32_t(exam)) << HIGH_WORD_SHIFT) ^ uint64_t(uint32_t(slot));
+  value += SPLITMIX_GAMMA;
+  value = (value ^ (value >> SPLITMIX_SHIFT_1)) * SPLITMIX_MULTIPLIER_1;
+  value = (value ^ (value >> SPLITMIX_SHIFT_2)) * SPLITMIX_MULTIPLIER_2;
+  return value ^ (value >> SPLITMIX_SHIFT_3);
 }
 
 [[nodiscard]] auto hash_schedule(const Vector<int>& assigned_slots) noexcept -> uint64_t {
@@ -57,6 +63,11 @@ constexpr size_t MAX_REACTIVE_HISTORY = 4096;
     digest ^= mix_exam_slot(exam, assigned_slots[exam]);
   }
   return digest;
+}
+
+[[nodiscard]] auto clamp_rounded_int(double value, int lower, int upper) noexcept -> int {
+  const int64_t rounded = std::llround(value);
+  return int(std::clamp(rounded, int64_t(lower), int64_t(upper)));
 }
 
 class ReactiveTenure {
@@ -75,8 +86,8 @@ public:
         current_max_(double(params.max_tenure())) {}
 
   [[nodiscard]] auto sample_tenure(std::mt19937& random_engine) const -> int {
-    const int low = std::clamp(int(std::lround(current_min_)), base_min_, upper_cap_);
-    const int high = std::clamp(int(std::lround(current_max_)), low, upper_cap_);
+    const int low = clamp_rounded_int(current_min_, base_min_, upper_cap_);
+    const int high = clamp_rounded_int(current_max_, low, upper_cap_);
     return random_int_inclusive(random_engine, low, high);
   }
 
@@ -132,23 +143,60 @@ private:
   std::unordered_map<uint64_t, int64_t> last_seen_;
 };
 
+struct CandidateChoice {
+  // NOLINTBEGIN(*-non-private-*)
+  std::optional<NeighborhoodMove> move;
+  SlotState::KempeChain kempe_chain;
+  int tie_count = 0;
+  // NOLINTEND(*-non-private-*)
+
+  void reset() noexcept {
+    move.reset();
+    tie_count = 0;
+  }
+
+  void record_winner(const SlotState& state, const NeighborhoodMove& candidate) {
+    move = candidate;
+    if (candidate.kind == MoveKind::KEMPE_CHAIN) {
+      state.copy_prepared_kempe_chain(kempe_chain);
+    }
+    tie_count = 1;
+  }
+
+  void consider_tie(
+      const SlotState& state,
+      const NeighborhoodMove& candidate,
+      std::mt19937& random_engine
+  ) {
+    ++tie_count;
+    if (random_int(random_engine, 0, tie_count) == 0) {
+      move = candidate;
+      if (candidate.kind == MoveKind::KEMPE_CHAIN) {
+        state.copy_prepared_kempe_chain(kempe_chain);
+      }
+    }
+  }
+};
+
 struct SelectionState {
   // NOLINTBEGIN(*-non-private-*)
-  std::optional<NeighborhoodMove> best;
-  SlotState::KempeChain best_kempe_chain;
-  int tie_count = 0;
-
-  std::optional<NeighborhoodMove> fallback;
-  SlotState::KempeChain fallback_kempe_chain;
+  CandidateChoice best;
+  CandidateChoice fallback;
   int64_t fallback_expiry = INT64_MAX;
-  int fallback_tie_count = 0;
   // NOLINTEND(*-non-private-*)
+
+  void reset() noexcept {
+    best.reset();
+    fallback.reset();
+    fallback_expiry = INT64_MAX;
+  }
 };
 
 struct SearchContext {
   // NOLINTBEGIN(*-non-private-*, cppcoreguidelines-avoid-const-or-ref-data-members)
   SlotState& state;
   const Matrix<int64_t>& tabu_until;
+  SearchRun& run;
   std::mt19937& random_engine;
   int64_t iteration = 0;
   double best_penalty = 0.0;
@@ -194,23 +242,13 @@ void consider_admissible(
     std::mt19937& random_engine
 ) {
   const double tolerance = SearchRun::improvement_tolerance(state.penalty());
-  auto accept_best = [&]() -> void {
-    selection.best = candidate;
-    if (candidate.kind == MoveKind::KEMPE_CHAIN) {
-      state.copy_prepared_kempe_chain(selection.best_kempe_chain);
-    }
-  };
-
-  if (!selection.best.has_value() || candidate.delta < (selection.best->delta - tolerance)) {
-    accept_best();
-    selection.tie_count = 1;
+  if (!selection.best.move.has_value()
+      || candidate.delta < (selection.best.move->delta - tolerance)) {
+    selection.best.record_winner(state, candidate);
     return;
   }
-  if (std::abs(candidate.delta - selection.best->delta) <= tolerance) {
-    ++selection.tie_count;
-    if (random_int(random_engine, 0, selection.tie_count) == 0) {
-      accept_best();
-    }
+  if (std::abs(candidate.delta - selection.best.move->delta) <= tolerance) {
+    selection.best.consider_tie(state, candidate, random_engine);
   }
 }
 
@@ -222,28 +260,18 @@ void consider_fallback(
     std::mt19937& random_engine
 ) {
   const double tolerance = SearchRun::improvement_tolerance(state.penalty());
-  auto accept_fallback = [&]() -> void {
-    selection.fallback = candidate;
-    selection.fallback_expiry = expiry;
-    if (candidate.kind == MoveKind::KEMPE_CHAIN) {
-      state.copy_prepared_kempe_chain(selection.fallback_kempe_chain);
-    }
-  };
-
-  const bool strictly_better = !selection.fallback.has_value() || expiry < selection.fallback_expiry
-                               || (expiry == selection.fallback_expiry
-                                   && candidate.delta < (selection.fallback->delta - tolerance));
+  const bool strictly_better =
+      !selection.fallback.move.has_value() || expiry < selection.fallback_expiry
+      || (expiry == selection.fallback_expiry
+          && candidate.delta < (selection.fallback.move->delta - tolerance));
   if (strictly_better) {
-    accept_fallback();
-    selection.fallback_tie_count = 1;
+    selection.fallback.record_winner(state, candidate);
+    selection.fallback_expiry = expiry;
     return;
   }
   if (expiry == selection.fallback_expiry
-      && std::abs(candidate.delta - selection.fallback->delta) <= tolerance) {
-    ++selection.fallback_tie_count;
-    if (random_int(random_engine, 0, selection.fallback_tie_count) == 0) {
-      accept_fallback();
-    }
+      && std::abs(candidate.delta - selection.fallback.move->delta) <= tolerance) {
+    selection.fallback.consider_tie(state, candidate, random_engine);
   }
 }
 
@@ -257,7 +285,7 @@ void evaluate_candidate(
     consider_admissible(context.state, selection, candidate, context.random_engine);
     return;
   }
-  if (!selection.best.has_value()) {
+  if (!selection.best.move.has_value()) {
     consider_fallback(context.state, selection, candidate, expiry, context.random_engine);
   }
 }
@@ -265,6 +293,9 @@ void evaluate_candidate(
 void select_exhaustive_1_move(const SearchContext& context, SelectionState& selection) {
   const SlotState& state = context.state;
   for (int exam : state.problem().exams()) {
+    if (context.run.check_budget()) {
+      return;
+    }
     const int current_slot = state.assigned_slot(exam);
     for (int new_slot : state.conflict_free_slots(exam)) {
       if (new_slot != current_slot && state.can_fit_capacity(exam, new_slot)) {
@@ -289,6 +320,9 @@ void select_sampled_move(
   const int max_attempts = saturating_multiply(target_candidates, MAX_SAMPLE_ATTEMPT_MULTIPLIER);
   int feasible_found = 0;
   for (int attempt = 0; attempt < max_attempts && feasible_found < target_candidates; ++attempt) {
+    if (context.run.check_budget()) {
+      return;
+    }
     const std::optional<NeighborhoodMove> candidate =
         sample_neighborhood_move(context.state, params.move_probabilities(), context.random_engine);
     if (candidate.has_value()) {
@@ -303,11 +337,7 @@ void select_best_candidate(
     const Params& params,
     SelectionState& selection
 ) {
-  selection.best.reset();
-  selection.tie_count = 0;
-  selection.fallback.reset();
-  selection.fallback_expiry = INT64_MAX;
-  selection.fallback_tie_count = 0;
+  selection.reset();
   if (params.candidate_list_size() == 0) {
     select_exhaustive_1_move(context, selection);
     return;
@@ -366,6 +396,7 @@ struct TabuRunContext {
     return {
         .state = state,
         .tabu_until = tabu_until,
+        .run = run,
         .random_engine = random_engine,
         .iteration = iteration,
         .best_penalty = run.best_penalty(),
@@ -373,25 +404,28 @@ struct TabuRunContext {
   }
 
   [[nodiscard]] auto commit_selection(const SelectionState& selection, int64_t iteration) -> bool {
-    const NeighborhoodMove* chosen = nullptr;
-    const SlotState::KempeChain* chosen_chain = nullptr;
-    if (selection.best.has_value()) {
-      chosen = &*selection.best;
-      chosen_chain = &selection.best_kempe_chain;
-    } else if (selection.fallback.has_value()) {
-      chosen = &*selection.fallback;
-      chosen_chain = &selection.fallback_kempe_chain;
+    const CandidateChoice* chosen = nullptr;
+    if (selection.best.move.has_value()) {
+      chosen = &selection.best;
+    } else if (selection.fallback.move.has_value()) {
+      chosen = &selection.fallback;
     }
     if (chosen == nullptr) {
       return false;
     }
     const int tenure = reactive_tenure.sample_tenure(random_engine);
-    apply_chosen_move(state, tabu_until, *chosen, *chosen_chain, iteration + int64_t(tenure));
+    apply_chosen_move(
+        state,
+        tabu_until,
+        *chosen->move,
+        chosen->kempe_chain,
+        iteration + int64_t(tenure)
+    );
     reactive_tenure.observe(state.assigned_slots(), iteration);
     return run.record_candidate(state);
   }
 
-  void diversify_from_incumbent() {
+  void diversify_from_incumbent(int64_t iteration) {
     if (run.has_incumbent()) {
       state.load(run.best_schedule());
     }
@@ -408,9 +442,10 @@ struct TabuRunContext {
         },
         random_engine
     );
+    reactive_tenure.observe(state.assigned_slots(), iteration);
   }
 
-  [[nodiscard]] auto diversify_if_stagnated(bool improved) -> bool {
+  [[nodiscard]] auto diversify_if_stagnated(bool improved, int64_t iteration) -> bool {
     const std::optional<int> patience = params.diversification_patience();
     if (!patience.has_value()) {
       return improved;
@@ -423,7 +458,7 @@ struct TabuRunContext {
     if (stagnation_iterations < *patience) {
       return false;
     }
-    diversify_from_incumbent();
+    diversify_from_incumbent(iteration);
     stagnation_iterations = 0;
     return run.record_candidate(state);
   }
@@ -441,6 +476,7 @@ void run_tabu_loop(
   }
   Matrix<int64_t> tabu_until(problem.num_exams, problem.num_slots, 0);
   ReactiveTenure reactive_tenure(params, problem.num_exams);
+  reactive_tenure.observe(state.assigned_slots(), 0);
   SelectionState selection;
   TabuRunContext run_context{
       .state = state,
@@ -459,9 +495,12 @@ void run_tabu_loop(
     }
 
     select_best_candidate(run_context.make_search_context(iteration), params, selection);
+    if (run.stopped_early()) {
+      break;
+    }
 
     bool improved = run_context.commit_selection(selection, iteration);
-    improved = run_context.diversify_if_stagnated(improved);
+    improved = run_context.diversify_if_stagnated(improved, iteration);
     if (!run.step_iteration(improved)) {
       break;
     }

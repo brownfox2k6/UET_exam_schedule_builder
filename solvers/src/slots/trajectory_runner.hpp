@@ -22,11 +22,13 @@
 
 namespace cetp::slots {
 
+constexpr int DEFAULT_TRAJECTORY_CLOCK_CHECK_MASK = 255;
+constexpr int DEFAULT_TRAJECTORY_CALLBACK_POLL_MASK = 1023;
+
 /** Shared default polling masks for single-move trajectory improvers (1024-step UI poll). */
-// NOLINTNEXTLINE(*-magic-numbers)
 inline constexpr PollingOptions DEFAULT_TRAJECTORY_POLLING{
-    .clock_check_mask = 255,
-    .callback_poll_mask = 1023,
+    .clock_check_mask = DEFAULT_TRAJECTORY_CLOCK_CHECK_MASK,
+    .callback_poll_mask = DEFAULT_TRAJECTORY_CALLBACK_POLL_MASK,
 };
 
 /**
@@ -70,12 +72,26 @@ concept SingleMoveStepPolicy = requires(
   { policy(state, move, iteration, random_engine, run) } -> std::convertible_to<bool>;
 };
 
+/** Post-step hook invoked after `SearchRun::record_candidate(state)` with exact `improved`. */
+template <typename PostStepPolicy>
+concept SingleMovePostStepPolicy = requires(
+    PostStepPolicy& policy,
+    SlotState& state,
+    int64_t iteration,
+    bool improved,
+    std::mt19937& random_engine,
+    const SearchRun& run
+) {
+  { policy(state, iteration, improved, random_engine, run) } -> std::convertible_to<bool>;
+};
+
 /**
  * Runs a standard single-move trajectory metaheuristic loop: checks budget, samples a
- * neighborhood move, delegates acceptance and per-step state updates to `step_policy`, records
- * new best incumbents, and advances `SearchRun` telemetry.
+ * neighborhood move, delegates acceptance to `step_policy`, records new best incumbents, runs
+ * `post_step_policy` with the exact improvement flag (re-recording if the hook perturbs `state`),
+ * and advances `SearchRun` telemetry.
  */
-template <SingleMoveStepPolicy StepPolicy>
+template <SingleMoveStepPolicy StepPolicy, SingleMovePostStepPolicy PostStepPolicy>
 [[nodiscard]] auto run_single_move_trajectory(
     const ProblemData& problem,
     const Vector<int>& schedule,
@@ -87,6 +103,7 @@ template <SingleMoveStepPolicy StepPolicy>
     const SlotProgressCallback& callback,
     std::string_view parameter_label,
     StepPolicy step_policy,
+    PostStepPolicy post_step_policy,
     PollingOptions polling = DEFAULT_TRAJECTORY_POLLING
 ) -> SlotResult {
   validate_stopping_condition(num_iters.has_value(), budget, bool(callback), parameter_label);
@@ -107,7 +124,10 @@ template <SingleMoveStepPolicy StepPolicy>
           const std::optional<NeighborhoodMove> move =
               sample_neighborhood_move(state, probabilities, random_engine);
           const bool accepted = step_policy(state, move, iteration, random_engine, run);
-          const bool improved = accepted && run.record_candidate(state);
+          bool improved = accepted && run.record_candidate(state);
+          if (post_step_policy(state, iteration, improved, random_engine, run)) {
+            improved = run.record_candidate(state) || improved;
+          }
           if (!run.step_iteration(improved)) {
             break;
           }

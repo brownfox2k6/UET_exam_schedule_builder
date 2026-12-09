@@ -117,7 +117,9 @@ private:
 
   void invalidate_prepared_kempe() noexcept;
   void rebuild_delta_table();
-  void update_delta_table_for_exam(int exam, int slot, double sign);
+  enum class DeltaDirection : int8_t { ADD = 1, REMOVE = -1 };
+
+  void update_delta_table_for_exam(int exam, int slot, DeltaDirection direction);
   void update_slot_tightness(int slot, int pool, SlotLoad previous_load, SlotLoad new_load);
   void place_exam(int exam, int slot);
   void remove_exam(int exam);

@@ -15,6 +15,17 @@
 
 namespace cetp::slots {
 
+constexpr double MIN_PROGRESS_SPAN = 1e-12;
+
+/** Normalizes `current_progress` within `[segment_start_progress, 1.0]` to `[0.0, 1.0]`. */
+[[nodiscard]] inline auto normalize_segment_progress(
+    double current_progress,
+    double segment_start_progress
+) noexcept -> double {
+  const double remaining_span = std::max(MIN_PROGRESS_SPAN, 1.0 - segment_start_progress);
+  return std::clamp((current_progress - segment_start_progress) / remaining_span, 0.0, 1.0);
+}
+
 /** Throttling bitmasks controlling wall-clock budget checks and progress callback polling. */
 struct PollingOptions {
   // NOLINTBEGIN(*-non-private-*)
@@ -101,7 +112,7 @@ public:
   /** Fraction of active time budget consumed so far, clamped to [0, 1] (0 if no time limit). */
   [[nodiscard]] auto time_progress() const noexcept -> double {
     if (const std::optional<double> limit = clock_.time_limit(); limit.has_value()) {
-      return std::clamp(last_elapsed_seconds_ / *limit, 0.0, 1.0);
+      return std::clamp(clock_.elapsed_seconds() / *limit, 0.0, 1.0);
     }
     return 0.0;
   }
@@ -116,7 +127,7 @@ public:
       fraction = double(iteration) / double(*max_iterations);
     }
     if (const std::optional<double> limit = clock_.time_limit(); limit.has_value()) {
-      fraction = std::max(fraction, last_elapsed_seconds_ / *limit);
+      fraction = std::max(fraction, clock_.elapsed_seconds() / *limit);
     }
     return std::clamp(fraction, 0.0, 1.0);
   }

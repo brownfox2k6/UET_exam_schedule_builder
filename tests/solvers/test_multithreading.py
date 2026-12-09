@@ -309,11 +309,11 @@ def test_concurrent_metaheuristics_share_problem_data_deterministically(
     shared_problem_and_schedule, improver, params
 ):
     problem, schedule = shared_problem_and_schedule
-    eval_params = solvers.EvalParams()
+    evaluation_params = solvers.EvalParams()
     seeds = [11, 22, 33, 44]
 
     def run(seed):
-        result = improver(problem, schedule, params, eval_params, base_seed=seed)
+        result = improver(problem, schedule, params, evaluation_params, base_seed=seed)
         return result.schedule, result.penalty, result.iterations
 
     expected = [run(seed) for seed in seeds]

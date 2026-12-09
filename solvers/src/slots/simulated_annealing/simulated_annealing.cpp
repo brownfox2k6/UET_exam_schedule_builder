@@ -22,7 +22,6 @@ namespace cetp::slots::simulated_annealing {
 namespace {
 
 constexpr int AUTO_TEMPERATURE_SAMPLES = 64;
-constexpr double MIN_PROGRESS_SPAN = 1e-12;
 constexpr double DEFAULT_FALLBACK_COOLING_RATE = 0.999;
 
 struct CoolingState {
@@ -124,12 +123,8 @@ struct CoolingState {
     double minimum_temperature,
     double current_time_progress
 ) -> double {
-  const double remaining_span = std::max(MIN_PROGRESS_SPAN, 1.0 - cooling.segment_start_progress);
-  const double local_progress = std::clamp(
-      (current_time_progress - cooling.segment_start_progress) / remaining_span,
-      0.0,
-      1.0
-  );
+  const double local_progress =
+      normalize_segment_progress(current_time_progress, cooling.segment_start_progress);
   const double log_temperature =
       cooling.segment_start_log_temperature
       + ((cooling.log_minimum_temperature - cooling.segment_start_log_temperature)
@@ -151,7 +146,7 @@ void update_temperature(
   }
   cooling.temperature =
       std::max(minimum_temperature, cooling.temperature * cooling.effective_cooling_rate);
-  if (has_time_limit) {
+  if (!params.cooling_rate().has_value() && has_time_limit) {
     const double time_temperature =
         compute_time_temperature(cooling, minimum_temperature, current_time_progress);
     cooling.temperature = std::min(cooling.temperature, time_temperature);
