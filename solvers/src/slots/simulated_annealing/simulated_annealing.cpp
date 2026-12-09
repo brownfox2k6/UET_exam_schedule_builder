@@ -73,33 +73,41 @@ struct CoolingState {
   return std::max(params.min_temp(), calibrated);
 }
 
-[[nodiscard]] auto resolve_cooling_rate(const Params& params, double effective_initial_temperature)
-    -> double {
+struct ReheatStep {
+  // NOLINTBEGIN(*-non-private-*)
+  bool improved = false;
+  double time_progress = 0.0;
+  int64_t remaining_iterations = 0;
+  // NOLINTEND(*-non-private-*)
+};
+
+[[nodiscard]] auto resolve_cooling_rate(
+    const Params& params,
+    double start_temperature,
+    int64_t remaining_iterations
+) -> double {
   if (params.cooling_rate().has_value()) {
     return *params.cooling_rate();
   }
-  const std::optional<int> max_iterations = params.num_iters();
   const double minimum_temperature = params.min_temp();
-  if (!max_iterations.has_value() || *max_iterations <= 0
-      || effective_initial_temperature <= minimum_temperature) {
+  if (remaining_iterations <= 0 || start_temperature <= minimum_temperature) {
     return DEFAULT_FALLBACK_COOLING_RATE;
   }
-  const double ratio = minimum_temperature / effective_initial_temperature;
-  const double derived = std::pow(ratio, 1.0 / double(*max_iterations));
+  const double ratio = minimum_temperature / start_temperature;
+  const double derived = std::pow(ratio, 1.0 / double(remaining_iterations));
   return std::isfinite(derived) ? std::clamp(derived, 0.0, 1.0) : DEFAULT_FALLBACK_COOLING_RATE;
 }
 
 [[nodiscard]] auto reheat_if_stagnated(
     CoolingState& cooling,
     const Params& params,
-    bool improved,
-    double current_time_progress
+    const ReheatStep& step
 ) -> bool {
   const std::optional<int> reheat_patience = params.reheat_patience();
   if (!reheat_patience.has_value()) {
     return false;
   }
-  if (improved) {
+  if (step.improved) {
     cooling.stagnation_steps = 0;
     return false;
   }
@@ -113,7 +121,11 @@ struct CoolingState {
       + ((cooling.effective_initial_temperature - minimum_temperature) * params.reheat_factor());
   cooling.temperature = std::max(cooling.temperature, reheated);
   cooling.segment_start_log_temperature = std::log(cooling.temperature);
-  cooling.segment_start_progress = current_time_progress;
+  cooling.segment_start_progress = step.time_progress;
+  if (!params.cooling_rate().has_value() && step.remaining_iterations > 0) {
+    cooling.effective_cooling_rate =
+        resolve_cooling_rate(params, cooling.temperature, step.remaining_iterations);
+  }
   cooling.stagnation_steps = 0;
   return true;
 }
@@ -167,15 +179,18 @@ void run_simulated_annealing_loop(
   const double effective_initial_temperature =
       params.auto_initial_temp() ? calibrate_initial_temperature(state, params, random_engine)
                                  : params.initial_temp();
+  const int64_t initial_iterations = max_iterations.has_value() ? int64_t(*max_iterations) : 0;
   CoolingState cooling{
       .effective_initial_temperature = effective_initial_temperature,
-      .effective_cooling_rate = resolve_cooling_rate(params, effective_initial_temperature),
+      .effective_cooling_rate =
+          resolve_cooling_rate(params, effective_initial_temperature, initial_iterations),
       .log_minimum_temperature = std::log(params.min_temp()),
       .temperature = effective_initial_temperature,
       .segment_start_log_temperature = std::log(effective_initial_temperature),
   };
 
   const bool has_time_limit = run.clock().time_limit().has_value();
+  const bool uses_time_cooling = !params.cooling_rate().has_value() && has_time_limit;
 
   for (int64_t iteration = 0; !max_iterations.has_value() || iteration < *max_iterations;
        ++iteration) {
@@ -196,8 +211,17 @@ void run_simulated_annealing_loop(
       break;
     }
 
-    const double current_time_progress = has_time_limit ? run.time_progress() : 0.0;
-    if (!reheat_if_stagnated(cooling, params, improved, current_time_progress)) {
+    const double current_time_progress = uses_time_cooling ? run.time_progress() : 0.0;
+    const int64_t remaining_iterations =
+        max_iterations.has_value()
+            ? std::max<int64_t>(0, int64_t(*max_iterations) - (iteration + 1))
+            : 0;
+    const ReheatStep reheat_step{
+        .improved = improved,
+        .time_progress = current_time_progress,
+        .remaining_iterations = remaining_iterations,
+    };
+    if (!reheat_if_stagnated(cooling, params, reheat_step)) {
       update_temperature(cooling, params, has_time_limit, current_time_progress);
     }
   }

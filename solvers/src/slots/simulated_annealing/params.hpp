@@ -154,14 +154,14 @@ public:
 
 private:
   // NOLINTBEGIN(*-magic-numbers)
-  std::optional<int> num_iters_ = 10'000;      // Max SA iterations (nullopt = budget-only)
-  double initial_temp_ = 100.0;                // Starting Metropolis temperature
-  std::optional<double> cooling_rate_ = 0.999; // Geometric factor (nullopt = auto from num_iters)
-  double min_temp_ = 1e-3;                     // Minimum temperature floor
-  bool auto_initial_temp_ = false;             // Calibrate initial_temp from positive delta samples
-  double initial_acceptance_prob_ = 0.8;       // Target acceptance probability for auto_initial_temp
-  std::optional<int> reheat_patience_;         // Non-improving steps before reheating (nullopt = off)
-  double reheat_factor_ = 0.5;                 // Fraction of initial_temp restored on reheat
+  std::optional<int> num_iters_ = 10'000;       // Max SA iterations (nullopt = budget-only)
+  double initial_temp_ = 100.0;                 // Starting Metropolis temperature
+  std::optional<double> cooling_rate_ = 0.999;  // Geometric factor (nullopt = auto from num_iters)
+  double min_temp_ = 1e-3;                      // Minimum temperature floor
+  bool auto_initial_temp_ = false;              // Calibrate initial_temp from positive deltas
+  double initial_acceptance_prob_ = 0.8;        // Target acceptance prob for auto_initial_temp
+  std::optional<int> reheat_patience_;          // Non-improving steps before reheat (nullopt = off)
+  double reheat_factor_ = 0.5;                  // Fraction of initial_temp restored on reheat
   MoveProbabilities move_probabilities_{.prob_1_move = 0.7, .prob_kempe = 0.15};
   // NOLINTEND(*-magic-numbers)
 };

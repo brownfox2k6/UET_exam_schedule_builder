@@ -142,8 +142,8 @@ private:
 
   // Scores each available slot in log-space (`alpha * log(tau) - beta * log1p(delta)`) and applies
   // the log-sum-exp shift before `exp()` to preserve exact probabilities without overflow or
-  // underflow, falling back to uniform weights if extreme parameters make all log-weights
-  // non-finite.
+  // underflow, falling back to uniform weights if extreme parameters produce any `NaN` log-weight
+  // or leave no finite log-weight.
   [[nodiscard]] auto score_available_slots(
       AntWorker& worker,
       int exam,
@@ -152,6 +152,7 @@ private:
     const double alpha = params_.alpha();
     const double beta = params_.beta();
     auto max_log_weight = double(-INFINITY);
+    bool has_nan_weight = false;
     for (int slot : available_slots) {
       const double delta = worker.state.delta_penalty(exam, slot);
       worker.slot_delta_penalties[slot] = delta;
@@ -163,21 +164,31 @@ private:
       if (beta > 0.0) {
         log_weight -= beta * std::log1p(std::max(0.0, delta));
       }
+      if (std::isnan(log_weight)) {
+        has_nan_weight = true;
+      }
       worker.slot_weights[slot] = log_weight;
       max_log_weight = std::max(max_log_weight, log_weight);
     }
 
-    if (!std::isfinite(max_log_weight)) {
+    const auto fallback_uniform = [&]() -> double {
       for (int slot : available_slots) {
         worker.slot_weights[slot] = 1.0;
       }
       return double(available_slots.size());
+    };
+
+    if (has_nan_weight || !std::isfinite(max_log_weight)) {
+      return fallback_uniform();
     }
 
     double total_weight = 0.0;
     for (int slot : available_slots) {
       worker.slot_weights[slot] = std::exp(worker.slot_weights[slot] - max_log_weight);
       total_weight += worker.slot_weights[slot];
+    }
+    if (!std::isfinite(total_weight) || total_weight <= 0.0) {
+      return fallback_uniform();
     }
     return total_weight;
   }

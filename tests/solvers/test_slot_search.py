@@ -609,6 +609,34 @@ def test_aco_log_space_weights_handle_extreme_parameters(tau_bounds, alpha, beta
         assert result.schedule == [0, 2]
 
 
+def test_aco_log_space_weights_handle_inf_minus_inf_nan():
+    exams = [
+        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
+        solvers.Exam(
+            "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [DAY, 30 * DAY]
+        ),
+    ]
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
+    aco = solvers.AcoParams()
+    aco.num_ants = 10
+    aco.num_iters = 5
+    aco.rho = 0.5
+    aco.set_tau_bounds(0.5, 2.0)
+    aco.alpha = 1e308
+    aco.beta = 1e308
+    eval_params = solvers.EvalParams()
+
+    result = solvers.solve_slots_aco(problem, aco, eval_params, base_seed=42)
+    assert result.found
+    assert isfinite(result.penalty)
+    assert_valid_schedule(problem, exams, result.schedule)
+    assert result.penalty == pytest.approx(
+        compute_exact_penalty(
+            problem, exams, result.schedule, eval_params.penalty_decay_base
+        )
+    )
+
+
 def test_aco_solves_tight_graph_coloring_with_multi_section_conflicts():
     rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
     codes = ["R0", "R1"]

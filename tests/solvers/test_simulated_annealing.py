@@ -321,6 +321,35 @@ def test_sa_auto_cooling_rate_none_and_guided_sampling():
     assert_valid_schedule(problem, exams, result.schedule)
 
 
+def test_sa_auto_cooling_retargets_after_reheat_without_time_limit():
+    exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
+    rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
+    problem = solvers.ProblemData(exams, rooms)
+    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots_sa(
+        problem,
+        [1, 2, 1, 2],
+        solvers.SaParams(
+            num_iters=1000,
+            initial_temp=20.0,
+            cooling_rate=None,
+            min_temp=1e-3,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+            reheat_patience=100,
+            reheat_factor=0.5,
+        ),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert result.found
+    assert result.iterations == 1000
+    assert result.schedule == [3, 0, 3, 0]
+    assert result.penalty == pytest.approx(7.5)
+    assert_valid_schedule(problem, exams, result.schedule)
+
+
 def test_simulated_annealing_respects_explicit_cooling_rate_with_time_limit_and_zero_iterations():
     exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
     rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]

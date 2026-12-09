@@ -65,9 +65,16 @@ constexpr unsigned SPLITMIX_SHIFT_3 = 31U;
   return digest;
 }
 
-[[nodiscard]] auto clamp_rounded_int(double value, int lower, int upper) noexcept -> int {
+struct IntBounds {
+  // NOLINTBEGIN(*-non-private-*)
+  int lower;
+  int upper;
+  // NOLINTEND(*-non-private-*)
+};
+
+[[nodiscard]] auto clamp_rounded_int(double value, IntBounds bounds) noexcept -> int {
   const int64_t rounded = std::llround(value);
-  return int(std::clamp(rounded, int64_t(lower), int64_t(upper)));
+  return int(std::clamp(rounded, int64_t(bounds.lower), int64_t(bounds.upper)));
 }
 
 class ReactiveTenure {
@@ -86,8 +93,8 @@ public:
         current_max_(double(params.max_tenure())) {}
 
   [[nodiscard]] auto sample_tenure(std::mt19937& random_engine) const -> int {
-    const int low = clamp_rounded_int(current_min_, base_min_, upper_cap_);
-    const int high = clamp_rounded_int(current_max_, low, upper_cap_);
+    const int low = clamp_rounded_int(current_min_, {.lower = base_min_, .upper = upper_cap_});
+    const int high = clamp_rounded_int(current_max_, {.lower = low, .upper = upper_cap_});
     return random_int_inclusive(random_engine, low, high);
   }
 
@@ -345,8 +352,15 @@ void select_best_candidate(
   select_sampled_move(context, params, selection);
 }
 
-void mark_tabu(Matrix<int64_t>& tabu_until, int exam, int slot, int64_t expiry) {
-  tabu_until[exam, slot] = std::max(tabu_until[exam, slot], expiry);
+struct TabuEntry {
+  // NOLINTBEGIN(*-non-private-*)
+  int exam;
+  int slot;
+  // NOLINTEND(*-non-private-*)
+};
+
+void mark_tabu(Matrix<int64_t>& tabu_until, TabuEntry entry, int64_t expiry) {
+  tabu_until[entry.exam, entry.slot] = std::max(tabu_until[entry.exam, entry.slot], expiry);
 }
 
 void apply_chosen_move(
@@ -360,20 +374,20 @@ void apply_chosen_move(
   case MoveKind::SINGLE_MOVE: {
     const int old_slot = state.assigned_slot(move.exam_1);
     state.apply_move(move.exam_1, move.target_slot, move.delta);
-    mark_tabu(tabu_until, move.exam_1, old_slot, tabu_expiry);
+    mark_tabu(tabu_until, {.exam = move.exam_1, .slot = old_slot}, tabu_expiry);
     return;
   }
   case MoveKind::SWAP: {
     const int slot_1 = state.assigned_slot(move.exam_1);
     const int slot_2 = state.assigned_slot(move.exam_2);
     state.apply_swap(move.exam_1, move.exam_2, move.delta);
-    mark_tabu(tabu_until, move.exam_1, slot_1, tabu_expiry);
-    mark_tabu(tabu_until, move.exam_2, slot_2, tabu_expiry);
+    mark_tabu(tabu_until, {.exam = move.exam_1, .slot = slot_1}, tabu_expiry);
+    mark_tabu(tabu_until, {.exam = move.exam_2, .slot = slot_2}, tabu_expiry);
     return;
   }
   case MoveKind::KEMPE_CHAIN: {
     for (int exam : kempe_chain.exams) {
-      mark_tabu(tabu_until, exam, state.assigned_slot(exam), tabu_expiry);
+      mark_tabu(tabu_until, {.exam = exam, .slot = state.assigned_slot(exam)}, tabu_expiry);
     }
     state.apply_kempe_chain(kempe_chain, move.delta);
     return;

@@ -4,9 +4,9 @@
 
 ## Decision
 
-All C++ and Python code must use clear, unabbreviated identifiers (for example, `index` instead of `idx`, `iteration` instead of `it`/`iter`, `elapsed_seconds` instead of `el`, `penalty` instead of `pen`, `callback` instead of `cb`, `history` instead of `hist`, `point` instead of `pt`, `feasible_slots` instead of `out`), keeping only established domain acronyms (`aco`, `cetp`) and existing public Python parameter names consistent.
+All C++ and Python code must use clear, unabbreviated identifiers (for example, `index` instead of `idx`, `iteration` instead of `it`/`iter`, `elapsed_seconds` instead of `el`, `penalty` instead of `pen`, `callback` instead of `cb`, `history` instead of `hist`, `point` instead of `pt`, `feasible_slots` instead of `out`), keeping only established domain acronyms (`aco`, `cetp`) and existing public Python parameter names/suffixes (such as `prob` and `temp`) consistent.
 
-For explicit 64-bit signed integers in C++, use `std::int64_t` (from `<cstdint>`) instead of `long long`.
+For explicit 64-bit signed integers in C++, use `int64_t` (from `<cstdint>`) instead of `long long`.
 
 For explicit scalar numeric conversions in C++ (such as `int`, `double`, `std::size_t`), prefer functional-style casts (`int(value)`, `double(value)`) over `static_cast<int>(value)` or `static_cast<double>(value)`. Reserve `static_cast` for non-trivial or non-scalar conversions (such as enum, pointer, or multi-word type conversions where functional notation is invalid or unclear).
 
