@@ -1,13 +1,7 @@
-// clang-format off
-// NOLINTBEGIN(modernize-use-designated-initializers)
-
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
-#include <functional>
+#include <optional>
 #include <string>
-#include <tuple>
-#include <type_traits>
 #include <utility>
 
 #include <nanobind/nanobind.h>
@@ -76,12 +70,9 @@ namespace local_search = slots::local_search;
 namespace simulated_annealing = slots::simulated_annealing;
 namespace tabu_search = slots::tabu_search;
 
-template <typename Type>
-void bind_equality(nb::class_<Type>& bound) {
-  bound.def("__eq__", [](const Type& self, const Type& other) -> bool { return self == other; }, nb::is_operator());
+auto finite_or_none(double value) -> nb::object {
+  return std::isfinite(value) ? nb::cast(value) : nb::none();
 }
-
-auto finite_or_none(double value) -> nb::object { return std::isfinite(value) ? nb::cast(value) : nb::none(); }
 
 auto status_name(rooms::RoomAssignmentStatus status) noexcept -> const char* {
   switch (status) {
@@ -97,14 +88,30 @@ auto status_name(rooms::RoomAssignmentStatus status) noexcept -> const char* {
   return "UNKNOWN";
 }
 
-void append_repr_field(std::string& output, bool& first, const char* name, const nb::handle& value) {
-  if (!first) {
-    output += ", ";
+auto format_repr(const char* class_name, const nb::dict& fields) -> std::string {
+  std::string output = class_name;
+  output += '(';
+  bool first = true;
+  for (const auto& [key, value] : fields) {
+    if (!first) {
+      output += ", ";
+    }
+    first = false;
+    output += nb::cast<std::string>(key);
+    output += '=';
+    output += nb::repr(value).c_str();
   }
-  first = false;
-  output += name;
-  output += '=';
-  output += nb::repr(value).c_str();
+  output += ')';
+  return output;
+}
+
+template <typename Type>
+void bind_equality(nb::class_<Type>& bound) {
+  bound.def(
+      "__eq__",
+      [](const Type& self, const Type& other) -> bool { return self == other; },
+      nb::is_operator()
+  );
 }
 
 auto progress_point_to_dict(const slots::ProgressPoint& point) -> nb::dict {
@@ -129,7 +136,12 @@ auto make_progress_callback(const nb::object& python_callback) -> slots::SlotPro
 }
 
 template <typename Params, typename SolveFunction>
-void bind_slot_constructor(nb::module_& module, const char* name, SolveFunction solve_function, const char* params_argument_name) {
+void bind_slot_constructor(
+    nb::module_& module,
+    const char* name,
+    SolveFunction solve_function,
+    const char* params_argument_name
+) {
   auto wrapped = [solve_function](
                      const cetp::ProblemData& problem,
                      Params params,
@@ -157,7 +169,12 @@ void bind_slot_constructor(nb::module_& module, const char* name, SolveFunction 
 }
 
 template <typename Params, typename ImproveFunction>
-void bind_slot_improver(nb::module_& module, const char* name, ImproveFunction improve_function, const char* params_argument_name) {
+void bind_slot_improver(
+    nb::module_& module,
+    const char* name,
+    ImproveFunction improve_function,
+    const char* params_argument_name
+) {
   auto wrapped = [improve_function](
                      const cetp::ProblemData& problem,
                      const Vector<int>& schedule,
@@ -169,7 +186,9 @@ void bind_slot_improver(nb::module_& module, const char* name, ImproveFunction i
                  ) -> slots::SlotResult {
     slots::SlotProgressCallback callback = make_progress_callback(python_callback);
     nb::gil_scoped_release release;
-    return improve_function(problem, schedule, params, evaluation_params, budget, base_seed, callback);
+    return improve_function(
+        problem, schedule, params, evaluation_params, budget, base_seed, callback
+    );
   };
   module.def(
       name,
@@ -185,127 +204,28 @@ void bind_slot_improver(nb::module_& module, const char* name, ImproveFunction i
   );
 }
 
-/** Descriptor for a single read-write property on a bound configuration class. */
-template <typename Getter, typename Setter>
-struct Field {
-  const char* name;
-  Getter getter;
-  Setter setter;
-};
-
-template <typename Getter, typename Setter>
-Field(const char*, Getter, Setter) -> Field<Getter, Setter>;
-
-/** Descriptor for an atomic coupled-pair setter referencing two field indices. */
-template <std::size_t FirstIndex, std::size_t SecondIndex, typename PairSetter>
-struct CoupledSetter {
-  static constexpr std::size_t first_index = FirstIndex;
-  static constexpr std::size_t second_index = SecondIndex;
-  const char* method_name;
-  PairSetter setter;
-};
-
-template <std::size_t FirstIndex, std::size_t SecondIndex, typename PairSetter>
-constexpr auto make_coupled_setter(const char* method_name, PairSetter setter) -> CoupledSetter<FirstIndex, SecondIndex, PairSetter> {
-  return {.method_name = method_name, .setter = setter};
-}
-
-template <typename Params, typename FieldType>
-using FieldValue = std::remove_cvref_t<std::invoke_result_t<decltype(std::declval<FieldType>().getter), const Params&>>;
-
-template <std::size_t Index, typename... Coupled>
-constexpr auto is_coupled_index() noexcept -> bool {
-  return ((Index == Coupled::first_index || Index == Coupled::second_index) || ...);
-}
-
-template <typename Params, typename... Fields, std::size_t... FieldIndices>
-void bind_config_init_simple(
-    nb::class_<Params>& bound,
-    const std::tuple<Fields...>& fields,
-    std::index_sequence<FieldIndices...> /*unused*/
-) {
-  const Params defaults;
-  bound.def(
-      nb::new_([fields](FieldValue<Params, Fields>... values) -> Params {
-        Params params;
-        auto values_tuple = std::forward_as_tuple(values...);
-        (std::invoke(std::get<FieldIndices>(fields).setter, params, std::get<FieldIndices>(values_tuple)), ...);
-        return params;
-      }),
-      (nb::arg(std::get<FieldIndices>(fields).name) = std::invoke(std::get<FieldIndices>(fields).getter, defaults))...
-  );
-}
-
-template <typename Params, typename... Fields, typename... Coupled, std::size_t... FieldIndices, std::size_t... CoupledIndices>
-void bind_config_init_coupled(
-    nb::class_<Params>& bound,
-    const std::tuple<Fields...>& fields,
-    const std::tuple<Coupled...>& coupled,
-    std::index_sequence<FieldIndices...> /*unused*/,
-    std::index_sequence<CoupledIndices...> /*unused*/
-) {
-  const Params defaults;
-  bound.def(
-      nb::new_([fields, coupled](FieldValue<Params, Fields>... values) -> Params {
-        Params params;
-        auto values_tuple = std::forward_as_tuple(values...);
-        (
-            [&]() {
-              if constexpr (!is_coupled_index<FieldIndices, Coupled...>()) {
-                std::invoke(std::get<FieldIndices>(fields).setter, params, std::get<FieldIndices>(values_tuple));
-              }
-            }(),
-            ...);
-        (std::invoke(
-             std::get<CoupledIndices>(coupled).setter,
-             params,
-             std::get<std::tuple_element_t<CoupledIndices, std::tuple<Coupled...>>::first_index>(values_tuple),
-             std::get<std::tuple_element_t<CoupledIndices, std::tuple<Coupled...>>::second_index>(values_tuple)
-         ),
-         ...);
-        return params;
-      }),
-      (nb::arg(std::get<FieldIndices>(fields).name) = std::invoke(std::get<FieldIndices>(fields).getter, defaults))...
-  );
-}
-
-template <typename Params, typename... Fields, typename... Coupled>
-void bind_config_class(nb::module_& module, const char* class_name, std::tuple<Fields...> fields, std::tuple<Coupled...> coupled = {}) {
-  auto bound = nb::class_<Params>(module, class_name);
-  if constexpr (sizeof...(Coupled) == 0) {
-    bind_config_init_simple<Params>(bound, fields, std::index_sequence_for<Fields...>{});
-  } else {
-    bind_config_init_coupled<Params>(bound, fields, coupled, std::index_sequence_for<Fields...>{}, std::index_sequence_for<Coupled...>{});
-  }
+template <typename Params, typename ToDict>
+auto bind_params_class(nb::module_& module, const char* name, ToDict to_dict)
+    -> nb::class_<Params> {
+  auto bound = nb::class_<Params>(module, name);
   bound.def("__copy__", [](const Params& self) -> Params { return self; });
   bound.def("__deepcopy__", [](const Params& self, const nb::object&) -> Params { return self; });
   bind_equality(bound);
-  bound.def("__repr__", [class_name, fields](const Params& self) -> std::string {
-    std::string output = class_name;
-    output += '(';
-    bool first = true;
-    std::apply([&](const auto&... field) -> auto { (append_repr_field(output, first, field.name, nb::cast(std::invoke(field.getter, self))), ...); }, fields);
-    output += ')';
-    return output;
+  bound.def("to_dict", to_dict);
+  bound.def("__repr__", [name, to_dict](const Params& self) -> std::string {
+    return format_repr(name, to_dict(self));
   });
-  bound.def("to_dict", [fields](const Params& self) -> nb::dict {
-    nb::dict result;
-    std::apply([&](const auto&... field) -> auto { ((result[field.name] = nb::cast(std::invoke(field.getter, self))), ...); }, fields);
-    return result;
-  });
-  std::apply([&](const auto&... field) -> auto { (bound.def_prop_rw(field.name, field.getter, field.setter), ...); }, fields);
-  std::apply(
-      [&](const auto&... pair) -> auto {
-        (bound.def(
-             pair.method_name,
-             pair.setter,
-             nb::arg(std::get<std::remove_cvref_t<decltype(pair)>::first_index>(fields).name),
-             nb::arg(std::get<std::remove_cvref_t<decltype(pair)>::second_index>(fields).name)
-         ),
-         ...);
-      },
-      coupled
-  );
+  return bound;
+}
+
+template <typename Params, typename ToDict>
+auto bind_trajectory_params_class(nb::module_& module, const char* name, ToDict to_dict)
+    -> nb::class_<Params> {
+  auto bound = bind_params_class<Params>(module, name, std::move(to_dict));
+  bound.def_prop_rw("prob_1_move", &Params::prob_1_move, &Params::set_prob_1_move);
+  bound.def_prop_rw("prob_kempe", &Params::prob_kempe, &Params::set_prob_kempe);
+  bound.def("set_move_probs", &Params::set_move_probs, "prob_1_move"_a, "prob_kempe"_a);
+  return bound;
 }
 
 void bind_models(nb::module_& module) {
@@ -335,13 +255,17 @@ void bind_models(nb::module_& module) {
   exam.def_prop_ro("feasible_timestamps", &cetp::Exam::feasible_timestamps);
 
   auto room = nb::class_<cetp::Room>(module, "Room");
-  room.def(nb::init<std::string, int, std::string>(), "code"_a, "capacity"_a, "location"_a = "default");
+  room.def(
+      nb::init<std::string, int, std::string>(), "code"_a, "capacity"_a, "location"_a = "default"
+  );
   room.def_prop_ro("code", &cetp::Room::code);
   room.def_prop_ro("capacity", &cetp::Room::capacity);
   room.def_prop_ro("location", &cetp::Room::location);
 
   auto problem = nb::class_<cetp::ProblemData>(module, "ProblemData");
-  problem.def(nb::init<const Vector<cetp::Exam>&, const Vector<cetp::Room>&>(), "exams"_a, "rooms"_a);
+  problem.def(
+      nb::init<const Vector<cetp::Exam>&, const Vector<cetp::Room>&>(), "exams"_a, "rooms"_a
+  );
   problem.def_ro("num_exams", &cetp::ProblemData::num_exams);
   problem.def_ro("num_slots", &cetp::ProblemData::num_slots);
   problem.def_ro("num_rooms", &cetp::ProblemData::num_rooms);
@@ -360,140 +284,375 @@ void bind_models(nb::module_& module) {
   problem.def_ro("section_to_exam", &cetp::ProblemData::section_to_exam);
 }
 
+void bind_evaluation_params(nb::module_& module) {
+  using Params = evaluation::Params;
+  const Params defaults;
+  auto bound =
+      bind_params_class<Params>(module, "EvaluationParams", [](const Params& self) -> nb::dict {
+        nb::dict result;
+        result["penalty_decay_base"] = self.penalty_decay_base();
+        return result;
+      });
+  bound.def(
+      nb::new_([](double penalty_decay_base) -> Params {
+        Params params;
+        params.set_penalty_decay_base(penalty_decay_base);
+        return params;
+      }),
+      "penalty_decay_base"_a = defaults.penalty_decay_base()
+  );
+  bound.def_prop_rw(
+      "penalty_decay_base", &Params::penalty_decay_base, &Params::set_penalty_decay_base
+  );
+}
+
+void bind_search_budget(nb::module_& module) {
+  using Budget = slots::SearchBudget;
+  auto bound =
+      bind_params_class<Budget>(module, "SearchBudget", [](const Budget& self) -> nb::dict {
+        nb::dict result;
+        result["time_limit"] = self.time_limit();
+        return result;
+      });
+  bound.def(nb::init<std::optional<double>>(), "time_limit"_a = std::nullopt);
+  bound.def_prop_rw("time_limit", &Budget::time_limit, &Budget::set_time_limit);
+}
+
+void bind_construction_params(nb::module_& module) {
+  using Params = slots::ConstructionParams;
+  const Params defaults;
+  auto bound =
+      bind_params_class<Params>(module, "DsaturConstruction", [](const Params& self) -> nb::dict {
+        nb::dict result;
+        result["candidate_list_size"] = self.candidate_list_size();
+        result["max_retries"] = self.max_retries();
+        return result;
+      });
+  bound.def(
+      nb::new_([](int candidate_list_size, std::optional<int> max_retries) -> Params {
+        Params params;
+        params.set_candidate_list_size(candidate_list_size);
+        params.set_max_retries(max_retries);
+        return params;
+      }),
+      "candidate_list_size"_a = defaults.candidate_list_size(),
+      "max_retries"_a = defaults.max_retries()
+  );
+  bound.def_prop_rw(
+      "candidate_list_size", &Params::candidate_list_size, &Params::set_candidate_list_size
+  );
+  bound.def_prop_rw("max_retries", &Params::max_retries, &Params::set_max_retries);
+}
+
+void bind_aco_params(nb::module_& module) {
+  using Params = aco::Params;
+  const Params defaults;
+  auto bound = bind_params_class<Params>(
+      module, "AntColonyOptimization", [](const Params& self) -> nb::dict {
+        nb::dict result;
+        result["num_iterations"] = self.num_iterations();
+        result["num_ants"] = self.num_ants();
+        result["alpha"] = self.alpha();
+        result["beta"] = self.beta();
+        result["rho"] = self.rho();
+        result["tau_min"] = self.tau_min();
+        result["tau_max"] = self.tau_max();
+        result["max_retries"] = self.max_retries();
+        result["num_workers"] = self.num_workers();
+        return result;
+      }
+  );
+  bound.def(
+      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+      nb::new_(
+          [](std::optional<int> num_iterations,
+             int num_ants,
+             double alpha,
+             double beta,
+             double rho,
+             double tau_min,
+             double tau_max,
+             int max_retries,
+             int num_workers) -> Params {
+            // NOLINTEND(bugprone-easily-swappable-parameters)
+            Params params;
+            params.set_num_iterations(num_iterations);
+            params.set_num_ants(num_ants);
+            params.set_alpha(alpha);
+            params.set_beta(beta);
+            params.set_rho(rho);
+            params.set_tau_bounds(tau_min, tau_max);
+            params.set_max_retries(max_retries);
+            params.set_num_workers(num_workers);
+            return params;
+          }
+      ),
+      "num_iterations"_a = defaults.num_iterations(),
+      "num_ants"_a = defaults.num_ants(),
+      "alpha"_a = defaults.alpha(),
+      "beta"_a = defaults.beta(),
+      "rho"_a = defaults.rho(),
+      "tau_min"_a = defaults.tau_min(),
+      "tau_max"_a = defaults.tau_max(),
+      "max_retries"_a = defaults.max_retries(),
+      "num_workers"_a = defaults.num_workers()
+  );
+  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
+  bound.def_prop_rw("num_ants", &Params::num_ants, &Params::set_num_ants);
+  bound.def_prop_rw("alpha", &Params::alpha, &Params::set_alpha);
+  bound.def_prop_rw("beta", &Params::beta, &Params::set_beta);
+  bound.def_prop_rw("rho", &Params::rho, &Params::set_rho);
+  bound.def_prop_rw("tau_min", &Params::tau_min, &Params::set_tau_min);
+  bound.def_prop_rw("tau_max", &Params::tau_max, &Params::set_tau_max);
+  bound.def_prop_rw("max_retries", &Params::max_retries, &Params::set_max_retries);
+  bound.def_prop_rw("num_workers", &Params::num_workers, &Params::set_num_workers);
+  bound.def("set_tau_bounds", &Params::set_tau_bounds, "tau_min"_a, "tau_max"_a);
+}
+
+void bind_local_search_params(nb::module_& module) {
+  using Params = local_search::Params;
+  const Params defaults;
+  auto bound = bind_trajectory_params_class<Params>(
+      module, "LocalSearch", [](const Params& self) -> nb::dict {
+        nb::dict result;
+        result["prob_1_move"] = self.prob_1_move();
+        result["prob_kempe"] = self.prob_kempe();
+        result["max_improvements"] = self.max_improvements();
+        result["patience"] = self.patience();
+        return result;
+      }
+  );
+  bound.def(
+      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+      nb::new_(
+          [](double prob_1_move,
+             double prob_kempe,
+             std::optional<int> max_improvements,
+             std::optional<int> patience) -> Params {
+            // NOLINTEND(bugprone-easily-swappable-parameters)
+            Params params;
+            params.set_move_probs(prob_1_move, prob_kempe);
+            params.set_max_improvements(max_improvements);
+            params.set_patience(patience);
+            return params;
+          }
+      ),
+      "prob_1_move"_a = defaults.prob_1_move(),
+      "prob_kempe"_a = defaults.prob_kempe(),
+      "max_improvements"_a = defaults.max_improvements(),
+      "patience"_a = defaults.patience()
+  );
+  bound.def_prop_rw("max_improvements", &Params::max_improvements, &Params::set_max_improvements);
+  bound.def_prop_rw("patience", &Params::patience, &Params::set_patience);
+}
+
+void bind_tabu_params(nb::module_& module) {
+  using Params = tabu_search::Params;
+  const Params defaults;
+  auto bound = bind_trajectory_params_class<Params>(
+      module, "TabuSearch", [](const Params& self) -> nb::dict {
+        nb::dict result;
+        result["num_iterations"] = self.num_iterations();
+        result["min_tenure"] = self.min_tenure();
+        result["max_tenure"] = self.max_tenure();
+        result["candidate_list_size"] = self.candidate_list_size();
+        result["prob_1_move"] = self.prob_1_move();
+        result["prob_kempe"] = self.prob_kempe();
+        return result;
+      }
+  );
+  bound.def(
+      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+      nb::new_(
+          [](std::optional<int> num_iterations,
+             int min_tenure,
+             int max_tenure,
+             int candidate_list_size,
+             double prob_1_move,
+             double prob_kempe) -> Params {
+            // NOLINTEND(bugprone-easily-swappable-parameters)
+            Params params;
+            params.set_num_iterations(num_iterations);
+            params.set_tenure_bounds(min_tenure, max_tenure);
+            params.set_candidate_list_size(candidate_list_size);
+            params.set_move_probs(prob_1_move, prob_kempe);
+            return params;
+          }
+      ),
+      "num_iterations"_a = defaults.num_iterations(),
+      "min_tenure"_a = defaults.min_tenure(),
+      "max_tenure"_a = defaults.max_tenure(),
+      "candidate_list_size"_a = defaults.candidate_list_size(),
+      "prob_1_move"_a = defaults.prob_1_move(),
+      "prob_kempe"_a = defaults.prob_kempe()
+  );
+  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
+  bound.def_prop_rw("min_tenure", &Params::min_tenure, &Params::set_min_tenure);
+  bound.def_prop_rw("max_tenure", &Params::max_tenure, &Params::set_max_tenure);
+  bound.def_prop_rw(
+      "candidate_list_size", &Params::candidate_list_size, &Params::set_candidate_list_size
+  );
+  bound.def("set_tenure_bounds", &Params::set_tenure_bounds, "min_tenure"_a, "max_tenure"_a);
+}
+
+void bind_simulated_annealing_params(nb::module_& module) {
+  using Params = simulated_annealing::Params;
+  const Params defaults;
+  auto bound = bind_trajectory_params_class<Params>(
+      module, "SimulatedAnnealing", [](const Params& self) -> nb::dict {
+        nb::dict result;
+        result["num_iterations"] = self.num_iterations();
+        result["initial_temp"] = self.initial_temp();
+        result["cooling_rate"] = self.cooling_rate();
+        result["min_temp"] = self.min_temp();
+        result["prob_1_move"] = self.prob_1_move();
+        result["prob_kempe"] = self.prob_kempe();
+        return result;
+      }
+  );
+  bound.def(
+      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+      nb::new_(
+          [](std::optional<int> num_iterations,
+             double initial_temp,
+             std::optional<double> cooling_rate,
+             double min_temp,
+             double prob_1_move,
+             double prob_kempe) -> Params {
+            // NOLINTEND(bugprone-easily-swappable-parameters)
+            Params params;
+            params.set_num_iterations(num_iterations);
+            params.set_temp_bounds(min_temp, initial_temp);
+            params.set_cooling_rate(cooling_rate);
+            params.set_move_probs(prob_1_move, prob_kempe);
+            return params;
+          }
+      ),
+      "num_iterations"_a = defaults.num_iterations(),
+      "initial_temp"_a = defaults.initial_temp(),
+      "cooling_rate"_a = defaults.cooling_rate(),
+      "min_temp"_a = defaults.min_temp(),
+      "prob_1_move"_a = defaults.prob_1_move(),
+      "prob_kempe"_a = defaults.prob_kempe()
+  );
+  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
+  bound.def_prop_rw("initial_temp", &Params::initial_temp, &Params::set_initial_temp);
+  bound.def_prop_rw("cooling_rate", &Params::cooling_rate, &Params::set_cooling_rate);
+  bound.def_prop_rw("min_temp", &Params::min_temp, &Params::set_min_temp);
+  bound.def("set_temp_bounds", &Params::set_temp_bounds, "min_temp"_a, "initial_temp"_a);
+}
+
+void bind_late_acceptance_params(nb::module_& module) {
+  using Params = late_acceptance::Params;
+  const Params defaults;
+  auto bound = bind_trajectory_params_class<Params>(
+      module, "LateAcceptance", [](const Params& self) -> nb::dict {
+        nb::dict result;
+        result["num_iterations"] = self.num_iterations();
+        result["history_length"] = self.history_length();
+        result["prob_1_move"] = self.prob_1_move();
+        result["prob_kempe"] = self.prob_kempe();
+        return result;
+      }
+  );
+  bound.def(
+      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+      nb::new_(
+          [](std::optional<int> num_iterations,
+             int history_length,
+             double prob_1_move,
+             double prob_kempe) -> Params {
+            // NOLINTEND(bugprone-easily-swappable-parameters)
+            Params params;
+            params.set_num_iterations(num_iterations);
+            params.set_history_length(history_length);
+            params.set_move_probs(prob_1_move, prob_kempe);
+            return params;
+          }
+      ),
+      "num_iterations"_a = defaults.num_iterations(),
+      "history_length"_a = defaults.history_length(),
+      "prob_1_move"_a = defaults.prob_1_move(),
+      "prob_kempe"_a = defaults.prob_kempe()
+  );
+  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
+  bound.def_prop_rw("history_length", &Params::history_length, &Params::set_history_length);
+}
+
+void bind_great_deluge_params(nb::module_& module) {
+  using Params = great_deluge::Params;
+  const Params defaults;
+  auto bound = bind_trajectory_params_class<Params>(
+      module, "GreatDeluge", [](const Params& self) -> nb::dict {
+        nb::dict result;
+        result["num_iterations"] = self.num_iterations();
+        result["initial_level_factor"] = self.initial_level_factor();
+        result["prob_1_move"] = self.prob_1_move();
+        result["prob_kempe"] = self.prob_kempe();
+        return result;
+      }
+  );
+  bound.def(
+      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+      nb::new_(
+          [](std::optional<int> num_iterations,
+             double initial_level_factor,
+             double prob_1_move,
+             double prob_kempe) -> Params {
+            // NOLINTEND(bugprone-easily-swappable-parameters)
+            Params params;
+            params.set_num_iterations(num_iterations);
+            params.set_initial_level_factor(initial_level_factor);
+            params.set_move_probs(prob_1_move, prob_kempe);
+            return params;
+          }
+      ),
+      "num_iterations"_a = defaults.num_iterations(),
+      "initial_level_factor"_a = defaults.initial_level_factor(),
+      "prob_1_move"_a = defaults.prob_1_move(),
+      "prob_kempe"_a = defaults.prob_kempe()
+  );
+  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
+  bound.def_prop_rw(
+      "initial_level_factor", &Params::initial_level_factor, &Params::set_initial_level_factor
+  );
+}
+
+void bind_room_params(nb::module_& module) {
+  using Params = rooms::Params;
+  const Params defaults;
+  auto bound =
+      bind_params_class<Params>(module, "RoomAssignmentParams", [](const Params& self) -> nb::dict {
+        nb::dict result;
+        result["slot_time_limit"] = self.slot_time_limit();
+        result["num_workers"] = self.num_workers();
+        return result;
+      });
+  bound.def(
+      nb::new_([](double slot_time_limit, int num_workers) -> Params {
+        Params params;
+        params.set_slot_time_limit(slot_time_limit);
+        params.set_num_workers(num_workers);
+        return params;
+      }),
+      "slot_time_limit"_a = defaults.slot_time_limit(),
+      "num_workers"_a = defaults.num_workers()
+  );
+  bound.def_prop_rw("slot_time_limit", &Params::slot_time_limit, &Params::set_slot_time_limit);
+  bound.def_prop_rw("num_workers", &Params::num_workers, &Params::set_num_workers);
+}
+
 void bind_params(nb::module_& module) {
-  constexpr std::size_t ACO_TAU_MIN_INDEX = 5;
-  constexpr std::size_t ACO_TAU_MAX_INDEX = 6;
-  constexpr std::size_t TRAJECTORY_PROB_1_MOVE_INDEX = 4;
-  constexpr std::size_t TRAJECTORY_PROB_KEMPE_INDEX = 5;
-
-  bind_config_class<evaluation::Params>(
-      module,
-      "EvaluationParams",
-      std::tuple{
-          Field{"penalty_decay_base", &evaluation::Params::penalty_decay_base, &evaluation::Params::set_penalty_decay_base},
-      }
-  );
-
-  bind_config_class<slots::SearchBudget>(
-      module,
-      "SearchBudget",
-      std::tuple{
-          Field{"time_limit", &slots::SearchBudget::time_limit, &slots::SearchBudget::set_time_limit},
-      }
-  );
-
-  bind_config_class<slots::ConstructionParams>(
-      module,
-      "DsaturConstruction",
-      std::tuple{
-          Field{"candidate_list_size", &slots::ConstructionParams::candidate_list_size, &slots::ConstructionParams::set_candidate_list_size},
-          Field{"max_retries", &slots::ConstructionParams::max_retries, &slots::ConstructionParams::set_max_retries},
-      }
-  );
-
-  bind_config_class<aco::Params>(
-      module,
-      "AntColonyOptimization",
-      std::tuple{
-          Field{"num_iterations", &aco::Params::num_iterations, &aco::Params::set_num_iterations},
-          Field{"num_ants", &aco::Params::num_ants, &aco::Params::set_num_ants},
-          Field{"alpha", &aco::Params::alpha, &aco::Params::set_alpha},
-          Field{"beta", &aco::Params::beta, &aco::Params::set_beta},
-          Field{"rho", &aco::Params::rho, &aco::Params::set_rho},
-          Field{"tau_min", &aco::Params::tau_min, &aco::Params::set_tau_min},
-          Field{"tau_max", &aco::Params::tau_max, &aco::Params::set_tau_max},
-          Field{"max_retries", &aco::Params::max_retries, &aco::Params::set_max_retries},
-          Field{"num_workers", &aco::Params::num_workers, &aco::Params::set_num_workers},
-      },
-      std::tuple{make_coupled_setter<ACO_TAU_MIN_INDEX, ACO_TAU_MAX_INDEX>("set_tau_bounds", &aco::Params::set_tau_bounds)}
-  );
-
-  bind_config_class<local_search::Params>(
-      module,
-      "LocalSearch",
-      std::tuple{
-          Field{"prob_1_move", &local_search::Params::prob_1_move, &local_search::Params::set_prob_1_move},
-          Field{"prob_kempe", &local_search::Params::prob_kempe, &local_search::Params::set_prob_kempe},
-          Field{"max_improvements", &local_search::Params::max_improvements, &local_search::Params::set_max_improvements},
-          Field{"patience", &local_search::Params::patience, &local_search::Params::set_patience},
-      },
-      std::tuple{make_coupled_setter<0, 1>("set_move_probs", &local_search::Params::set_move_probs)}
-  );
-
-  bind_config_class<tabu_search::Params>(
-      module,
-      "TabuSearch",
-      std::tuple{
-          Field{"num_iterations", &tabu_search::Params::num_iterations, &tabu_search::Params::set_num_iterations},
-          Field{"min_tenure", &tabu_search::Params::min_tenure, &tabu_search::Params::set_min_tenure},
-          Field{"max_tenure", &tabu_search::Params::max_tenure, &tabu_search::Params::set_max_tenure},
-          Field{"candidate_list_size", &tabu_search::Params::candidate_list_size, &tabu_search::Params::set_candidate_list_size},
-          Field{"prob_1_move", &tabu_search::Params::prob_1_move, &tabu_search::Params::set_prob_1_move},
-          Field{"prob_kempe", &tabu_search::Params::prob_kempe, &tabu_search::Params::set_prob_kempe},
-      },
-      std::tuple{
-          make_coupled_setter<1, 2>("set_tenure_bounds", &tabu_search::Params::set_tenure_bounds),
-          make_coupled_setter<TRAJECTORY_PROB_1_MOVE_INDEX, TRAJECTORY_PROB_KEMPE_INDEX>(
-            "set_move_probs", &tabu_search::Params::set_move_probs
-          ),
-      }
-  );
-
-  bind_config_class<simulated_annealing::Params>(
-      module,
-      "SimulatedAnnealing",
-      std::tuple{
-          Field{"num_iterations", &simulated_annealing::Params::num_iterations, &simulated_annealing::Params::set_num_iterations},
-          Field{"initial_temp", &simulated_annealing::Params::initial_temp, &simulated_annealing::Params::set_initial_temp},
-          Field{"cooling_rate", &simulated_annealing::Params::cooling_rate, &simulated_annealing::Params::set_cooling_rate},
-          Field{"min_temp", &simulated_annealing::Params::min_temp, &simulated_annealing::Params::set_min_temp},
-          Field{"prob_1_move", &simulated_annealing::Params::prob_1_move, &simulated_annealing::Params::set_prob_1_move},
-          Field{"prob_kempe", &simulated_annealing::Params::prob_kempe, &simulated_annealing::Params::set_prob_kempe},
-      },
-      std::tuple{
-          make_coupled_setter<3, 1>("set_temp_bounds", &simulated_annealing::Params::set_temp_bounds),
-          make_coupled_setter<TRAJECTORY_PROB_1_MOVE_INDEX, TRAJECTORY_PROB_KEMPE_INDEX>(
-              "set_move_probs", &simulated_annealing::Params::set_move_probs
-          ),
-      }
-  );
-
-  bind_config_class<late_acceptance::Params>(
-      module,
-      "LateAcceptance",
-      std::tuple{
-          Field{"num_iterations", &late_acceptance::Params::num_iterations, &late_acceptance::Params::set_num_iterations},
-          Field{"history_length", &late_acceptance::Params::history_length, &late_acceptance::Params::set_history_length},
-          Field{"prob_1_move", &late_acceptance::Params::prob_1_move, &late_acceptance::Params::set_prob_1_move},
-          Field{"prob_kempe", &late_acceptance::Params::prob_kempe, &late_acceptance::Params::set_prob_kempe},
-      },
-      std::tuple{
-          make_coupled_setter<2, 3>("set_move_probs", &late_acceptance::Params::set_move_probs),
-      }
-  );
-
-  bind_config_class<great_deluge::Params>(
-      module,
-      "GreatDeluge",
-      std::tuple{
-          Field{"num_iterations", &great_deluge::Params::num_iterations, &great_deluge::Params::set_num_iterations},
-          Field{"initial_level_factor", &great_deluge::Params::initial_level_factor, &great_deluge::Params::set_initial_level_factor},
-          Field{"prob_1_move", &great_deluge::Params::prob_1_move, &great_deluge::Params::set_prob_1_move},
-          Field{"prob_kempe", &great_deluge::Params::prob_kempe, &great_deluge::Params::set_prob_kempe},
-      },
-      std::tuple{
-          make_coupled_setter<2, 3>("set_move_probs", &great_deluge::Params::set_move_probs),
-      }
-  );
-
-  bind_config_class<rooms::Params>(
-      module,
-      "RoomAssignmentParams",
-      std::tuple{
-          Field{"slot_time_limit", &rooms::Params::slot_time_limit, &rooms::Params::set_slot_time_limit},
-          Field{"num_workers", &rooms::Params::num_workers, &rooms::Params::set_num_workers},
-      }
-  );
+  bind_evaluation_params(module);
+  bind_search_budget(module);
+  bind_construction_params(module);
+  bind_aco_params(module);
+  bind_local_search_params(module);
+  bind_tabu_params(module);
+  bind_simulated_annealing_params(module);
+  bind_late_acceptance_params(module);
+  bind_great_deluge_params(module);
+  bind_room_params(module);
 }
 
 void bind_results(nb::module_& module) {
@@ -503,12 +662,10 @@ void bind_results(nb::module_& module) {
   progress_point.def_ro("penalty", &slots::ProgressPoint::penalty);
   bind_equality(progress_point);
   progress_point.def("__repr__", [](const slots::ProgressPoint& self) -> std::string {
-    std::string output = "ProgressPoint(";
-    bool first = true;
-    append_repr_field(output, first, "elapsed_seconds", nb::cast(self.elapsed_seconds));
-    append_repr_field(output, first, "penalty", nb::cast(self.penalty));
-    output += ')';
-    return output;
+    nb::dict fields;
+    fields["elapsed_seconds"] = self.elapsed_seconds;
+    fields["penalty"] = self.penalty;
+    return format_repr("ProgressPoint", fields);
   });
   progress_point.def("to_dict", &progress_point_to_dict);
 
@@ -531,17 +688,15 @@ void bind_results(nb::module_& module) {
   slot_result.def_ro("history", &slots::SlotResult::history);
   bind_equality(slot_result);
   slot_result.def("__repr__", [](const slots::SlotResult& self) -> std::string {
-    std::string output = "SlotResult(";
-    bool first = true;
-    append_repr_field(output, first, "found", nb::cast(self.found()));
-    append_repr_field(output, first, "schedule", nb::cast(self.schedule));
-    append_repr_field(output, first, "penalty", nb::cast(self.penalty));
-    append_repr_field(output, first, "elapsed_seconds", nb::cast(self.elapsed_seconds));
-    append_repr_field(output, first, "iterations", nb::cast(self.iterations));
-    append_repr_field(output, first, "stopped_early", nb::cast(self.stopped_early));
-    append_repr_field(output, first, "history", nb::cast(self.history));
-    output += ')';
-    return output;
+    nb::dict fields;
+    fields["found"] = self.found();
+    fields["schedule"] = nb::cast(self.schedule);
+    fields["penalty"] = self.penalty;
+    fields["elapsed_seconds"] = self.elapsed_seconds;
+    fields["iterations"] = self.iterations;
+    fields["stopped_early"] = self.stopped_early;
+    fields["history"] = nb::cast(self.history);
+    return format_repr("SlotResult", fields);
   });
   slot_result.def("to_dict", [](const slots::SlotResult& self) -> nb::dict {
     nb::dict result;
@@ -572,19 +727,19 @@ void bind_results(nb::module_& module) {
   room_assignment.def_ro("extra_locations", &rooms::RoomAssignment::extra_locations);
   room_assignment.def_ro("unused_capacity", &rooms::RoomAssignment::unused_capacity);
   room_assignment.def_ro("elapsed_seconds", &rooms::RoomAssignment::elapsed_seconds);
-  room_assignment.def("rooms_for_section", &rooms::RoomAssignment::rooms_for_section, "section_id"_a);
+  room_assignment.def(
+      "rooms_for_section", &rooms::RoomAssignment::rooms_for_section, "section_id"_a
+  );
   bind_equality(room_assignment);
   room_assignment.def("__repr__", [](const rooms::RoomAssignment& self) -> std::string {
-    std::string output = "RoomAssignment(";
-    bool first = true;
-    append_repr_field(output, first, "found", nb::cast(self.found()));
-    append_repr_field(output, first, "status", nb::cast(self.status));
-    append_repr_field(output, first, "room_count", nb::cast(self.room_count()));
-    append_repr_field(output, first, "extra_locations", nb::cast(self.extra_locations));
-    append_repr_field(output, first, "unused_capacity", nb::cast(self.unused_capacity));
-    append_repr_field(output, first, "elapsed_seconds", nb::cast(self.elapsed_seconds));
-    output += ')';
-    return output;
+    nb::dict fields;
+    fields["found"] = self.found();
+    fields["status"] = self.status;
+    fields["room_count"] = self.room_count();
+    fields["extra_locations"] = self.extra_locations;
+    fields["unused_capacity"] = self.unused_capacity;
+    fields["elapsed_seconds"] = self.elapsed_seconds;
+    return format_repr("RoomAssignment", fields);
   });
   room_assignment.def("to_dict", [](const rooms::RoomAssignment& self) -> nb::dict {
     nb::dict result;
@@ -604,14 +759,26 @@ void bind_results(nb::module_& module) {
 }
 
 void bind_solvers(nb::module_& module) {
-  bind_slot_constructor<slots::ConstructionParams>(module, "construct_slots", &slots::construct_slots, "construction_params");
+  bind_slot_constructor<slots::ConstructionParams>(
+      module, "construct_slots", &slots::construct_slots, "construction_params"
+  );
   bind_slot_constructor<aco::Params>(module, "solve_slots_aco", &aco::solve, "aco_params");
 
-  bind_slot_improver<local_search::Params>(module, "improve_slots", &local_search::improve, "ls_params");
-  bind_slot_improver<tabu_search::Params>(module, "improve_slots_tabu", &tabu_search::improve, "tabu_params");
-  bind_slot_improver<simulated_annealing::Params>(module, "improve_slots_sa", &simulated_annealing::improve, "sa_params");
-  bind_slot_improver<late_acceptance::Params>(module, "improve_slots_lahc", &late_acceptance::improve, "lahc_params");
-  bind_slot_improver<great_deluge::Params>(module, "improve_slots_gd", &great_deluge::improve, "gd_params");
+  bind_slot_improver<local_search::Params>(
+      module, "improve_slots", &local_search::improve, "ls_params"
+  );
+  bind_slot_improver<tabu_search::Params>(
+      module, "improve_slots_tabu", &tabu_search::improve, "tabu_params"
+  );
+  bind_slot_improver<simulated_annealing::Params>(
+      module, "improve_slots_sa", &simulated_annealing::improve, "sa_params"
+  );
+  bind_slot_improver<late_acceptance::Params>(
+      module, "improve_slots_lahc", &late_acceptance::improve, "lahc_params"
+  );
+  bind_slot_improver<great_deluge::Params>(
+      module, "improve_slots_gd", &great_deluge::improve, "gd_params"
+  );
 
   module.def(
       "assign_rooms",
@@ -624,7 +791,13 @@ void bind_solvers(nb::module_& module) {
       nb::call_guard<nb::gil_scoped_release>()
   );
 
-  module.def("validate_schedule", &cetp::validate_schedule, "problem"_a, "schedule"_a, nb::call_guard<nb::gil_scoped_release>());
+  module.def(
+      "validate_schedule",
+      &cetp::validate_schedule,
+      "problem"_a,
+      "schedule"_a,
+      nb::call_guard<nb::gil_scoped_release>()
+  );
 
   module.def(
       "evaluate_schedule",
@@ -639,11 +812,10 @@ void bind_solvers(nb::module_& module) {
 }  // namespace
 
 NB_MODULE(cetp_solvers, module) {
-  module.doc() = "Some metaheuristic approaches for the Capacitated Examination Timetabling Problem (CETP).";
+  module.doc() =
+      "Some metaheuristic approaches for the Capacitated Examination Timetabling Problem (CETP).";
   bind_models(module);
   bind_params(module);
   bind_results(module);
   bind_solvers(module);
 }
-
-// NOLINTEND(modernize-use-designated-initializers)
