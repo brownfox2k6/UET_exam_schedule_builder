@@ -458,7 +458,7 @@ def test_problem_rejects_duplicate_exam_codes():
         solvers.Exam("same", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0]),
         solvers.Exam("same", 3, [solvers.ExamSection("S1", ["b"], ["R0"])], [0]),
     ]
-    with pytest.raises(ValueError, match="duplicate exam code"):
+    with pytest.raises(ValueError, match="Duplicate exam code"):
         solvers.ProblemData(exams, [solvers.Room("R0", 10)])
 
 
@@ -469,7 +469,7 @@ def test_problem_rejects_duplicate_room_codes_without_crashing():
 
         exam = solvers.Exam("E", 3, [solvers.ExamSection("S", ["student"], ["R0"])], [0])
         rooms = [solvers.Room("R0", 10), solvers.Room("R0", 20)]
-        with pytest.raises(ValueError, match="duplicate room code"):
+        with pytest.raises(ValueError, match="Duplicate room code"):
             solvers.ProblemData([exam], rooms)
         """)
 
@@ -637,4 +637,3 @@ def test_evaluate_schedule_rejects_invalid_schedules():
 def test_param_kwargs_constructors_reject_invalid_values(factory):
     with pytest.raises(ValueError):
         factory()
-
