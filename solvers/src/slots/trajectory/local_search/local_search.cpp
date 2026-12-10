@@ -63,6 +63,7 @@ void record_failure(SearchRun& run, LoopProgress& progress) {
 
 void run_local_search_loop(
     SlotState& state,
+    NeighborhoodSampler& sampler,
     const Params& params,
     std::mt19937& random_engine,
     SearchRun& run
@@ -77,7 +78,7 @@ void run_local_search_loop(
       break;
     }
     const std::optional<NeighborhoodMove> move =
-        sample_neighborhood_move(state, params.move_probabilities(), random_engine);
+        sampler.sample(state, params.move_probabilities(), random_engine);
     const double tolerance = SearchRun::improvement_tolerance(state.penalty());
     if (move.has_value() && move->delta < -tolerance) {
       apply_neighborhood_move(state, *move);
@@ -114,9 +115,12 @@ auto improve(
       base_seed,
       callback,
       DEFAULT_TRAJECTORY_POLLING,
-      [&params](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
-        run_local_search_loop(state, params, random_engine, run);
-      }
+      [&params](
+          SlotState& state,
+          NeighborhoodSampler& sampler,
+          std::mt19937& random_engine,
+          SearchRun& run
+      ) -> void { run_local_search_loop(state, sampler, params, random_engine, run); }
   );
 }
 

@@ -41,6 +41,7 @@ constexpr double FALLBACK_DECAY_RATE = 0.9995;
 
 void run_great_deluge_loop(
     SlotState& state,
+    NeighborhoodSampler& sampler,
     const Params& params,
     std::mt19937& random_engine,
     SearchRun& run
@@ -67,7 +68,7 @@ void run_great_deluge_loop(
 
     bool improved = false;
     if (const std::optional<NeighborhoodMove> move =
-            sample_neighborhood_move(state, params.move_probabilities(), random_engine);
+            sampler.sample(state, params.move_probabilities(), random_engine);
         try_accept_deluge_move(state, move, water_level)) {
       improved = run.record_candidate(state);
     }
@@ -102,9 +103,12 @@ auto improve(
       base_seed,
       callback,
       DEFAULT_TRAJECTORY_POLLING,
-      [&params](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
-        run_great_deluge_loop(state, params, random_engine, run);
-      }
+      [&params](
+          SlotState& state,
+          NeighborhoodSampler& sampler,
+          std::mt19937& random_engine,
+          SearchRun& run
+      ) -> void { run_great_deluge_loop(state, sampler, params, random_engine, run); }
   );
 }
 

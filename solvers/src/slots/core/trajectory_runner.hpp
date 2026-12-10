@@ -9,6 +9,7 @@
 #include "domain/schedule_validation.hpp"
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
+#include "slots/core/neighborhood.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_result.hpp"
@@ -25,10 +26,12 @@ inline constexpr PollingOptions DEFAULT_TRAJECTORY_POLLING{
 };
 
 /**
- * Validates `schedule`, initializes `SlotEvaluator`/`SlotState`/`SearchRun`, records the initial
- * `Incumbent`, runs `execute_search(state, random_engine, run)`, and finalizes the `SlotResult`.
+ * Validates `schedule`, initializes `SlotEvaluator`/`SlotState`/`NeighborhoodSampler`/`SearchRun`,
+ * records the initial `Incumbent`, runs `execute_search(state, sampler, random_engine, run)`, and
+ * finalizes the `SlotResult`.
  */
-template <std::invocable<SlotState&, std::mt19937&, SearchRun&> SearchFunction>
+template <
+    std::invocable<SlotState&, NeighborhoodSampler&, std::mt19937&, SearchRun&> SearchFunction>
 [[nodiscard]] auto run_trajectory_search(
     const ProblemData& problem,
     const Vector<int>& schedule,
@@ -44,11 +47,12 @@ template <std::invocable<SlotState&, std::mt19937&, SearchRun&> SearchFunction>
   const evaluation::SlotEvaluator evaluator(problem, eval_params);
   SlotState state(evaluator);
   state.load(schedule);
+  NeighborhoodSampler sampler(problem);
   std::mt19937 random_engine = make_random_engine(base_seed);
   SearchRun run(evaluator, budget, callback, polling);
   run.record_initial(state);
 
-  std::forward<SearchFunction>(execute_search)(state, random_engine, run);
+  std::forward<SearchFunction>(execute_search)(state, sampler, random_engine, run);
   return run.finalize();
 }
 

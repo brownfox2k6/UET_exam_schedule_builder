@@ -2,8 +2,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <memory>
-#include <optional>
 
 #include "domain/problem_data.hpp"
 #include "evaluation/slot_evaluator.hpp"
@@ -27,15 +25,6 @@ auto compute_pool_max_demands(const ProblemData& problem) -> Vector<SlotLoad> {
 
 }  // namespace
 
-SlotState::KempeScratch::KempeScratch(const ProblemData& problem)
-    : in_chain(problem.num_exams, 0),
-      pool_deltas(problem.num_room_pools, SlotLoad{}),
-      pool_touched(problem.num_room_pools, 0) {
-  exams.reserve(problem.num_exams);
-  destination_slots.reserve(problem.num_exams);
-  touched_pools.reserve(problem.num_room_pools);
-}
-
 SlotState::SlotState(const evaluation::SlotEvaluator& evaluator)
     : problem_(&evaluator.problem()),
       evaluator_(&evaluator),
@@ -46,16 +35,6 @@ SlotState::SlotState(const evaluation::SlotEvaluator& evaluator)
       pool_max_demands_(compute_pool_max_demands(*problem_)),
       slot_tight_pools_(problem_->num_slots, 0) {
   reset();
-}
-
-SlotState::~SlotState() = default;
-SlotState::SlotState(SlotState&&) noexcept = default;
-auto SlotState::operator=(SlotState&&) noexcept -> SlotState& = default;
-
-void SlotState::invalidate_prepared_kempe() noexcept {
-  if (kempe_scratch_) {
-    kempe_scratch_->prepared = false;
-  }
 }
 
 void SlotState::reset() {
@@ -75,7 +54,6 @@ void SlotState::reset() {
 
   penalty_ = 0.0;
   mutation_count_ = 0;
-  invalidate_prepared_kempe();
 }
 
 void SlotState::load(const Vector<int>& schedule) {
@@ -114,7 +92,6 @@ void SlotState::update_slot_tightness(
 }
 
 void SlotState::assign(int exam, int slot, double precomputed_delta) {
-  invalidate_prepared_kempe();
   place_exam(exam, slot);
   penalty_ += precomputed_delta;
 }
@@ -159,22 +136,6 @@ void SlotState::collect_feasible_slots(int exam, Vector<int>& feasible_slots) co
 
 auto SlotState::delta_penalty(int exam, int new_slot) const -> double {
   return evaluator_->delta_move(assigned_slots_, exam, new_slot);
-}
-
-auto SlotState::can_move(int exam, int new_slot) const -> bool {
-  const int current_slot = assigned_slots_[exam];
-  if (current_slot == -1 || new_slot == current_slot) {
-    return false;
-  }
-  return can_assign(exam, new_slot);
-}
-
-void SlotState::apply_move(int exam, int new_slot, double precomputed_delta) {
-  assert(can_move(exam, new_slot));
-  invalidate_prepared_kempe();
-  remove_exam(exam);
-  place_exam(exam, new_slot);
-  record_penalty_delta(precomputed_delta);
 }
 
 auto SlotState::can_swap_capacity(int exam_1, int exam_2) const -> bool {
@@ -230,145 +191,22 @@ auto SlotState::delta_swap(int exam_1, int exam_2) const -> double {
   return evaluator_->delta_swap(assigned_slots_, exam_1, exam_2);
 }
 
-void SlotState::apply_swap(int exam_1, int exam_2, double precomputed_delta) {
-  assert(can_swap(exam_1, exam_2));
-  invalidate_prepared_kempe();
-  const int slot_1 = assigned_slots_[exam_1];
-  const int slot_2 = assigned_slots_[exam_2];
-  remove_exam(exam_1);
-  remove_exam(exam_2);
-  place_exam(exam_1, slot_2);
-  place_exam(exam_2, slot_1);
-  record_penalty_delta(precomputed_delta);
+auto SlotState::delta_symmetric_reassignments(evaluation::SymmetricReassignment reassignment) const
+    -> double {
+  return evaluator_->delta_symmetric_reassignments(assigned_slots_, reassignment);
 }
 
-auto SlotState::build_kempe_chain(int seed_exam, int target_slot) -> bool {
-  const ProblemData& problem = *problem_;
-  const int source_slot = assigned_slots_[seed_exam];
-  KempeScratch& scratch = *kempe_scratch_;
-
-  scratch.exams.clear();
-  scratch.destination_slots.clear();
-  scratch.touched_pools.clear();
-
-  scratch.in_chain[seed_exam] = 1;
-  scratch.exams.push_back(seed_exam);
-  scratch.destination_slots.push_back(target_slot);
-
-  for (int head = 0; head < scratch.exams.size(); ++head) {
-    const int exam = scratch.exams[head];
-    const int current_slot = assigned_slots_[exam];
-    const int destination_slot = scratch.destination_slots[head];
-
-    if (!available_slots_by_exam_.has_option(exam, destination_slot)) {
-      return false;
-    }
-
-    const bool moves_to_target = current_slot == source_slot;
-    for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
-      const int pool = demand.pool;
-      if (scratch.pool_touched[pool] == 0) {
-        scratch.pool_touched[pool] = 1;
-        scratch.touched_pools.push_back(pool);
-      }
-      scratch.pool_deltas[pool] += moves_to_target ? demand.load : -demand.load;
-    }
-
-    for (int neighbor : problem.conflicts_csr[exam].indices) {
-      if (scratch.in_chain[neighbor] == 0 && assigned_slots_[neighbor] == destination_slot) {
-        scratch.in_chain[neighbor] = 1;
-        scratch.exams.push_back(neighbor);
-        scratch.destination_slots.push_back(current_slot);
-      }
-    }
-  }
-
-  return std::ranges::all_of(scratch.touched_pools, [&](int pool) -> bool {
-    const SlotLoad delta = scratch.pool_deltas[pool];
-    return fits_load_delta(target_slot, pool, delta) && fits_load_delta(source_slot, pool, -delta);
-  });
-}
-
-auto SlotState::prepare_kempe_chain(int seed_exam, int target_slot) -> std::optional<double> {
-  invalidate_prepared_kempe();
-  if (seed_exam < 0 || seed_exam >= problem_->num_exams || target_slot < 0
-      || target_slot >= problem_->num_slots) {
-    return std::nullopt;
-  }
-  const int source_slot = assigned_slots_[seed_exam];
-  if (source_slot == -1 || target_slot == source_slot) {
-    return std::nullopt;
-  }
-
-  if (!kempe_scratch_) {
-    kempe_scratch_ = std::make_unique<KempeScratch>(*problem_);
-  }
-  KempeScratch& scratch = *kempe_scratch_;
-
-  const bool feasible = build_kempe_chain(seed_exam, target_slot);
-  const std::optional<double> delta =
-      feasible ? std::optional<double>(evaluator_->delta_symmetric_reassignments(
-                     assigned_slots_,
-                     {.exams = scratch.exams,
-                      .new_slots = scratch.destination_slots,
-                      .in_subset = scratch.in_chain}
-                 ))
-               : std::nullopt;
-  scratch.prepared = feasible;
-
-  for (int exam : scratch.exams) {
-    scratch.in_chain[exam] = 0;
-  }
-  for (int pool : scratch.touched_pools) {
-    scratch.pool_deltas[pool] = SlotLoad{};
-    scratch.pool_touched[pool] = 0;
-  }
-  return delta;
-}
-
-auto SlotState::prepared_kempe_exams() const -> Span<const int> {
-  assert(kempe_scratch_ != nullptr && kempe_scratch_->prepared);
-  return kempe_scratch_->exams;
-}
-
-auto SlotState::prepared_kempe_destination_slots() const -> Span<const int> {
-  assert(kempe_scratch_ != nullptr && kempe_scratch_->prepared);
-  return kempe_scratch_->destination_slots;
-}
-
-void SlotState::copy_prepared_kempe_chain(KempeChain& destination) const {
-  assert(kempe_scratch_ != nullptr && kempe_scratch_->prepared);
-  const KempeScratch& scratch = *kempe_scratch_;
-  destination.exams.assign(scratch.exams.begin(), scratch.exams.end());
-  destination.destination_slots.assign(
-      scratch.destination_slots.begin(), scratch.destination_slots.end()
-  );
-}
-
-void SlotState::apply_prepared_kempe_chain(double precomputed_delta) {
-  assert(kempe_scratch_ != nullptr && kempe_scratch_->prepared);
-  commit_kempe_reassignments(
-      kempe_scratch_->exams, kempe_scratch_->destination_slots, precomputed_delta
-  );
-}
-
-void SlotState::apply_kempe_chain(const KempeChain& chain, double precomputed_delta) {
-  commit_kempe_reassignments(chain.exams, chain.destination_slots, precomputed_delta);
-}
-
-void SlotState::commit_kempe_reassignments(
-    const Vector<int>& exams,
-    const Vector<int>& destination_slots,
+void SlotState::apply_reassignments(
+    Span<const ExamTransition> transitions,
     double precomputed_delta
 ) {
-  assert(!exams.empty());
-  assert(exams.size() == destination_slots.size());
-  invalidate_prepared_kempe();
-  for (int exam : exams) {
-    remove_exam(exam);
+  assert(!transitions.empty());
+  for (const ExamTransition& transition : transitions) {
+    assert(assigned_slots_[transition.exam] == transition.old_slot);
+    remove_exam(transition.exam);
   }
-  for (int index = 0; index < exams.size(); ++index) {
-    place_exam(exams[index], destination_slots[index]);
+  for (const ExamTransition& transition : transitions) {
+    place_exam(transition.exam, transition.new_slot);
   }
   record_penalty_delta(precomputed_delta);
 }

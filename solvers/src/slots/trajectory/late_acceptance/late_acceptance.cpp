@@ -21,6 +21,7 @@ namespace {
 
 void run_late_acceptance_loop(
     SlotState& state,
+    NeighborhoodSampler& sampler,
     const Params& params,
     std::mt19937& random_engine,
     SearchRun& run
@@ -39,7 +40,7 @@ void run_late_acceptance_loop(
     }
     bool improved = false;
     if (const std::optional<NeighborhoodMove> move =
-            sample_neighborhood_move(state, params.move_probabilities(), random_engine);
+            sampler.sample(state, params.move_probabilities(), random_engine);
         move.has_value()) {
       const int history_index = int(valid_steps % int64_t(params.history_length()));
       ++valid_steps;
@@ -80,9 +81,12 @@ auto improve(
       base_seed,
       callback,
       DEFAULT_TRAJECTORY_POLLING,
-      [&params](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
-        run_late_acceptance_loop(state, params, random_engine, run);
-      }
+      [&params](
+          SlotState& state,
+          NeighborhoodSampler& sampler,
+          std::mt19937& random_engine,
+          SearchRun& run
+      ) -> void { run_late_acceptance_loop(state, sampler, params, random_engine, run); }
   );
 }
 

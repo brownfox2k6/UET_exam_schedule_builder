@@ -34,6 +34,7 @@ namespace {
 
 void run_simulated_annealing_loop(
     SlotState& state,
+    NeighborhoodSampler& sampler,
     const Params& params,
     std::mt19937& random_engine,
     SearchRun& run
@@ -57,7 +58,7 @@ void run_simulated_annealing_loop(
     }
     bool improved = false;
     if (const std::optional<NeighborhoodMove> move =
-            sample_neighborhood_move(state, params.move_probabilities(), random_engine);
+            sampler.sample(state, params.move_probabilities(), random_engine);
         move.has_value() && accept_move(*move, temperature, random_engine)) {
       apply_neighborhood_move(state, *move);
       improved = run.record_candidate(state);
@@ -103,9 +104,12 @@ auto improve(
       base_seed,
       callback,
       DEFAULT_TRAJECTORY_POLLING,
-      [&params](SlotState& state, std::mt19937& random_engine, SearchRun& run) -> void {
-        run_simulated_annealing_loop(state, params, random_engine, run);
-      }
+      [&params](
+          SlotState& state,
+          NeighborhoodSampler& sampler,
+          std::mt19937& random_engine,
+          SearchRun& run
+      ) -> void { run_simulated_annealing_loop(state, sampler, params, random_engine, run); }
   );
 }
 
