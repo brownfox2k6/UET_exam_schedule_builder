@@ -16,7 +16,7 @@ AlwaysBreakTemplateDeclarations: Yes
 AlignAfterOpenBracket: BlockIndent
 BinPackArguments: false
 BinPackParameters: false
-AllowAllArgumentsOnNextLine: false
+AllowAllArgumentsOnNextLine: true
 AllowAllParametersOfDeclarationOnNextLine: false
 BreakConstructorInitializers: BeforeColon
 PackConstructorInitializers: Never

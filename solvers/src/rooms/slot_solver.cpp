@@ -10,7 +10,7 @@
 #include <ortools/sat/model.h>
 #include <ortools/sat/sat_parameters.pb.h>
 
-#include "problem_data.hpp"
+#include "domain/problem_data.hpp"
 #include "rooms/room_assignment.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/span.hpp"

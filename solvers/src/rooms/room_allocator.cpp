@@ -6,11 +6,11 @@
 #include <cstdint>
 #include <utility>
 
-#include "problem_data.hpp"
+#include "domain/problem_data.hpp"
+#include "domain/schedule_validation.hpp"
 #include "rooms/params.hpp"
 #include "rooms/room_assignment.hpp"
 #include "rooms/slot_solver.hpp"
-#include "schedule_validation.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"

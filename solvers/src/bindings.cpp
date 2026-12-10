@@ -10,30 +10,31 @@
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 
+#include "domain/exam.hpp"
+#include "domain/problem_data.hpp"
+#include "domain/room.hpp"
+#include "domain/schedule_validation.hpp"
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
-#include "exam.hpp"
-#include "problem_data.hpp"
-#include "room.hpp"
 #include "rooms/params.hpp"
 #include "rooms/room_allocator.hpp"
 #include "rooms/room_assignment.hpp"
-#include "schedule_validation.hpp"
-#include "slots/aco/ant_colony.hpp"
-#include "slots/aco/params.hpp"
-#include "slots/construction.hpp"
-#include "slots/great_deluge/great_deluge.hpp"
-#include "slots/great_deluge/params.hpp"
-#include "slots/late_acceptance/late_acceptance.hpp"
-#include "slots/late_acceptance/params.hpp"
-#include "slots/local_search/local_search.hpp"
-#include "slots/local_search/params.hpp"
-#include "slots/search_budget.hpp"
-#include "slots/simulated_annealing/params.hpp"
-#include "slots/simulated_annealing/simulated_annealing.hpp"
-#include "slots/slot_result.hpp"
-#include "slots/tabu_search/params.hpp"
-#include "slots/tabu_search/tabu_search.hpp"
+#include "slots/constructive/aco/ant_colony.hpp"
+#include "slots/constructive/aco/params.hpp"
+#include "slots/constructive/dsatur/dsatur.hpp"
+#include "slots/constructive/dsatur/params.hpp"
+#include "slots/core/search_budget.hpp"
+#include "slots/core/slot_result.hpp"
+#include "slots/trajectory/great_deluge/great_deluge.hpp"
+#include "slots/trajectory/great_deluge/params.hpp"
+#include "slots/trajectory/late_acceptance/late_acceptance.hpp"
+#include "slots/trajectory/late_acceptance/params.hpp"
+#include "slots/trajectory/local_search/local_search.hpp"
+#include "slots/trajectory/local_search/params.hpp"
+#include "slots/trajectory/simulated_annealing/params.hpp"
+#include "slots/trajectory/simulated_annealing/simulated_annealing.hpp"
+#include "slots/trajectory/tabu_search/params.hpp"
+#include "slots/trajectory/tabu_search/tabu_search.hpp"
 #include "utils/random.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
@@ -174,9 +175,9 @@ void bind_models(nb::module_& module) {
       "students"_a,
       "feasible_rooms"_a
   );
-  exam_section.def_ro("code", &cetp::ExamSection::code);
-  exam_section.def_ro("students", &cetp::ExamSection::students);
-  exam_section.def_ro("feasible_rooms", &cetp::ExamSection::feasible_rooms);
+  exam_section.def_prop_ro("code", &cetp::ExamSection::code);
+  exam_section.def_prop_ro("students", &cetp::ExamSection::students);
+  exam_section.def_prop_ro("feasible_rooms", &cetp::ExamSection::feasible_rooms);
 
   auto exam = nb::class_<cetp::Exam>(module, "Exam");
   exam.def(
@@ -186,26 +187,24 @@ void bind_models(nb::module_& module) {
       "sections"_a,
       "feasible_timestamps"_a
   );
-  exam.def_ro("code", &cetp::Exam::code);
-  exam.def_ro("credits", &cetp::Exam::credits);
-  exam.def_ro("student_count", &cetp::Exam::student_count);
-  exam.def_ro("sections", &cetp::Exam::sections);
-  exam.def_ro("feasible_timestamps", &cetp::Exam::feasible_timestamps);
+  exam.def_prop_ro("code", &cetp::Exam::code);
+  exam.def_prop_ro("credits", &cetp::Exam::credits);
+  exam.def_prop_ro("student_count", &cetp::Exam::student_count);
+  exam.def_prop_ro("sections", &cetp::Exam::sections);
+  exam.def_prop_ro("feasible_timestamps", &cetp::Exam::feasible_timestamps);
 
   auto room = nb::class_<cetp::Room>(module, "Room");
   room.def(
-      nb::init<std::string, int, std::string>(),
-      "code"_a,
-      "capacity"_a,
-      "location"_a = "default"
+      nb::init<std::string, int, std::string>(), "code"_a, "capacity"_a, "location"_a = "default"
   );
   room.def_prop_ro("code", &cetp::Room::code);
   room.def_prop_ro("capacity", &cetp::Room::capacity);
   room.def_prop_ro("location", &cetp::Room::location);
 
   auto problem = nb::class_<cetp::ProblemData>(module, "ProblemData");
-  problem
-      .def(nb::init<const Vector<cetp::Exam>&, const Vector<cetp::Room>&>(), "exams"_a, "rooms"_a);
+  problem.def(
+      nb::init<const Vector<cetp::Exam>&, const Vector<cetp::Room>&>(), "exams"_a, "rooms"_a
+  );
   problem.def_ro("num_exams", &cetp::ProblemData::num_exams);
   problem.def_ro("num_slots", &cetp::ProblemData::num_slots);
   problem.def_ro("num_rooms", &cetp::ProblemData::num_rooms);
@@ -237,9 +236,7 @@ void bind_evaluation_params(nb::module_& module) {
       "penalty_decay_base"_a = defaults.penalty_decay_base()
   );
   bound.def_prop_rw(
-      "penalty_decay_base",
-      &Params::penalty_decay_base,
-      &Params::set_penalty_decay_base
+      "penalty_decay_base", &Params::penalty_decay_base, &Params::set_penalty_decay_base
   );
 }
 
@@ -265,9 +262,7 @@ void bind_construction_params(nb::module_& module) {
       "max_retries"_a = defaults.max_retries()
   );
   bound.def_prop_rw(
-      "candidate_list_size",
-      &Params::candidate_list_size,
-      &Params::set_candidate_list_size
+      "candidate_list_size", &Params::candidate_list_size, &Params::set_candidate_list_size
   );
   bound.def_prop_rw("max_retries", &Params::max_retries, &Params::set_max_retries);
 }
@@ -382,9 +377,7 @@ void bind_tabu_params(nb::module_& module) {
   bound.def_prop_rw("min_tenure", &Params::min_tenure, &Params::set_min_tenure);
   bound.def_prop_rw("max_tenure", &Params::max_tenure, &Params::set_max_tenure);
   bound.def_prop_rw(
-      "candidate_list_size",
-      &Params::candidate_list_size,
-      &Params::set_candidate_list_size
+      "candidate_list_size", &Params::candidate_list_size, &Params::set_candidate_list_size
   );
   bound.def("set_tenure_bounds", &Params::set_tenure_bounds, "min_tenure"_a, "max_tenure"_a);
 }
@@ -479,9 +472,7 @@ void bind_great_deluge_params(nb::module_& module) {
   );
   bound.def_prop_rw("num_iters", &Params::num_iters, &Params::set_num_iters);
   bound.def_prop_rw(
-      "initial_level_factor",
-      &Params::initial_level_factor,
-      &Params::set_initial_level_factor
+      "initial_level_factor", &Params::initial_level_factor, &Params::set_initial_level_factor
   );
 }
 
@@ -553,48 +544,31 @@ void bind_results(nb::module_& module) {
   room_assignment.def_ro("extra_locations", &rooms::RoomAssignment::extra_locations);
   room_assignment.def_ro("unused_capacity", &rooms::RoomAssignment::unused_capacity);
   room_assignment.def_ro("elapsed_seconds", &rooms::RoomAssignment::elapsed_seconds);
-  room_assignment
-      .def("rooms_for_section", &rooms::RoomAssignment::rooms_for_section, "section_id"_a);
+  room_assignment.def(
+      "rooms_for_section", &rooms::RoomAssignment::rooms_for_section, "section_id"_a
+  );
 }
 
 void bind_solvers(nb::module_& module) {
   bind_slot_constructor<slots::ConstructionParams>(
-      module,
-      "construct_slots",
-      &slots::construct_slots,
-      "construction_params"
+      module, "construct_slots", &slots::construct_slots, "construction_params"
   );
   bind_slot_constructor<aco::Params>(module, "solve_slots_aco", &aco::solve, "aco_params");
 
   bind_slot_improver<local_search::Params>(
-      module,
-      "improve_slots",
-      &local_search::improve,
-      "ls_params"
+      module, "improve_slots", &local_search::improve, "ls_params"
   );
   bind_slot_improver<tabu_search::Params>(
-      module,
-      "improve_slots_tabu",
-      &tabu_search::improve,
-      "tabu_params"
+      module, "improve_slots_tabu", &tabu_search::improve, "tabu_params"
   );
   bind_slot_improver<simulated_annealing::Params>(
-      module,
-      "improve_slots_sa",
-      &simulated_annealing::improve,
-      "sa_params"
+      module, "improve_slots_sa", &simulated_annealing::improve, "sa_params"
   );
   bind_slot_improver<late_acceptance::Params>(
-      module,
-      "improve_slots_lahc",
-      &late_acceptance::improve,
-      "lahc_params"
+      module, "improve_slots_lahc", &late_acceptance::improve, "lahc_params"
   );
   bind_slot_improver<great_deluge::Params>(
-      module,
-      "improve_slots_gd",
-      &great_deluge::improve,
-      "gd_params"
+      module, "improve_slots_gd", &great_deluge::improve, "gd_params"
   );
 
   module.def(

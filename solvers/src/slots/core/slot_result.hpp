@@ -1,0 +1,38 @@
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+#include <functional>
+
+#include "utils/vector.hpp"
+
+namespace cetp::slots {
+
+/** Snapshot recorded whenever a search finds a new best penalty. */
+struct ProgressPoint {
+  double elapsed_seconds = 0.0;
+  double penalty = INFINITY;
+};
+
+/**
+ * Reports `(iteration, elapsed_seconds, best_penalty)`.
+ * Returning `false` requests early cancellation.
+ */
+using SlotProgressCallback = std::function<bool(int64_t, double, double)>;
+
+/** Output and benchmark telemetry of a slot-scheduling search or local-search run. */
+struct SlotResult {
+  // NOLINTBEGIN(*-non-private-*)
+  Vector<int> schedule;
+  double penalty = INFINITY;
+  double elapsed_seconds = 0.0;
+  int64_t iterations = 0;
+  bool stopped_early = false;
+  Vector<ProgressPoint> history;
+  // NOLINTEND(*-non-private-*)
+
+  /** Returns true if a valid schedule was found. */
+  [[nodiscard]] auto found() const noexcept -> bool { return !std::isinf(penalty); }
+};  // struct SlotResult
+
+}  // namespace cetp::slots

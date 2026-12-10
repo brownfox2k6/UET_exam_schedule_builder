@@ -1,8 +1,8 @@
 #pragma once
 
 #include <cmath>
-#include <format>
-#include <stdexcept>
+
+#include "utils/exception.hpp"
 
 namespace cetp::rooms {
 
@@ -13,11 +13,8 @@ public:
 
   void set_slot_time_limit(double seconds) {
     if (!std::isfinite(seconds) || seconds <= 0.0) {
-      throw std::invalid_argument(
-          std::format(
-              "RoomAssignment.slot_time_limit must be finite and positive (got: {})",
-              seconds
-          )
+      throw invalid_argument(
+          "RoomAssignment.slot_time_limit must be finite and positive (got: {})", seconds
       );
     }
     slot_time_limit_ = seconds;
@@ -25,9 +22,7 @@ public:
 
   void set_num_workers(int workers) {
     if (workers <= 0) {
-      throw std::invalid_argument(
-          std::format("RoomAssignment.num_workers must be positive (got: {})", workers)
-      );
+      throw invalid_argument("RoomAssignment.num_workers must be positive (got: {})", workers);
     }
     num_workers_ = workers;
   }

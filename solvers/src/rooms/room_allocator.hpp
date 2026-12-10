@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include "problem_data.hpp"
+#include "domain/problem_data.hpp"
 #include "rooms/params.hpp"
 #include "rooms/room_assignment.hpp"
 #include "utils/vector.hpp"

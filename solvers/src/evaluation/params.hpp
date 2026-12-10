@@ -1,8 +1,8 @@
 #pragma once
 
 #include <cmath>
-#include <format>
-#include <stdexcept>
+
+#include "utils/exception.hpp"
 
 namespace cetp::evaluation {
 
@@ -12,11 +12,9 @@ public:
 
   void set_penalty_decay_base(double penalty_decay_base) {
     if (!std::isfinite(penalty_decay_base) || penalty_decay_base <= 1.0) {
-      throw std::invalid_argument(
-          std::format(
-              "Evaluation.penalty_decay_base must be finite and greater than 1.0 (got: {})",
-              penalty_decay_base
-          )
+      throw invalid_argument(
+          "Evaluation.penalty_decay_base must be finite and greater than 1.0 (got: {})",
+          penalty_decay_base
       );
     }
     penalty_decay_base_ = penalty_decay_base;

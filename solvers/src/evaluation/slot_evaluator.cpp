@@ -5,9 +5,9 @@
 #include <cstdint>
 #include <utility>
 
+#include "domain/problem_data.hpp"
+#include "domain/schedule_validation.hpp"
 #include "evaluation/params.hpp"
-#include "problem_data.hpp"
-#include "schedule_validation.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/matrix.hpp"
 #include "utils/span.hpp"

@@ -2,8 +2,8 @@
 
 #include <cstdint>
 
+#include "domain/problem_data.hpp"
 #include "evaluation/params.hpp"
-#include "problem_data.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/matrix.hpp"
 #include "utils/span.hpp"
@@ -13,11 +13,9 @@ namespace cetp::evaluation {
 
 /** Input subset and destination slots for `SlotEvaluator::delta_symmetric_reassignments`. */
 struct SymmetricReassignment {
-  // NOLINTBEGIN(*-non-private-*)
   Span<const int> exams;
   Span<const int> new_slots;
   Span<const uint8_t> in_subset;
-  // NOLINTEND(*-non-private-*)
 };
 
 /**
