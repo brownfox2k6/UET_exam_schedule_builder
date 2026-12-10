@@ -871,35 +871,35 @@ def test_matches_exhaustive_3level_location_optimum_and_parallel_determinism(see
     expected = exhaustive_3level_optimum(exam_section_specs, capacities, locations, schedule)
     problem = solvers.ProblemData(exams, rooms)
 
-    params_seq = solvers.RoomAssignmentParams()
-    params_seq.num_workers = 1
-    params_par = solvers.RoomAssignmentParams()
-    params_par.num_workers = 2
+    sequential_params = solvers.RoomAssignmentParams()
+    sequential_params.num_workers = 1
+    parallel_params = solvers.RoomAssignmentParams()
+    parallel_params.num_workers = 2
 
-    res_seq = solvers.assign_rooms(problem, schedule, params_seq)
-    res_par = solvers.assign_rooms(problem, schedule, params_par)
+    sequential_result = solvers.assign_rooms(problem, schedule, sequential_params)
+    parallel_result = solvers.assign_rooms(problem, schedule, parallel_params)
 
     if expected is None:
-        assert_empty_assignment(res_seq, Status.INFEASIBLE)
-        assert_empty_assignment(res_par, Status.INFEASIBLE)
+        assert_empty_assignment(sequential_result, Status.INFEASIBLE)
+        assert_empty_assignment(parallel_result, Status.INFEASIBLE)
     else:
-        assert res_seq.status == Status.OPTIMAL
-        assert res_par.status == Status.OPTIMAL
+        assert sequential_result.status == Status.OPTIMAL
+        assert parallel_result.status == Status.OPTIMAL
         assert (
-            res_seq.room_count,
-            res_seq.extra_locations,
-            res_seq.unused_capacity,
+            sequential_result.room_count,
+            sequential_result.extra_locations,
+            sequential_result.unused_capacity,
         ) == expected
         assert (
-            res_par.room_count,
-            res_par.extra_locations,
-            res_par.unused_capacity,
+            parallel_result.room_count,
+            parallel_result.extra_locations,
+            parallel_result.unused_capacity,
         ) == expected
         # Verify hard single-location rule per section and exact determinism across 1 vs 2 workers.
-        for sec_id in range(problem.num_sections):
-            chosen = res_seq.rooms_for_section(sec_id)
-            assert chosen == res_par.rooms_for_section(sec_id)
-            assert len({locations[r] for r in chosen}) == 1
-        assert res_seq.elapsed_seconds >= 0.0
-        assert res_par.elapsed_seconds >= 0.0
-        assert_allocation(res_seq, schedule, exams, capacities, locations)
+        for section_index in range(problem.num_sections):
+            chosen = sequential_result.rooms_for_section(section_index)
+            assert chosen == parallel_result.rooms_for_section(section_index)
+            assert len({locations[room] for room in chosen}) == 1
+        assert sequential_result.elapsed_seconds >= 0.0
+        assert parallel_result.elapsed_seconds >= 0.0
+        assert_allocation(sequential_result, schedule, exams, capacities, locations)

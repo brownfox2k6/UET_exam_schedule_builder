@@ -22,7 +22,7 @@ def default_solver_params():
 
 @pytest.fixture
 def large_problem_data(default_solver_params):
-    hp = default_solver_params
+    helper_params = default_solver_params
 
     num_slots = 20
     num_rooms = 8
@@ -44,7 +44,9 @@ def large_problem_data(default_solver_params):
         code = f"UET{i:03d}"
         credits = 1 + (i % 4)
         group_id = i // 10
-        students = [f"{24000000 + group_id * 100 + idx:08d}" for idx in range(15)]
+        students = [
+            f"{24000000 + group_id * 100 + student_index:08d}" for student_index in range(15)
+        ]
         section = solvers.ExamSection(f"{code}_SEC1", students, room_codes)
 
         if i % 3 == 0:
@@ -56,4 +58,4 @@ def large_problem_data(default_solver_params):
 
         exams.append(solvers.Exam(code, credits, [section], feasible_timestamps))
 
-    return exams, timestamps, rooms, hp
+    return exams, timestamps, rooms, helper_params

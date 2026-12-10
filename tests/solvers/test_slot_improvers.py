@@ -463,20 +463,20 @@ def test_slot_improver_handles_64bit_boundary_seeds(spec, base_seed):
     )
 
 
+TIMETABLE_CONSTRUCTORS = [
+    pytest.param(
+        lambda: solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
+        id="construct",
+    ),
+    pytest.param(
+        lambda: solvers.AntColonyOptimization(num_iterations=3, num_ants=10),
+        id="aco",
+    ),
+]
+
+
 @pytest.mark.parametrize("spec", SLOT_IMPROVERS)
-@pytest.mark.parametrize(
-    "make_constructor",
-    [
-        pytest.param(
-            lambda: solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
-            id="construct",
-        ),
-        pytest.param(
-            lambda: solvers.AntColonyOptimization(num_iterations=3, num_ants=10),
-            id="aco",
-        ),
-    ],
-)
+@pytest.mark.parametrize("make_constructor", TIMETABLE_CONSTRUCTORS)
 def test_slot_improver_composes_with_solve_timetable(spec, make_constructor, large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
@@ -526,6 +526,14 @@ def test_slot_improver_composes_with_solve_timetable(spec, make_constructor, lar
         [room.code for room in rooms],
     )
 
+
+@pytest.mark.parametrize("spec", SLOT_IMPROVERS)
+@pytest.mark.parametrize("make_constructor", TIMETABLE_CONSTRUCTORS)
+def test_slot_improver_solve_timetable_cancels_in_stage_1a(
+    spec, make_constructor, large_problem_data
+):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
     stage_1a_cancelled_iterations = []
 
     def cancel_stage_1a(iteration: int, _elapsed: float, _penalty: float) -> bool:
@@ -534,7 +542,7 @@ def test_slot_improver_composes_with_solve_timetable(spec, make_constructor, lar
 
     cancelled_stage_1a = solvers.solve_timetable(
         problem,
-        constructor,
+        make_constructor(),
         helper_params.eval,
         improver=spec.fast_params(),
         room_params=helper_params.room_assignment,
@@ -548,6 +556,16 @@ def test_slot_improver_composes_with_solve_timetable(spec, make_constructor, lar
     assert cancelled_stage_1a.rooms is not None
     assert cancelled_stage_1a.rooms.found
 
+
+@pytest.mark.parametrize("spec", SLOT_IMPROVERS)
+@pytest.mark.parametrize("make_constructor", TIMETABLE_CONSTRUCTORS)
+def test_slot_improver_solve_timetable_cancels_in_stage_1b(
+    spec, make_constructor, large_problem_data
+):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    constructor = make_constructor()
+    stage_1a = solvers.construct_slots(problem, constructor, helper_params.eval, base_seed=42)
     stage_1b_seen_iterations = []
 
     def cancel_stage_1b(iteration: int, _elapsed: float, _penalty: float) -> bool:
@@ -570,9 +588,18 @@ def test_slot_improver_composes_with_solve_timetable(spec, make_constructor, lar
     assert cancelled_stage_1b.rooms is not None
     assert cancelled_stage_1b.rooms.found
 
+
+@pytest.mark.parametrize("spec", SLOT_IMPROVERS)
+@pytest.mark.parametrize("make_constructor", TIMETABLE_CONSTRUCTORS)
+def test_slot_improver_solve_timetable_respects_improver_budget(
+    spec, make_constructor, large_problem_data
+):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+
     budget_limited = solvers.solve_timetable(
         problem,
-        constructor,
+        make_constructor(),
         helper_params.eval,
         improver=spec.unbounded_params(),
         room_params=helper_params.room_assignment,

@@ -19,7 +19,6 @@ class SlotSolverSpec:
     expected_multi_iterations: int | None
     expected_long_max_iterations: int
     expected_infeasible_iterations: int
-    supports_stochastic_feasible: bool
 
 
 def _make_aco_params(num_iterations=15, num_ants=20, **overrides):
@@ -43,7 +42,6 @@ SLOT_SOLVERS = [
             expected_multi_iterations=6,
             expected_long_max_iterations=10_000,
             expected_infeasible_iterations=2,
-            supports_stochastic_feasible=True,
         ),
         id="aco",
     ),
@@ -62,7 +60,6 @@ SLOT_SOLVERS = [
             expected_multi_iterations=None,
             expected_long_max_iterations=100_000,
             expected_infeasible_iterations=2,
-            supports_stochastic_feasible=True,
         ),
         id="construction",
     ),
@@ -107,14 +104,12 @@ def test_slot_solver_determinism_without_time_limit(spec, large_problem_data):
 
 @pytest.mark.parametrize("spec", SLOT_SOLVERS)
 def test_slot_solver_stochasticity_with_different_seeds(spec, large_problem_data):
-    if not spec.supports_stochastic_feasible:
-        pytest.skip("Solver is deterministic across seeds")
-    exams, _, rooms, hp = large_problem_data
+    exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
     params = spec.multi_iteration_params()
 
-    result_a = solvers.construct_slots(problem, params, hp.eval, base_seed=111)
-    result_b = solvers.construct_slots(problem, params, hp.eval, base_seed=222)
+    result_a = solvers.construct_slots(problem, params, helper_params.eval, base_seed=111)
+    result_b = solvers.construct_slots(problem, params, helper_params.eval, base_seed=222)
 
     assert result_a.found
     assert result_b.found
@@ -261,29 +256,41 @@ def test_slot_solver_callback_exception_propagates_and_remains_reusable(spec):
     assert recovered.schedule == [0]
 
 
-@pytest.mark.parametrize("spec", SLOT_SOLVERS)
-@pytest.mark.parametrize("case", ["conflict", "capacity_seats", "capacity_pool"])
-def test_slot_solver_reports_not_found_on_infeasible_problems(spec, case):
-    if case == "conflict":
-        exams = [
-            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0", "R1"])], [0]),
-            solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0", "R1"])], [0]),
-        ]
-        rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
-    elif case == "capacity_seats":
-        exams = [
-            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a0", "a1", "a2"], ["R0"])], [0]),
-            solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["b0", "b1", "b2"], ["R0"])], [0]),
-        ]
-        rooms = [solvers.Room("R0", 4)]
-    else:
-        exams = [
-            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0]),
-            solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["b"], ["R0"])], [0]),
-        ]
-        rooms = [solvers.Room("R0", 10), solvers.Room("R1", 100)]
+def _infeasible_conflict_problem() -> solvers.ProblemData:
+    exams = [
+        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0", "R1"])], [0]),
+        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0", "R1"])], [0]),
+    ]
+    return solvers.ProblemData(exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)])
 
-    problem = solvers.ProblemData(exams, rooms)
+
+def _infeasible_seat_capacity_problem() -> solvers.ProblemData:
+    exams = [
+        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a0", "a1", "a2"], ["R0"])], [0]),
+        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["b0", "b1", "b2"], ["R0"])], [0]),
+    ]
+    return solvers.ProblemData(exams, [solvers.Room("R0", 4)])
+
+
+def _infeasible_pool_capacity_problem() -> solvers.ProblemData:
+    exams = [
+        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0]),
+        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["b"], ["R0"])], [0]),
+    ]
+    return solvers.ProblemData(exams, [solvers.Room("R0", 10), solvers.Room("R1", 100)])
+
+
+@pytest.mark.parametrize("spec", SLOT_SOLVERS)
+@pytest.mark.parametrize(
+    "build_problem",
+    [
+        pytest.param(_infeasible_conflict_problem, id="conflict"),
+        pytest.param(_infeasible_seat_capacity_problem, id="capacity_seats"),
+        pytest.param(_infeasible_pool_capacity_problem, id="capacity_pool"),
+    ],
+)
+def test_slot_solver_reports_not_found_on_infeasible_problems(spec, build_problem):
+    problem = build_problem()
     params = spec.infeasible_params()
     progress = []
 
@@ -1491,7 +1498,8 @@ def test_aco_checks_budget_inside_ant_retry_loops(num_workers):
     assert result.elapsed_seconds < 2.0
 
 
-def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
+def test_time_bounded_none_caps_across_slot_constructors(large_problem_data):
+    # Stage-1b improvers are covered uniformly in test_slot_improvers.py.
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
     budget = solvers.SearchBudget(time_limit=0.015)
@@ -1523,57 +1531,16 @@ def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
     assert not unbounded_infeasible.found
     assert unbounded_infeasible.stopped_early
 
-    aco_res = solvers.construct_slots(
+    aco_result = solvers.construct_slots(
         problem,
         solvers.AntColonyOptimization(num_iterations=None, num_ants=6, num_workers=1),
         helper_params.eval,
         budget=budget,
         base_seed=17,
     )
-    assert aco_res.found
-    assert aco_res.stopped_early
-    assert_valid_schedule(problem, exams, aco_res.schedule)
-
-    ls_res = solvers.improve_slots(
-        problem,
-        constructed.schedule,
-        solvers.LocalSearch(max_improvements=None, patience=None),
-        helper_params.eval,
-        budget=budget,
-        base_seed=17,
-    )
-    assert ls_res.found
-    assert ls_res.stopped_early
-    assert_valid_schedule(problem, exams, ls_res.schedule)
-
-    tabu_res = solvers.improve_slots(
-        problem,
-        constructed.schedule,
-        solvers.TabuSearch(num_iterations=None, candidate_list_size=16),
-        helper_params.eval,
-        budget=budget,
-        base_seed=17,
-    )
-    assert tabu_res.found
-    assert tabu_res.stopped_early
-    assert_valid_schedule(problem, exams, tabu_res.schedule)
-
-    callback_only_iterations = []
-
-    def cancel_tabu(iteration: int, _elapsed: float, _penalty: float) -> bool:
-        callback_only_iterations.append(iteration)
-        return False
-
-    tabu_callback = solvers.improve_slots(
-        problem,
-        constructed.schedule,
-        solvers.TabuSearch(num_iterations=None, candidate_list_size=8),
-        helper_params.eval,
-        base_seed=17,
-        callback=cancel_tabu,
-    )
-    assert tabu_callback.stopped_early
-    assert len(callback_only_iterations) == 1
+    assert aco_result.found
+    assert aco_result.stopped_early
+    assert_valid_schedule(problem, exams, aco_result.schedule)
 
 
 def test_trajectory_improvers_throttle_progress_callbacks():

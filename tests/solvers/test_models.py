@@ -40,11 +40,11 @@ def test_room_initialization_and_properties():
     assert room.capacity == 80
 
 
-def test_solver_param_defaults_kwargs_and_copying():
+def test_solver_param_defaults_and_public_exports():
     evaluation_params = solvers.EvaluationParams()
     construction_params = solvers.DsaturConstruction()
     aco_params = solvers.AntColonyOptimization()
-    ls_params = solvers.LocalSearch()
+    local_search_params = solvers.LocalSearch()
     room_params = solvers.RoomAssignmentParams()
     budget = solvers.SearchBudget()
 
@@ -65,10 +65,10 @@ def test_solver_param_defaults_kwargs_and_copying():
         aco_params.num_workers,
     ) == (100, 10, 1.0, 2.0, 0.1, 0.01, 1.0, 100, 1)
     assert (
-        ls_params.prob_1_move,
-        ls_params.prob_kempe,
-        ls_params.max_improvements,
-        ls_params.patience,
+        local_search_params.prob_1_move,
+        local_search_params.prob_kempe,
+        local_search_params.max_improvements,
+        local_search_params.patience,
     ) == (0.5, 0.0, 10, 100)
     assert (room_params.slot_time_limit, room_params.num_workers) == (5.0, 1)
     assert budget.time_limit is None
@@ -87,24 +87,12 @@ def test_solver_param_defaults_kwargs_and_copying():
     assert not hasattr(solvers, "SlotConstructor")
     assert not hasattr(solvers, "SlotImprover")
 
+
+def test_solver_param_unbounded_and_zero_iteration_caps():
     timed_budget = solvers.SearchBudget(1.5)
     assert timed_budget.time_limit == 1.5
     timed_budget.time_limit = None
     assert timed_budget.time_limit is None
-
-    # Kwargs initialization and copy isolation.
-    aco_custom = solvers.AntColonyOptimization(
-        num_iterations=12, tau_min=2.0, tau_max=3.0, num_workers=2
-    )
-    aco_copy = copy.copy(aco_custom)
-    aco_custom.num_iterations = 99
-    aco_custom.num_workers = 4
-    assert (
-        aco_copy.num_iterations,
-        aco_copy.tau_min,
-        aco_copy.tau_max,
-        aco_copy.num_workers,
-    ) == (12, 2.0, 3.0, 2)
 
     assert solvers.DsaturConstruction(max_retries=None).max_retries is None
     assert solvers.AntColonyOptimization(num_iterations=None).num_iterations is None
@@ -118,22 +106,32 @@ def test_solver_param_defaults_kwargs_and_copying():
     assert solvers.GreatDeluge(num_iterations=None).num_iterations is None
     assert solvers.GreatDeluge(num_iterations=0).num_iterations == 0
 
-    ls_custom = solvers.LocalSearch(
+
+def test_solver_param_kwargs_and_copy_isolation():
+    aco_custom = solvers.AntColonyOptimization(
+        num_iterations=12, tau_min=2.0, tau_max=3.0, num_workers=2
+    )
+    aco_copy = copy.copy(aco_custom)
+    aco_custom.num_iterations = 99
+    aco_custom.num_workers = 4
+    assert (
+        aco_copy.num_iterations,
+        aco_copy.tau_min,
+        aco_copy.tau_max,
+        aco_copy.num_workers,
+    ) == (12, 2.0, 3.0, 2)
+
+    local_search_custom = solvers.LocalSearch(
         prob_1_move=0.2, prob_kempe=0.8, max_improvements=5, patience=20
     )
-    ls_copy = copy.deepcopy(ls_custom)
-    ls_custom.set_move_probs(1.0, 0.0)
+    local_search_copy = copy.deepcopy(local_search_custom)
+    local_search_custom.set_move_probs(1.0, 0.0)
     assert (
-        ls_copy.prob_1_move,
-        ls_copy.prob_kempe,
-        ls_copy.max_improvements,
-        ls_copy.patience,
-    ) == (
-        0.2,
-        0.8,
-        5,
-        20,
-    )
+        local_search_copy.prob_1_move,
+        local_search_copy.prob_kempe,
+        local_search_copy.max_improvements,
+        local_search_copy.patience,
+    ) == (0.2, 0.8, 5, 20)
 
     custom_construction = solvers.DsaturConstruction(candidate_list_size=3, max_retries=7)
     copied_construction = copy.copy(custom_construction)
@@ -143,8 +141,8 @@ def test_solver_param_defaults_kwargs_and_copying():
         copied_construction.max_retries,
     ) == (3, 7)
 
-    eval_copy = copy.copy(solvers.EvaluationParams(penalty_decay_base=3.5))
-    assert eval_copy.penalty_decay_base == 3.5
+    evaluation_copy = copy.copy(solvers.EvaluationParams(penalty_decay_base=3.5))
+    assert evaluation_copy.penalty_decay_base == 3.5
 
     room_copy = copy.copy(solvers.RoomAssignmentParams(slot_time_limit=1.25, num_workers=2))
     assert (room_copy.slot_time_limit, room_copy.num_workers) == (1.25, 2)
