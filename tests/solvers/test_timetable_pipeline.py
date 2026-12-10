@@ -1,5 +1,6 @@
 """Python solve_slots / solve_timetable pipeline and cross-stage contracts."""
 
+import json
 import time
 from math import inf
 from typing import Any, cast
@@ -1048,3 +1049,258 @@ def test_solve_slots_respects_independent_stage_budgets(large_problem_data):
     assert stage_1b_capped.stopped_early
     assert 2 <= stage_1b_capped.iterations < 2 + 100_000
     assert_valid_schedule(problem, exams, stage_1b_capped.schedule)
+
+
+def test_solve_slots_deducts_shared_stage1_budget_for_stage_1b(monkeypatch, large_problem_data):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+
+    captured: dict[str, Any] = {}
+    real_construct = pipeline.construct_slots
+    real_improve = pipeline.improve_slots
+
+    def spy_construct(*args, **kwargs):
+        result = real_construct(*args, **kwargs)
+        captured["stage_1a_elapsed"] = result.elapsed_seconds
+        return result
+
+    def spy_improve(*args, **kwargs):
+        captured["stage_1b_budget"] = kwargs["budget"]
+        return real_improve(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "construct_slots", spy_construct)
+    monkeypatch.setattr(pipeline, "improve_slots", spy_improve)
+
+    shared_budget = solvers.SearchBudget(time_limit=1.0)
+
+    def mutate_budget(iteration, _elapsed, _penalty):
+        if iteration == 1:
+            shared_budget.time_limit = 99.0
+
+    result = solvers.solve_slots(
+        problem,
+        solvers.AntColonyOptimization(num_iterations=2, num_ants=4),
+        helper_params.eval,
+        improver=solvers.TabuSearch(num_iterations=5, candidate_list_size=16),
+        budget=shared_budget,
+        base_seed=42,
+        callback=mutate_budget,
+    )
+
+    assert result.found
+    assert result.iterations == 2 + 5
+    assert_valid_schedule(problem, exams, result.schedule)
+    stage_1b_budget = captured["stage_1b_budget"]
+    assert isinstance(stage_1b_budget, solvers.SearchBudget)
+    assert stage_1b_budget.time_limit is not None
+    assert stage_1b_budget.time_limit == pytest.approx(1.0 - captured["stage_1a_elapsed"])
+    assert 0.0 < stage_1b_budget.time_limit <= 1.0
+
+    # Tight shared budget caps Stage-1b when improver_budget is omitted.
+    tight_result = solvers.solve_slots(
+        problem,
+        solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
+        helper_params.eval,
+        improver=solvers.TabuSearch(num_iterations=100_000, candidate_list_size=24),
+        budget=solvers.SearchBudget(time_limit=0.05),
+        base_seed=42,
+    )
+    assert tight_result.found
+    assert tight_result.stopped_early
+    assert tight_result.iterations < 1 + 100_000
+    assert_valid_schedule(problem, exams, tight_result.schedule)
+
+
+def test_solve_slots_skips_stage_1b_when_shared_budget_is_exhausted(
+    monkeypatch, large_problem_data
+):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+
+    def fail_improve_slots(*_args, **_kwargs):
+        raise AssertionError("Stage-1b must be skipped when shared budget is exhausted")
+
+    monkeypatch.setattr(pipeline, "improve_slots", fail_improve_slots)
+
+    def exhaust_stage_1a_budget(iteration, _elapsed, _penalty):
+        if iteration == 1:
+            time.sleep(0.06)
+
+    exhausted = solvers.solve_slots(
+        problem,
+        solvers.AntColonyOptimization(num_iterations=10_000, num_ants=4),
+        helper_params.eval,
+        improver=solvers.TabuSearch(num_iterations=10, candidate_list_size=16),
+        budget=solvers.SearchBudget(time_limit=0.05),
+        base_seed=42,
+        callback=exhaust_stage_1a_budget,
+    )
+    assert exhausted.found
+    assert exhausted.stopped_early
+    assert exhausted.iterations == 1
+    assert_valid_schedule(problem, exams, exhausted.schedule)
+
+    # Exact-tie boundary: Stage-1a returns stopped_early=False with elapsed_seconds == time_limit.
+    point = solvers.ProgressPoint(elapsed_seconds=0.05, penalty=3.5)
+    stage_1a_tie = solvers.SlotResult(
+        schedule=[0],
+        penalty=3.5,
+        elapsed_seconds=0.05,
+        iterations=1,
+        stopped_early=False,
+        history=[point],
+    )
+    monkeypatch.setattr(pipeline, "construct_slots", lambda *_args, **_kwargs: stage_1a_tie)
+
+    tie_result = solvers.solve_slots(
+        make_problem([make_exam(0, 4, ["R0"], [0])], [10]),
+        solvers.DsaturConstruction(),
+        improver=solvers.TabuSearch(num_iterations=10),
+        budget=solvers.SearchBudget(time_limit=0.05),
+    )
+    assert tie_result.found
+    assert tie_result.stopped_early
+    assert tie_result.schedule == [0]
+    assert tie_result.penalty == 3.5
+    assert tie_result.elapsed_seconds == 0.05
+    assert tie_result.iterations == 1
+    assert tie_result.history == [point]
+
+
+def test_solve_timetable_shares_stage1_budget_and_runs_rooms_when_stage_1b_skipped(
+    monkeypatch, large_problem_data
+):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+
+    captured: dict[str, Any] = {}
+    real_construct = pipeline.construct_slots
+    real_improve = pipeline.improve_slots
+
+    def spy_construct(*args, **kwargs):
+        result = real_construct(*args, **kwargs)
+        captured["stage_1a_elapsed"] = result.elapsed_seconds
+        return result
+
+    def spy_improve(*args, **kwargs):
+        captured["stage_1b_budget"] = kwargs["budget"]
+        return real_improve(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "construct_slots", spy_construct)
+    monkeypatch.setattr(pipeline, "improve_slots", spy_improve)
+
+    shared_timetable = solvers.solve_timetable(
+        problem,
+        solvers.AntColonyOptimization(num_iterations=2, num_ants=4),
+        helper_params.eval,
+        improver=solvers.TabuSearch(num_iterations=5, candidate_list_size=16),
+        room_params=helper_params.room_assignment,
+        budget=solvers.SearchBudget(time_limit=1.0),
+        base_seed=42,
+    )
+    assert shared_timetable.slots.found
+    assert shared_timetable.rooms is not None
+    assert shared_timetable.rooms.found
+    assert captured["stage_1b_budget"].time_limit == pytest.approx(
+        1.0 - captured["stage_1a_elapsed"]
+    )
+
+    def fail_improve_slots(*_args, **_kwargs):
+        raise AssertionError("Stage-1b must be skipped when shared budget is exhausted")
+
+    monkeypatch.setattr(pipeline, "construct_slots", real_construct)
+    monkeypatch.setattr(pipeline, "improve_slots", fail_improve_slots)
+
+    def exhaust_stage_1a_budget(iteration, _elapsed, _penalty):
+        if iteration == 1:
+            time.sleep(0.06)
+
+    skipped_timetable = solvers.solve_timetable(
+        problem,
+        solvers.AntColonyOptimization(num_iterations=10_000, num_ants=4),
+        helper_params.eval,
+        improver=solvers.TabuSearch(num_iterations=10, candidate_list_size=16),
+        room_params=helper_params.room_assignment,
+        budget=solvers.SearchBudget(time_limit=0.05),
+        base_seed=42,
+        callback=exhaust_stage_1a_budget,
+    )
+    assert skipped_timetable.slots.found
+    assert skipped_timetable.slots.stopped_early
+    assert skipped_timetable.slots.iterations == 1
+    assert_valid_schedule(problem, exams, skipped_timetable.slots.schedule)
+    assert skipped_timetable.rooms is not None
+    assert skipped_timetable.rooms.found
+    assert_allocation(
+        skipped_timetable.rooms,
+        skipped_timetable.slots.schedule,
+        exams,
+        [room.capacity for room in rooms],
+        [room.location for room in rooms],
+        [room.code for room in rooms],
+    )
+
+
+def test_timetable_result_to_dict_serializes_found_and_infeasible_results(large_problem_data):
+    _, _, _, params = large_problem_data
+    params.aco.num_ants = 2
+    params.aco.num_iterations = 1
+
+    # Found Timetable: both slots and rooms serialize cleanly.
+    feasible_problem = solvers.ProblemData(
+        [make_exam(0, 4, ["R0"], [0])],
+        [solvers.Room("R0", 10)],
+    )
+    found = _run_aco_pipeline(feasible_problem, params, base_seed=42)
+    assert found.slots.found
+    assert found.rooms is not None and found.rooms.found
+    found_dict = found.to_dict()
+    assert found_dict == {"slots": found.slots.to_dict(), "rooms": found.rooms.to_dict()}
+    assert found_dict["slots"]["found"] is True
+    assert found_dict["rooms"]["found"] is True
+    assert json.loads(json.dumps(found_dict, allow_nan=False)) == found_dict
+
+    # Stage-1 infeasible: slots.found is False, rooms is None.
+    infeasible_slots_problem = solvers.ProblemData(
+        [
+            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
+            solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]),
+        ],
+        [solvers.Room("R0", 10)],
+    )
+    infeasible_slots = _run_aco_pipeline(infeasible_slots_problem, params, base_seed=42)
+    assert not infeasible_slots.slots.found
+    assert infeasible_slots.rooms is None
+    infeasible_slots_dict = infeasible_slots.to_dict()
+    assert infeasible_slots_dict == {"slots": infeasible_slots.slots.to_dict(), "rooms": None}
+    assert infeasible_slots_dict["slots"]["found"] is False
+    assert infeasible_slots_dict["slots"]["penalty"] is None
+    assert infeasible_slots_dict["rooms"] is None
+    assert json.loads(json.dumps(infeasible_slots_dict, allow_nan=False)) == infeasible_slots_dict
+
+    # Stage-1 feasible, Stage-2 infeasible RoomAssignment.
+    infeasible_rooms_problem = solvers.ProblemData(
+        [
+            make_exam(0, 6, ["R0", "R1"], [0]),
+            make_exam(1, 6, ["R0", "R1"], [0]),
+        ],
+        [solvers.Room("R0", 10), solvers.Room("R1", 5)],
+    )
+    infeasible_rooms = solvers.solve_timetable(
+        infeasible_rooms_problem,
+        params.aco,
+        params.eval,
+        room_params=params.room_assignment,
+        base_seed=42,
+    )
+    assert infeasible_rooms.slots.found
+    assert infeasible_rooms.rooms is not None and not infeasible_rooms.rooms.found
+    infeasible_rooms_dict = infeasible_rooms.to_dict()
+    assert infeasible_rooms_dict == {
+        "slots": infeasible_rooms.slots.to_dict(),
+        "rooms": infeasible_rooms.rooms.to_dict(),
+    }
+    assert infeasible_rooms_dict["slots"]["found"] is True
+    assert infeasible_rooms_dict["rooms"]["found"] is False
+    assert infeasible_rooms_dict["rooms"]["status"] == "INFEASIBLE"
+    assert json.loads(json.dumps(infeasible_rooms_dict, allow_nan=False)) == infeasible_rooms_dict

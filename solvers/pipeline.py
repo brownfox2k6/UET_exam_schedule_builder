@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import get_args
+from typing import Any, get_args
 
 from .cetp_solvers import (
     AntColonyOptimization,
@@ -47,6 +47,27 @@ class TimetableResult:
 
     slots: SlotResult
     rooms: RoomAssignment | None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-serializable dictionary representation."""
+        return {
+            "slots": self.slots.to_dict(),
+            "rooms": self.rooms.to_dict() if self.rooms is not None else None,
+        }
+
+
+def _mark_stopped_early(result: SlotResult) -> SlotResult:
+    """Return a SlotResult preserving Stage-1a output with stopped_early=True."""
+    if result.stopped_early:
+        return result
+    return SlotResult(
+        schedule=result.schedule,
+        penalty=result.penalty,
+        elapsed_seconds=result.elapsed_seconds,
+        iterations=result.iterations,
+        stopped_early=True,
+        history=result.history,
+    )
 
 
 def _merge_slot_results(primary: SlotResult, improved: SlotResult) -> SlotResult:
@@ -110,9 +131,7 @@ def solve_slots(
     )
     improver_snapshot = copy.copy(improver) if improver is not None else None
     slot_budget = copy.copy(budget) if budget is not None else SearchBudget()
-    stage_improver_budget = (
-        copy.copy(improver_budget) if improver_budget is not None else SearchBudget()
-    )
+    explicit_improver_budget = copy.copy(improver_budget) if improver_budget is not None else None
 
     cancelled = False
 
@@ -146,6 +165,16 @@ def solve_slots(
     )
 
     if slot_result.found and improver_snapshot is not None and not cancelled:
+        if explicit_improver_budget is not None:
+            stage_improver_budget = explicit_improver_budget
+        elif slot_budget.time_limit is not None:
+            remaining_time = max(0.0, slot_budget.time_limit - slot_result.elapsed_seconds)
+            if remaining_time <= 0.0:
+                return _mark_stopped_early(slot_result)
+            stage_improver_budget = SearchBudget(time_limit=remaining_time)
+        else:
+            stage_improver_budget = SearchBudget()
+
         stage_1b_callback = make_stage_callback(slot_result.iterations, slot_result.elapsed_seconds)
         improved = improve_slots(
             problem,
