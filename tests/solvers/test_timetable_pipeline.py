@@ -23,7 +23,7 @@ from tests.solvers.helpers import (
 def _run_aco_pipeline(problem, params, *, budget=None, base_seed=42, callback=None):
     return solvers.solve_timetable(
         problem,
-        solvers.solve_slots_aco,
+        solvers.construct_slots,
         params.aco,
         params.eval,
         improver=solvers.improve_slots,
@@ -59,7 +59,7 @@ def test_slot_search_reports_not_found_and_progress_without_a_schedule(
         assert timetable.rooms is None
         result = timetable.slots
     else:
-        result = solvers.solve_slots_aco(
+        result = solvers.construct_slots(
             problem, params.aco, params.eval, callback=callback
         )
 
@@ -124,7 +124,7 @@ def test_pipeline_zero_callback_result_cancels_like_native_callback():
     )
     timetable = solvers.solve_timetable(
         problem,
-        solvers.solve_slots_aco,
+        solvers.construct_slots,
         solvers.AntColonyOptimization(num_iterations=5, num_ants=1),
         solvers.EvaluationParams(),
         callback=cast(solvers.ProgressCallback, lambda *_: 0),
@@ -241,7 +241,7 @@ def test_standalone_slot_algorithms_match_full_pipeline(large_problem_data):
     params.aco.num_iterations = 1
     problem = make_problem(exams, capacities)
 
-    slots = solvers.solve_slots_aco(problem, params.aco, params.eval)
+    slots = solvers.construct_slots(problem, params.aco, params.eval)
     assert slots.found
     improved = solvers.improve_slots(problem, slots.schedule, params.ls, params.eval)
     assert improved.found
@@ -442,7 +442,7 @@ def test_pipeline_merges_primary_and_local_search_telemetry(large_problem_data):
     hp.ls.max_improvements = 150
     hp.ls.patience = 400
 
-    aco_only = solvers.solve_slots_aco(problem, hp.aco, hp.eval, base_seed=77)
+    aco_only = solvers.construct_slots(problem, hp.aco, hp.eval, base_seed=77)
     ls_only = solvers.improve_slots(
         problem, aco_only.schedule, hp.ls, hp.eval, base_seed=77
     )
@@ -454,7 +454,7 @@ def test_pipeline_merges_primary_and_local_search_telemetry(large_problem_data):
 
     merged = solvers.solve_timetable(
         problem,
-        solvers.solve_slots_aco,
+        solvers.construct_slots,
         hp.aco,
         hp.eval,
         improver=solvers.improve_slots,
@@ -505,7 +505,7 @@ def test_pipeline_snapshots_slot_params_inside_callback():
 
     result = solvers.solve_timetable(
         problem,
-        solvers.solve_slots_aco,
+        solvers.construct_slots,
         aco,
         solvers.EvaluationParams(),
         callback=mutate_slot_params,
@@ -580,7 +580,7 @@ def test_solve_timetable_propagates_unified_base_seed_to_room_assignment(
 
     seed = 2026
     full = _run_aco_pipeline(problem, hp, base_seed=seed)
-    slots = solvers.solve_slots_aco(problem, hp.aco, hp.eval, base_seed=seed)
+    slots = solvers.construct_slots(problem, hp.aco, hp.eval, base_seed=seed)
     improved = solvers.improve_slots(
         problem, slots.schedule, hp.ls, hp.eval, base_seed=seed
     )
@@ -611,7 +611,7 @@ def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(large_proble
 
     infeasible_timetable = solvers.solve_timetable(
         problem,
-        solvers.solve_slots_aco,
+        solvers.construct_slots,
         params.aco,
         params.eval,
         room_params=params.room_assignment,
@@ -631,7 +631,7 @@ def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(large_proble
     tiny_rooms = solvers.RoomAssignmentParams(slot_time_limit=1e-300)
     timeout_timetable = solvers.solve_timetable(
         ok_problem,
-        solvers.solve_slots_aco,
+        solvers.construct_slots,
         params.aco,
         params.eval,
         room_params=tiny_rooms,
@@ -703,7 +703,7 @@ def test_construct_then_tabu_improve_and_assign_rooms_pipeline(large_problem_dat
     assert constructed.found
 
     tabu_params = solvers.TabuSearch(num_iterations=15, candidate_list_size=24)
-    improved = solvers.improve_slots_tabu(
+    improved = solvers.improve_slots(
         problem,
         constructed.schedule,
         tabu_params,
@@ -741,7 +741,7 @@ def _make_stage_components(
         slot_constructor = solvers.construct_slots
         slot_params = solvers.DsaturConstruction(candidate_list_size=3, max_retries=20)
     else:
-        slot_constructor = solvers.solve_slots_aco
+        slot_constructor = solvers.construct_slots
         slot_params = solvers.AntColonyOptimization(num_iterations=3, num_ants=10)
 
     improver: solvers.SlotImprover[Any]
@@ -750,7 +750,7 @@ def _make_stage_components(
         improver = solvers.improve_slots
         improver_params = solvers.LocalSearch(max_improvements=40, patience=120)
     else:
-        improver = solvers.improve_slots_tabu
+        improver = solvers.improve_slots
         improver_params = solvers.TabuSearch(num_iterations=15, candidate_list_size=24)
 
     return slot_constructor, slot_params, improver, improver_params
@@ -771,8 +771,8 @@ def test_constructor_bindings_accept_default_parameters():
     assert constructed_default.schedule == constructed_explicit.schedule
     assert constructed_default.penalty == constructed_explicit.penalty
 
-    aco_default = solvers.solve_slots_aco(problem)
-    aco_explicit = solvers.solve_slots_aco(
+    aco_default = solvers.construct_slots(problem, solvers.AntColonyOptimization())
+    aco_explicit = solvers.construct_slots(
         problem, solvers.AntColonyOptimization(), solvers.EvaluationParams()
     )
     assert aco_default.found
@@ -781,13 +781,16 @@ def test_constructor_bindings_accept_default_parameters():
 
     ls_default = solvers.improve_slots(problem, constructed_default.schedule)
     assert ls_default.found
-    tabu_default = solvers.improve_slots_tabu(problem, constructed_default.schedule)
+    tabu_default = solvers.improve_slots(
+        problem, constructed_default.schedule, solvers.TabuSearch()
+    )
     assert tabu_default.found
 
     timetable_default = solvers.solve_timetable(
         problem,
         solvers.construct_slots,
-        improver=solvers.improve_slots_tabu,
+        improver=solvers.improve_slots,
+        improver_params=solvers.TabuSearch(),
     )
     assert timetable_default.slots.found
     assert timetable_default.rooms is not None
@@ -942,7 +945,7 @@ def test_pipeline_cancellation_during_tabu_improver_assigns_rooms(large_problem_
         solvers.construct_slots,
         solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
         helper_params.eval,
-        improver=solvers.improve_slots_tabu,
+        improver=solvers.improve_slots,
         improver_params=tabu_params,
         room_params=helper_params.room_assignment,
         base_seed=42,
@@ -974,7 +977,7 @@ def test_pipeline_snapshots_improver_params_before_stage_1b(large_problem_data):
         solvers.construct_slots,
         solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
         helper_params.eval,
-        improver=solvers.improve_slots_tabu,
+        improver=solvers.improve_slots,
         improver_params=tabu_params,
         room_params=helper_params.room_assignment,
         base_seed=42,

@@ -39,7 +39,7 @@ public:
   void set_min_temp(double min_temp) { set_temp_bounds(min_temp, initial_temp_); }
 
   void set_temp_bounds(double min_temp, double initial_temp) {
-    require_positive_bounds(min_temp, initial_temp, TEMP_BOUNDS_SPEC);
+    require_positive_bounds(min_temp, initial_temp, TEMP_BOUNDS);
     min_temp_ = min_temp;
     initial_temp_ = initial_temp;
   }
@@ -47,7 +47,7 @@ public:
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
-  static constexpr BoundsSpec TEMP_BOUNDS_SPEC{
+  static constexpr BoundsConstraint TEMP_BOUNDS{
       .owner_label = "SA",
       .lower_name = "min_temp",
       .upper_name = "initial_temp",

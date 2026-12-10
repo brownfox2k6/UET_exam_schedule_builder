@@ -206,7 +206,8 @@ def test_sa_params_defaults_kwargs_and_copying():
         sa_params.prob_1_move,
         sa_params.prob_kempe,
     ) == (10_000, 100.0, 0.999, 1e-3, 0.7, 0.15)
-    assert {"SimulatedAnnealing", "improve_slots_sa"}.issubset(solvers.__all__)
+    assert {"SimulatedAnnealing", "improve_slots"}.issubset(solvers.__all__)
+    assert not hasattr(solvers, "improve_slots_sa")
 
     # Order-independent temperature kwargs and boundary initial_temp == min_temp.
     low_temp = solvers.SimulatedAnnealing(initial_temp=0.0005, min_temp=0.0001)
@@ -248,7 +249,8 @@ def test_lahc_params_defaults_kwargs_and_copying():
         lahc_params.prob_1_move,
         lahc_params.prob_kempe,
     ) == (10_000, 50, 0.7, 0.15)
-    assert {"LateAcceptance", "improve_slots_lahc"}.issubset(solvers.__all__)
+    assert {"LateAcceptance", "improve_slots"}.issubset(solvers.__all__)
+    assert not hasattr(solvers, "improve_slots_lahc")
 
     lahc_custom = solvers.LateAcceptance(
         num_iterations=250,
@@ -278,7 +280,8 @@ def test_gd_params_defaults_kwargs_and_copying():
         gd_params.prob_1_move,
         gd_params.prob_kempe,
     ) == (10_000, 1.05, 0.7, 0.15)
-    assert {"GreatDeluge", "improve_slots_gd"}.issubset(solvers.__all__)
+    assert {"GreatDeluge", "improve_slots"}.issubset(solvers.__all__)
+    assert not hasattr(solvers, "improve_slots_gd")
 
     boundary = solvers.GreatDeluge(initial_level_factor=1.0)
     assert boundary.initial_level_factor == 1.0

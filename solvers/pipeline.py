@@ -115,7 +115,7 @@ def solve_timetable(
         )
 
     slot_snapshot = copy.copy(slot_params) if slot_params is not None else None
-    evaluation_snapshot = (
+    eval_snapshot = (
         copy.copy(evaluation_params)
         if evaluation_params is not None
         else EvaluationParams()
@@ -160,7 +160,7 @@ def solve_timetable(
     slot_args = (problem,) if slot_snapshot is None else (problem, slot_snapshot)
     slot_result = slot_constructor(
         *slot_args,
-        evaluation_params=evaluation_snapshot,
+        evaluation_params=eval_snapshot,
         budget=slot_budget,
         base_seed=base_seed,
         callback=stage_1a_callback,
@@ -177,7 +177,7 @@ def solve_timetable(
         )
         improved = improver(
             *improver_args,
-            evaluation_params=evaluation_snapshot,
+            evaluation_params=eval_snapshot,
             budget=stage_improver_budget,
             base_seed=base_seed,
             callback=stage_1b_callback,

@@ -50,7 +50,7 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
         assert stuck.penalty == pytest.approx(15.0)
 
     # Insufficient water-level headroom (1.5 * 15 = 22.5 < 30.0) stays at [1, 2].
-    low_level = solvers.improve_slots_gd(
+    low_level = solvers.improve_slots(
         problem,
         initial_schedule,
         solvers.GreatDeluge(
@@ -68,7 +68,7 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
     assert low_level.penalty == pytest.approx(15.0)
 
     # Classical GD with water_level = 2.2 * 15 = 33.0 >= 30.0 escapes.
-    escaped = solvers.improve_slots_gd(
+    escaped = solvers.improve_slots(
         problem,
         initial_schedule,
         solvers.GreatDeluge(
@@ -94,7 +94,7 @@ def test_gd_handles_time_budget_decay_and_zero_iterations():
     exams, problem = _build_local_minimum_pair()
     evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
-    timed = solvers.improve_slots_gd(
+    timed = solvers.improve_slots(
         problem,
         [1, 2],
         solvers.GreatDeluge(
@@ -113,7 +113,7 @@ def test_gd_handles_time_budget_decay_and_zero_iterations():
     assert timed.penalty == pytest.approx(3.75)
     assert_valid_schedule(problem, exams, timed.schedule)
 
-    zero_iterations = solvers.improve_slots_gd(
+    zero_iterations = solvers.improve_slots(
         problem,
         [1, 2],
         solvers.GreatDeluge(num_iterations=0),
@@ -133,7 +133,7 @@ def test_gd_rejects_overflowed_initial_water_level():
     params = solvers.GreatDeluge(num_iterations=1, initial_level_factor=1.7e308)
 
     with pytest.raises(OverflowError, match="initial water level"):
-        solvers.improve_slots_gd(
+        solvers.improve_slots(
             problem, [1, 2], params, solvers.EvaluationParams(penalty_decay_base=2.0)
         )
 
@@ -142,7 +142,7 @@ def test_gd_callback_only_mode_decays_water_level_and_escapes():
     exams, problem = _build_local_minimum_pair()
     evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
-    result = solvers.improve_slots_gd(
+    result = solvers.improve_slots(
         problem,
         [1, 2],
         solvers.GreatDeluge(
@@ -177,10 +177,10 @@ def test_gd_unit_initial_level_factor_determinism(large_problem_data):
         num_iterations=1500,
         initial_level_factor=1.0,
     )
-    first = solvers.improve_slots_gd(
+    first = solvers.improve_slots(
         problem, initial.schedule, params, helper_params.eval, base_seed=42
     )
-    second = solvers.improve_slots_gd(
+    second = solvers.improve_slots(
         problem, initial.schedule, params, helper_params.eval, base_seed=42
     )
     assert first.found
@@ -204,7 +204,7 @@ def test_great_deluge_handles_zero_initial_penalty():
         ),
     ]
     problem = solvers.ProblemData(exams, rooms)
-    result = solvers.improve_slots_gd(
+    result = solvers.improve_slots(
         problem,
         [0, 1],
         solvers.GreatDeluge(

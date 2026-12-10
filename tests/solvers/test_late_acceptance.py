@@ -69,7 +69,7 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
         assert greedy.penalty == pytest.approx(16.25)
 
     # history_length == 1 acts as non-increasing hill climbing: drops to 16.25 and gets stuck.
-    hill_climber = solvers.improve_slots_lahc(
+    hill_climber = solvers.improve_slots(
         problem,
         initial_schedule,
         solvers.LateAcceptance(
@@ -84,7 +84,7 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
     assert hill_climber.penalty == pytest.approx(16.25)
 
     # Longer circular history remembers initial 55.0 long enough to accept the 31.25 bridge.
-    escaped = solvers.improve_slots_lahc(
+    escaped = solvers.improve_slots(
         problem,
         initial_schedule,
         solvers.LateAcceptance(
@@ -103,7 +103,7 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
     )
 
     # Starting directly inside the local minimum fills history with 16.25, so 31.25 is rejected.
-    trapped_from_min = solvers.improve_slots_lahc(
+    trapped_from_min = solvers.improve_slots(
         problem,
         local_minimum_schedule,
         solvers.LateAcceptance(
@@ -160,7 +160,7 @@ def test_lahc_history_length_one_accepts_neutral_plateau_moves():
     assert strict_downhill.schedule == initial_schedule
     assert strict_downhill.penalty == pytest.approx(30.0)
 
-    non_increasing = solvers.improve_slots_lahc(
+    non_increasing = solvers.improve_slots(
         problem,
         initial_schedule,
         solvers.LateAcceptance(
@@ -179,7 +179,7 @@ def test_lahc_zero_iterations_returns_initial_schedule_without_searching():
     _, problem = _build_funnel_local_minimum_problem()
     evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
-    result = solvers.improve_slots_lahc(
+    result = solvers.improve_slots(
         problem,
         [2, 3, 1, 0],
         solvers.LateAcceptance(num_iterations=0),
@@ -203,7 +203,7 @@ def test_late_acceptance_handles_zero_initial_penalty():
         ),
     ]
     problem = solvers.ProblemData(exams, rooms)
-    result = solvers.improve_slots_lahc(
+    result = solvers.improve_slots(
         problem,
         [0, 1],
         solvers.LateAcceptance(
@@ -230,7 +230,7 @@ def test_lahc_fully_locked_problem_and_history_longer_than_iterations():
     problem = solvers.ProblemData(exams, rooms)
     evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
-    result = solvers.improve_slots_lahc(
+    result = solvers.improve_slots(
         problem,
         [0, 1],
         solvers.LateAcceptance(

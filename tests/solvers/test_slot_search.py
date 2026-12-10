@@ -35,7 +35,7 @@ def _make_aco_params(num_iterations=15, num_ants=20, **overrides):
 SLOT_SOLVERS = [
     pytest.param(
         SlotSolverSpec(
-            solve_fn=solvers.solve_slots_aco,
+            solve_fn=solvers.construct_slots,
             fast_params=lambda: solvers.AntColonyOptimization(num_iterations=4, num_ants=12),
             multi_iteration_params=lambda: solvers.AntColonyOptimization(
                 num_iterations=6, num_ants=15
@@ -570,7 +570,7 @@ def test_aco_run_one_iteration(large_problem_data):
     hp.aco.num_iterations = 1
 
     problem = solvers.ProblemData(exams, rooms)
-    result = solvers.solve_slots_aco(problem, hp.aco, hp.eval, base_seed=100)
+    result = solvers.construct_slots(problem, hp.aco, hp.eval, base_seed=100)
 
     assert result.found
     assert isinstance(result.penalty, float)
@@ -602,7 +602,7 @@ def test_aco_log_space_weights_handle_extreme_parameters(tau_bounds, alpha, beta
     aco.beta = beta
     eval_p = solvers.EvaluationParams()
 
-    result = solvers.solve_slots_aco(problem, aco, eval_p, base_seed=42)
+    result = solvers.construct_slots(problem, aco, eval_p, base_seed=42)
     assert result.found
     assert isfinite(result.penalty)
     assert_valid_schedule(problem, exams, result.schedule)
@@ -632,7 +632,7 @@ def test_aco_log_space_weights_handle_inf_minus_inf_nan():
     aco.beta = 1e308
     evaluation_params = solvers.EvaluationParams()
 
-    result = solvers.solve_slots_aco(problem, aco, evaluation_params, base_seed=42)
+    result = solvers.construct_slots(problem, aco, evaluation_params, base_seed=42)
     assert result.found
     assert isfinite(result.penalty)
     assert_valid_schedule(problem, exams, result.schedule)
@@ -680,7 +680,7 @@ def test_aco_solves_tight_graph_coloring_with_multi_section_conflicts():
     aco.num_iterations = 5
     eval_p = solvers.EvaluationParams()
 
-    result = solvers.solve_slots_aco(problem, aco, eval_p, base_seed=7)
+    result = solvers.construct_slots(problem, aco, eval_p, base_seed=7)
     assert result.found
     assert len(set(result.schedule)) == 3
     assert_valid_schedule(problem, exams, result.schedule)
@@ -703,7 +703,7 @@ def test_aco_respects_stage1_room_pool_capacity_even_when_penalty_favors_packing
     )
     aco = _make_aco_params(num_iterations=5, num_ants=4)
 
-    result = solvers.solve_slots_aco(
+    result = solvers.construct_slots(
         problem, aco, solvers.EvaluationParams(), base_seed=42
     )
     assert result.found
@@ -752,7 +752,7 @@ def test_aco_and_local_search_handle_param_extremes(alpha, beta, rho):
         num_iterations=3, num_ants=8, max_retries=1, alpha=alpha, beta=beta, rho=rho
     )
 
-    first = solvers.solve_slots_aco(problem, aco_p, eval_p, base_seed=42)
+    first = solvers.construct_slots(problem, aco_p, eval_p, base_seed=42)
     assert first.found
     assert_valid_schedule(problem, exams, first.schedule)
 
@@ -961,7 +961,7 @@ def test_local_search_maintains_exact_penalty_and_determinism_on_large_problem(
     hp.ls.patience = 500
 
     problem = solvers.ProblemData(exams, rooms)
-    initial = solvers.solve_slots_aco(problem, hp.aco, hp.eval, base_seed=77)
+    initial = solvers.construct_slots(problem, hp.aco, hp.eval, base_seed=77)
     assert initial.found
 
     improved = solvers.improve_slots(
@@ -1088,7 +1088,7 @@ def test_local_search_respects_time_budget_and_callback_cancellation(
     problem = solvers.ProblemData(exams, rooms)
     hp.aco.num_ants = 10
     hp.aco.num_iterations = 2
-    initial = solvers.solve_slots_aco(problem, hp.aco, hp.eval, base_seed=17)
+    initial = solvers.construct_slots(problem, hp.aco, hp.eval, base_seed=17)
     assert initial.found
 
     ls_long = solvers.LocalSearch()
@@ -1150,7 +1150,7 @@ def test_multi_section_shared_students_accumulate_exact_conflict_penalty():
     eval_p = solvers.EvaluationParams()
 
     aco_p = _make_aco_params(num_iterations=1, num_ants=2)
-    aco_res = solvers.solve_slots_aco(problem, aco_p, eval_p, base_seed=1)
+    aco_res = solvers.construct_slots(problem, aco_p, eval_p, base_seed=1)
     assert aco_res.schedule == [0, 1]
     assert aco_res.penalty == pytest.approx(15.0)
 
@@ -1205,7 +1205,7 @@ def test_zero_conflict_exams_with_disjoint_windows_score_zero_penalty():
     eval_p = solvers.EvaluationParams()
     aco_p = _make_aco_params(num_iterations=2, num_ants=4)
 
-    aco_res = solvers.solve_slots_aco(problem, aco_p, eval_p, base_seed=7)
+    aco_res = solvers.construct_slots(problem, aco_p, eval_p, base_seed=7)
     assert aco_res.found
     assert aco_res.penalty == 0.0
     assert_valid_schedule(problem, exams, aco_res.schedule)
@@ -1255,7 +1255,7 @@ def test_improve_slots_tabu_rejects_invalid_schedule():
 
     for bad_schedule in ([], [0], [0, 0], [0, 2]):
         with pytest.raises(ValueError):
-            solvers.improve_slots_tabu(
+            solvers.improve_slots(
                 problem, bad_schedule, tabu_params, evaluation_params
             )
 
@@ -1264,7 +1264,7 @@ def test_improve_slots_tabu_zero_iterations_returns_initial_schedule():
     exam = solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0])
     problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
 
-    result = solvers.improve_slots_tabu(
+    result = solvers.improve_slots(
         problem, [0], solvers.TabuSearch(num_iterations=0), solvers.EvaluationParams()
     )
 
@@ -1283,7 +1283,7 @@ def test_improve_slots_tabu_improves_suboptimal_schedule(large_problem_data):
     assert construction.found
 
     tabu_params = solvers.TabuSearch(num_iterations=40, candidate_list_size=32)
-    improved = solvers.improve_slots_tabu(
+    improved = solvers.improve_slots(
         problem, construction.schedule, tabu_params, helper_params.eval, base_seed=11
     )
     assert improved.found
@@ -1336,7 +1336,7 @@ def test_improve_slots_tabu_escapes_strict_local_minimum():
         prob_1_move=1.0,
         prob_kempe=0.0,
     )
-    tabu_result = solvers.improve_slots_tabu(
+    tabu_result = solvers.improve_slots(
         problem, initial_schedule, tabu_params, evaluation_params, base_seed=42
     )
     assert tabu_result.found
@@ -1382,7 +1382,7 @@ def test_improve_slots_tabu_overrides_tabu_via_aspiration_criterion():
         prob_1_move=1.0,
         prob_kempe=0.0,
     )
-    result = solvers.improve_slots_tabu(
+    result = solvers.improve_slots(
         problem, [0, 1, 3], tabu_params, evaluation_params, base_seed=42
     )
     assert result.found
@@ -1419,7 +1419,7 @@ def test_improve_slots_tabu_two_swap_and_kempe_neighborhoods():
         prob_1_move=0.0,
         prob_kempe=0.0,
     )
-    swap_result = solvers.improve_slots_tabu(
+    swap_result = solvers.improve_slots(
         problem_swap, [1, 0, 2], swap_only, evaluation_params, base_seed=7
     )
     assert swap_result.found
@@ -1450,7 +1450,7 @@ def test_improve_slots_tabu_two_swap_and_kempe_neighborhoods():
         prob_1_move=0.0,
         prob_kempe=1.0,
     )
-    kempe_result = solvers.improve_slots_tabu(
+    kempe_result = solvers.improve_slots(
         problem_kempe, [1, 0, 2], kempe_only, evaluation_params, base_seed=7
     )
     assert kempe_result.found
@@ -1534,10 +1534,10 @@ def test_improve_slots_tabu_kempe_only_maintains_exact_penalty_and_determinism_o
     tabu_params = solvers.TabuSearch(
         num_iterations=25, candidate_list_size=32, prob_1_move=0.0, prob_kempe=1.0
     )
-    first = solvers.improve_slots_tabu(
+    first = solvers.improve_slots(
         problem, construction.schedule, tabu_params, helper_params.eval, base_seed=91
     )
-    second = solvers.improve_slots_tabu(
+    second = solvers.improve_slots(
         problem, construction.schedule, tabu_params, helper_params.eval, base_seed=91
     )
 
@@ -1632,7 +1632,7 @@ def test_aco_checks_budget_inside_ant_retry_loops(num_workers):
     aco_params = solvers.AntColonyOptimization(
         num_iterations=10, num_ants=8, max_retries=50_000, num_workers=num_workers
     )
-    result = solvers.solve_slots_aco(
+    result = solvers.construct_slots(
         infeasible,
         aco_params,
         solvers.EvaluationParams(),
@@ -1677,7 +1677,7 @@ def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
     assert not unbounded_infeasible.found
     assert unbounded_infeasible.stopped_early
 
-    aco_res = solvers.solve_slots_aco(
+    aco_res = solvers.construct_slots(
         problem,
         solvers.AntColonyOptimization(num_iterations=None, num_ants=6, num_workers=1),
         helper_params.eval,
@@ -1700,7 +1700,7 @@ def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
     assert ls_res.stopped_early
     assert_valid_schedule(problem, exams, ls_res.schedule)
 
-    tabu_res = solvers.improve_slots_tabu(
+    tabu_res = solvers.improve_slots(
         problem,
         constructed.schedule,
         solvers.TabuSearch(num_iterations=None, candidate_list_size=16),
@@ -1718,7 +1718,7 @@ def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
         callback_only_iterations.append(iteration)
         return False
 
-    tabu_callback = solvers.improve_slots_tabu(
+    tabu_callback = solvers.improve_slots(
         problem,
         constructed.schedule,
         solvers.TabuSearch(num_iterations=None, candidate_list_size=8),
@@ -1745,7 +1745,7 @@ def test_trajectory_improvers_throttle_progress_callbacks():
     evaluation_params = solvers.EvaluationParams()
 
     tabu_callbacks = []
-    solvers.improve_slots_tabu(
+    solvers.improve_slots(
         optimal_problem,
         [0, 1],
         solvers.TabuSearch(num_iterations=300, candidate_list_size=4),
@@ -1793,7 +1793,7 @@ def test_aco_reports_last_incumbent_to_callback_under_tight_budget(large_problem
     problem = solvers.ProblemData(exams, rooms)
     reported_penalties = []
 
-    result = solvers.solve_slots_aco(
+    result = solvers.construct_slots(
         problem,
         solvers.AntColonyOptimization(num_iterations=400, num_ants=48, num_workers=1),
         helper_params.eval,
@@ -1827,7 +1827,7 @@ def test_tabu_handles_int_max_tenure_without_overflow():
         prob_kempe=0.0,
     )
 
-    result = solvers.improve_slots_tabu(
+    result = solvers.improve_slots(
         problem, [0, 1], tabu_params, solvers.EvaluationParams(), base_seed=42
     )
     assert result.found
@@ -1854,10 +1854,10 @@ def test_tabu_full_kempe_chain_tabu_determinism(large_problem_data):
         prob_1_move=0.5,
         prob_kempe=0.3,
     )
-    first = solvers.improve_slots_tabu(
+    first = solvers.improve_slots(
         problem, initial.schedule, params, helper_params.eval, base_seed=77
     )
-    second = solvers.improve_slots_tabu(
+    second = solvers.improve_slots(
         problem, initial.schedule, params, helper_params.eval, base_seed=77
     )
     assert first.found
@@ -1884,7 +1884,7 @@ def test_tabu_all_tabu_fallback_and_periodic_penalty_recompute():
     problem = solvers.ProblemData(exams, rooms)
     evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
-    result = solvers.improve_slots_tabu(
+    result = solvers.improve_slots(
         problem,
         [1, 2],
         solvers.TabuSearch(
@@ -1931,7 +1931,7 @@ def test_aco_score_available_slots_handles_extreme_beta_and_zero_beta_without_na
 
     chosen_slots = set()
     for seed in range(20):
-        result = solvers.solve_slots_aco(
+        result = solvers.construct_slots(
             problem,
             solvers.AntColonyOptimization(
                 num_iterations=1, num_ants=1, alpha=1.0, beta=1e308, num_workers=1
@@ -1944,7 +1944,7 @@ def test_aco_score_available_slots_handles_extreme_beta_and_zero_beta_without_na
         chosen_slots.add(result.schedule[1])
     assert chosen_slots == {0, 2}
 
-    zero_beta_result = solvers.solve_slots_aco(
+    zero_beta_result = solvers.construct_slots(
         problem,
         solvers.AntColonyOptimization(
             num_iterations=3, num_ants=4, alpha=1.0, beta=0.0, num_workers=1

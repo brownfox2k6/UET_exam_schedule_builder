@@ -114,11 +114,67 @@ void bind_equality(nb::class_<Type>& bound) {
   );
 }
 
-auto progress_point_to_dict(const slots::ProgressPoint& point) -> nb::dict {
-  nb::dict result;
-  result["elapsed_seconds"] = finite_or_none(point.elapsed_seconds);
-  result["penalty"] = finite_or_none(point.penalty);
-  return result;
+auto progress_point_fields(const slots::ProgressPoint& point, bool json_safe) -> nb::dict {
+  nb::dict fields;
+  fields["elapsed_seconds"] =
+      json_safe ? finite_or_none(point.elapsed_seconds) : nb::cast(point.elapsed_seconds);
+  fields["penalty"] = json_safe ? finite_or_none(point.penalty) : nb::cast(point.penalty);
+  return fields;
+}
+
+auto slot_result_fields(const slots::SlotResult& self, bool json_safe) -> nb::dict {
+  nb::dict fields;
+  fields["found"] = self.found();
+  fields["schedule"] = nb::cast(self.schedule);
+  fields["penalty"] = json_safe ? finite_or_none(self.penalty) : nb::cast(self.penalty);
+  fields["elapsed_seconds"] =
+      json_safe ? finite_or_none(self.elapsed_seconds) : nb::cast(self.elapsed_seconds);
+  fields["iterations"] = self.iterations;
+  fields["stopped_early"] = self.stopped_early;
+  if (json_safe) {
+    nb::list history;
+    for (const slots::ProgressPoint& point : self.history) {
+      history.append(progress_point_fields(point, true));
+    }
+    fields["history"] = std::move(history);
+  } else {
+    fields["history"] = nb::cast(self.history);
+  }
+  return fields;
+}
+
+auto room_assignment_fields(const rooms::RoomAssignment& self, bool json_safe) -> nb::dict {
+  nb::dict fields;
+  fields["found"] = self.found();
+  fields["status"] = json_safe ? nb::cast(status_name(self.status)) : nb::cast(self.status);
+  fields["room_count"] = self.room_count();
+  fields["extra_locations"] = self.extra_locations;
+  fields["unused_capacity"] = self.unused_capacity;
+  fields["elapsed_seconds"] =
+      json_safe ? finite_or_none(self.elapsed_seconds) : nb::cast(self.elapsed_seconds);
+  if (json_safe) {
+    nb::list rooms_by_section;
+    for (int section_index = 0; section_index < self.rooms_by_section.num_rows(); ++section_index) {
+      rooms_by_section.append(nb::cast(self.rooms_by_section[section_index]));
+    }
+    fields["rooms_by_section"] = std::move(rooms_by_section);
+  }
+  return fields;
+}
+
+template <typename Result, typename FieldsFunction>
+void bind_result_serialization(
+    nb::class_<Result>& bound,
+    const char* name,
+    FieldsFunction fields_function
+) {
+  bind_equality(bound);
+  bound.def("__repr__", [name, fields_function](const Result& self) -> std::string {
+    return format_repr(name, fields_function(self, false));
+  });
+  bound.def("to_dict", [fields_function](const Result& self) -> nb::dict {
+    return fields_function(self, true);
+  });
 }
 
 auto make_progress_callback(const nb::object& python_callback) -> slots::SlotProgressCallback {
@@ -138,9 +194,9 @@ auto make_progress_callback(const nb::object& python_callback) -> slots::SlotPro
 template <typename Params, typename SolveFunction>
 void bind_slot_constructor(
     nb::module_& module,
-    const char* name,
     SolveFunction solve_function,
-    const char* params_argument_name
+    const char* params_argument_name,
+    bool has_default
 ) {
   auto wrapped = [solve_function](
                      const cetp::ProblemData& problem,
@@ -155,25 +211,39 @@ void bind_slot_constructor(
     nb::gil_scoped_release release;
     return solve_function(problem, params, evaluation_params, budget, base_seed, callback);
   };
-  module.def(
-      name,
-      wrapped,
-      "problem"_a,
-      nb::arg(params_argument_name) = Params{},
-      "evaluation_params"_a = evaluation::Params{},
-      nb::kw_only(),
-      "budget"_a = slots::SearchBudget(),
-      "base_seed"_a = DEFAULT_BASE_SEED,
-      "callback"_a = nb::none()
-  );
+  if (has_default) {
+    module.def(
+        "construct_slots",
+        wrapped,
+        "problem"_a,
+        nb::arg(params_argument_name) = Params{},
+        "evaluation_params"_a = evaluation::Params{},
+        nb::kw_only(),
+        "budget"_a = slots::SearchBudget(),
+        "base_seed"_a = DEFAULT_BASE_SEED,
+        "callback"_a = nb::none()
+    );
+  } else {
+    module.def(
+        "construct_slots",
+        wrapped,
+        "problem"_a,
+        nb::arg(params_argument_name),
+        "evaluation_params"_a = evaluation::Params{},
+        nb::kw_only(),
+        "budget"_a = slots::SearchBudget(),
+        "base_seed"_a = DEFAULT_BASE_SEED,
+        "callback"_a = nb::none()
+    );
+  }
 }
 
 template <typename Params, typename ImproveFunction>
 void bind_slot_improver(
     nb::module_& module,
-    const char* name,
     ImproveFunction improve_function,
-    const char* params_argument_name
+    const char* params_argument_name,
+    bool has_default
 ) {
   auto wrapped = [improve_function](
                      const cetp::ProblemData& problem,
@@ -190,18 +260,33 @@ void bind_slot_improver(
         problem, schedule, params, evaluation_params, budget, base_seed, callback
     );
   };
-  module.def(
-      name,
-      wrapped,
-      "problem"_a,
-      "schedule"_a,
-      nb::arg(params_argument_name) = Params{},
-      "evaluation_params"_a = evaluation::Params{},
-      nb::kw_only(),
-      "budget"_a = slots::SearchBudget(),
-      "base_seed"_a = DEFAULT_BASE_SEED,
-      "callback"_a = nb::none()
-  );
+  if (has_default) {
+    module.def(
+        "improve_slots",
+        wrapped,
+        "problem"_a,
+        "schedule"_a,
+        nb::arg(params_argument_name) = Params{},
+        "evaluation_params"_a = evaluation::Params{},
+        nb::kw_only(),
+        "budget"_a = slots::SearchBudget(),
+        "base_seed"_a = DEFAULT_BASE_SEED,
+        "callback"_a = nb::none()
+    );
+  } else {
+    module.def(
+        "improve_slots",
+        wrapped,
+        "problem"_a,
+        "schedule"_a,
+        nb::arg(params_argument_name),
+        "evaluation_params"_a = evaluation::Params{},
+        nb::kw_only(),
+        "budget"_a = slots::SearchBudget(),
+        "base_seed"_a = DEFAULT_BASE_SEED,
+        "callback"_a = nb::none()
+    );
+  }
 }
 
 template <typename Params, typename ToDict>
@@ -218,9 +303,15 @@ auto bind_params_class(nb::module_& module, const char* name, ToDict to_dict)
   return bound;
 }
 
-template <typename Params, typename ToDict>
-auto bind_trajectory_params_class(nb::module_& module, const char* name, ToDict to_dict)
+template <typename Params, typename ExtraFields>
+auto bind_trajectory_params_class(nb::module_& module, const char* name, ExtraFields extra_fields)
     -> nb::class_<Params> {
+  auto to_dict = [extra_fields = std::move(extra_fields)](const Params& self) -> nb::dict {
+    nb::dict result = extra_fields(self);
+    result["prob_1_move"] = self.prob_1_move();
+    result["prob_kempe"] = self.prob_kempe();
+    return result;
+  };
   auto bound = bind_params_class<Params>(module, name, std::move(to_dict));
   bound.def_prop_rw("prob_1_move", &Params::prob_1_move, &Params::set_prob_1_move);
   bound.def_prop_rw("prob_kempe", &Params::prob_kempe, &Params::set_prob_kempe);
@@ -308,13 +399,14 @@ void bind_evaluation_params(nb::module_& module) {
 
 void bind_search_budget(nb::module_& module) {
   using Budget = slots::SearchBudget;
+  const Budget defaults;
   auto bound =
       bind_params_class<Budget>(module, "SearchBudget", [](const Budget& self) -> nb::dict {
         nb::dict result;
         result["time_limit"] = self.time_limit();
         return result;
       });
-  bound.def(nb::init<std::optional<double>>(), "time_limit"_a = std::nullopt);
+  bound.def(nb::init<std::optional<double>>(), "time_limit"_a = defaults.time_limit());
   bound.def_prop_rw("time_limit", &Budget::time_limit, &Budget::set_time_limit);
 }
 
@@ -415,8 +507,6 @@ void bind_local_search_params(nb::module_& module) {
   auto bound = bind_trajectory_params_class<Params>(
       module, "LocalSearch", [](const Params& self) -> nb::dict {
         nb::dict result;
-        result["prob_1_move"] = self.prob_1_move();
-        result["prob_kempe"] = self.prob_kempe();
         result["max_improvements"] = self.max_improvements();
         result["patience"] = self.patience();
         return result;
@@ -456,8 +546,6 @@ void bind_tabu_params(nb::module_& module) {
         result["min_tenure"] = self.min_tenure();
         result["max_tenure"] = self.max_tenure();
         result["candidate_list_size"] = self.candidate_list_size();
-        result["prob_1_move"] = self.prob_1_move();
-        result["prob_kempe"] = self.prob_kempe();
         return result;
       }
   );
@@ -505,8 +593,6 @@ void bind_simulated_annealing_params(nb::module_& module) {
         result["initial_temp"] = self.initial_temp();
         result["cooling_rate"] = self.cooling_rate();
         result["min_temp"] = self.min_temp();
-        result["prob_1_move"] = self.prob_1_move();
-        result["prob_kempe"] = self.prob_kempe();
         return result;
       }
   );
@@ -550,8 +636,6 @@ void bind_late_acceptance_params(nb::module_& module) {
         nb::dict result;
         result["num_iterations"] = self.num_iterations();
         result["history_length"] = self.history_length();
-        result["prob_1_move"] = self.prob_1_move();
-        result["prob_kempe"] = self.prob_kempe();
         return result;
       }
   );
@@ -587,8 +671,6 @@ void bind_great_deluge_params(nb::module_& module) {
         nb::dict result;
         result["num_iterations"] = self.num_iterations();
         result["initial_level_factor"] = self.initial_level_factor();
-        result["prob_1_move"] = self.prob_1_move();
-        result["prob_kempe"] = self.prob_kempe();
         return result;
       }
   );
@@ -660,14 +742,7 @@ void bind_results(nb::module_& module) {
   progress_point.def(nb::init<double, double>(), "elapsed_seconds"_a = 0.0, "penalty"_a = INFINITY);
   progress_point.def_ro("elapsed_seconds", &slots::ProgressPoint::elapsed_seconds);
   progress_point.def_ro("penalty", &slots::ProgressPoint::penalty);
-  bind_equality(progress_point);
-  progress_point.def("__repr__", [](const slots::ProgressPoint& self) -> std::string {
-    nb::dict fields;
-    fields["elapsed_seconds"] = self.elapsed_seconds;
-    fields["penalty"] = self.penalty;
-    return format_repr("ProgressPoint", fields);
-  });
-  progress_point.def("to_dict", &progress_point_to_dict);
+  bind_result_serialization(progress_point, "ProgressPoint", &progress_point_fields);
 
   auto slot_result = nb::class_<slots::SlotResult>(module, "SlotResult");
   slot_result.def(
@@ -686,33 +761,7 @@ void bind_results(nb::module_& module) {
   slot_result.def_ro("iterations", &slots::SlotResult::iterations);
   slot_result.def_ro("stopped_early", &slots::SlotResult::stopped_early);
   slot_result.def_ro("history", &slots::SlotResult::history);
-  bind_equality(slot_result);
-  slot_result.def("__repr__", [](const slots::SlotResult& self) -> std::string {
-    nb::dict fields;
-    fields["found"] = self.found();
-    fields["schedule"] = nb::cast(self.schedule);
-    fields["penalty"] = self.penalty;
-    fields["elapsed_seconds"] = self.elapsed_seconds;
-    fields["iterations"] = self.iterations;
-    fields["stopped_early"] = self.stopped_early;
-    fields["history"] = nb::cast(self.history);
-    return format_repr("SlotResult", fields);
-  });
-  slot_result.def("to_dict", [](const slots::SlotResult& self) -> nb::dict {
-    nb::dict result;
-    result["found"] = self.found();
-    result["schedule"] = nb::cast(self.schedule);
-    result["penalty"] = finite_or_none(self.penalty);
-    result["elapsed_seconds"] = finite_or_none(self.elapsed_seconds);
-    result["iterations"] = self.iterations;
-    result["stopped_early"] = self.stopped_early;
-    nb::list history;
-    for (const slots::ProgressPoint& point : self.history) {
-      history.append(progress_point_to_dict(point));
-    }
-    result["history"] = std::move(history);
-    return result;
-  });
+  bind_result_serialization(slot_result, "SlotResult", &slot_result_fields);
 
   auto status = nb::enum_<rooms::RoomAssignmentStatus>(module, "RoomAssignmentStatus");
   status.value("OPTIMAL", rooms::RoomAssignmentStatus::OPTIMAL);
@@ -730,54 +779,29 @@ void bind_results(nb::module_& module) {
   room_assignment.def(
       "rooms_for_section", &rooms::RoomAssignment::rooms_for_section, "section_id"_a
   );
-  bind_equality(room_assignment);
-  room_assignment.def("__repr__", [](const rooms::RoomAssignment& self) -> std::string {
-    nb::dict fields;
-    fields["found"] = self.found();
-    fields["status"] = self.status;
-    fields["room_count"] = self.room_count();
-    fields["extra_locations"] = self.extra_locations;
-    fields["unused_capacity"] = self.unused_capacity;
-    fields["elapsed_seconds"] = self.elapsed_seconds;
-    return format_repr("RoomAssignment", fields);
-  });
-  room_assignment.def("to_dict", [](const rooms::RoomAssignment& self) -> nb::dict {
-    nb::dict result;
-    result["found"] = self.found();
-    result["status"] = status_name(self.status);
-    result["room_count"] = self.room_count();
-    result["extra_locations"] = self.extra_locations;
-    result["unused_capacity"] = self.unused_capacity;
-    result["elapsed_seconds"] = finite_or_none(self.elapsed_seconds);
-    nb::list rooms_by_section;
-    for (int section_index = 0; section_index < self.rooms_by_section.num_rows(); ++section_index) {
-      rooms_by_section.append(nb::cast(self.rooms_by_section[section_index]));
-    }
-    result["rooms_by_section"] = std::move(rooms_by_section);
-    return result;
-  });
+  bind_result_serialization(room_assignment, "RoomAssignment", &room_assignment_fields);
 }
 
 void bind_solvers(nb::module_& module) {
   bind_slot_constructor<slots::ConstructionParams>(
-      module, "construct_slots", &slots::construct_slots, "construction_params"
+      module, &slots::construct_slots, "construction_params", true
   );
-  bind_slot_constructor<aco::Params>(module, "solve_slots_aco", &aco::solve, "aco_params");
+  bind_slot_constructor<aco::Params>(module, &aco::solve, "ant_colony_params", false);
 
   bind_slot_improver<local_search::Params>(
-      module, "improve_slots", &local_search::improve, "ls_params"
+      module, &local_search::improve, "local_search_params", true
   );
   bind_slot_improver<tabu_search::Params>(
-      module, "improve_slots_tabu", &tabu_search::improve, "tabu_params"
+      module, &tabu_search::improve, "tabu_search_params", false
   );
   bind_slot_improver<simulated_annealing::Params>(
-      module, "improve_slots_sa", &simulated_annealing::improve, "sa_params"
+      module, &simulated_annealing::improve, "simulated_annealing_params", false
   );
   bind_slot_improver<late_acceptance::Params>(
-      module, "improve_slots_lahc", &late_acceptance::improve, "lahc_params"
+      module, &late_acceptance::improve, "late_acceptance_params", false
   );
   bind_slot_improver<great_deluge::Params>(
-      module, "improve_slots_gd", &great_deluge::improve, "gd_params"
+      module, &great_deluge::improve, "great_deluge_params", false
   );
 
   module.def(

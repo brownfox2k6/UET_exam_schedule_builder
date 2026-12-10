@@ -56,7 +56,7 @@ SLOT_IMPROVERS = [
     ),
     pytest.param(
         SlotImproverSpec(
-            improve_function=solvers.improve_slots_tabu,
+            improve_function=solvers.improve_slots,
             fast_params=lambda: solvers.TabuSearch(
                 num_iterations=25, candidate_list_size=24
             ),
@@ -76,7 +76,7 @@ SLOT_IMPROVERS = [
     ),
     pytest.param(
         SlotImproverSpec(
-            improve_function=solvers.improve_slots_sa,
+            improve_function=solvers.improve_slots,
             fast_params=lambda: solvers.SimulatedAnnealing(
                 num_iterations=1500,
                 initial_temp=50.0,
@@ -108,7 +108,7 @@ SLOT_IMPROVERS = [
     ),
     pytest.param(
         SlotImproverSpec(
-            improve_function=solvers.improve_slots_lahc,
+            improve_function=solvers.improve_slots,
             fast_params=lambda: solvers.LateAcceptance(
                 num_iterations=1500, history_length=50
             ),
@@ -128,7 +128,7 @@ SLOT_IMPROVERS = [
     ),
     pytest.param(
         SlotImproverSpec(
-            improve_function=solvers.improve_slots_gd,
+            improve_function=solvers.improve_slots,
             fast_params=lambda: solvers.GreatDeluge(
                 num_iterations=1500, initial_level_factor=1.1
             ),
@@ -505,7 +505,7 @@ def test_slot_improver_handles_64bit_boundary_seeds(spec, base_seed):
             id="construct",
         ),
         pytest.param(
-            solvers.solve_slots_aco,
+            solvers.construct_slots,
             lambda: solvers.AntColonyOptimization(num_iterations=3, num_ants=10),
             id="aco",
         ),
@@ -687,7 +687,7 @@ def test_slot_constructors_reject_non_callable_callback_immediately():
         )
 
     with pytest.raises(TypeError, match="callable"):
-        solvers.solve_slots_aco(
+        solvers.construct_slots(
             problem,
             solvers.AntColonyOptimization(num_iterations=None),
             solvers.EvaluationParams(),

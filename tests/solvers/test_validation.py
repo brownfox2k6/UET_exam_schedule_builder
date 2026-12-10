@@ -272,7 +272,7 @@ def test_unbounded_slot_solvers_require_time_limit_or_callback():
         )
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
-        solvers.solve_slots_aco(
+        solvers.construct_slots(
             problem, solvers.AntColonyOptimization(num_iterations=None), evaluation_params
         )
 
@@ -282,22 +282,22 @@ def test_unbounded_slot_solvers_require_time_limit_or_callback():
         )
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
-        solvers.improve_slots_tabu(
+        solvers.improve_slots(
             problem, [0], solvers.TabuSearch(num_iterations=None), evaluation_params
         )
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
-        solvers.improve_slots_sa(
+        solvers.improve_slots(
             problem, [0], solvers.SimulatedAnnealing(num_iterations=None), evaluation_params
         )
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
-        solvers.improve_slots_lahc(
+        solvers.improve_slots(
             problem, [0], solvers.LateAcceptance(num_iterations=None), evaluation_params
         )
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
-        solvers.improve_slots_gd(
+        solvers.improve_slots(
             problem, [0], solvers.GreatDeluge(num_iterations=None), evaluation_params
         )
 
@@ -313,13 +313,13 @@ def test_unbounded_slot_solvers_require_time_limit_or_callback():
         solvers.LocalSearch(max_improvements=None, patience=5),
         evaluation_params,
     ).schedule == [0]
-    assert solvers.improve_slots_sa(
+    assert solvers.improve_slots(
         problem, [0], solvers.SimulatedAnnealing(num_iterations=0), evaluation_params
     ).schedule == [0]
-    assert solvers.improve_slots_lahc(
+    assert solvers.improve_slots(
         problem, [0], solvers.LateAcceptance(num_iterations=0), evaluation_params
     ).schedule == [0]
-    assert solvers.improve_slots_gd(
+    assert solvers.improve_slots(
         problem, [0], solvers.GreatDeluge(num_iterations=0), evaluation_params
     ).schedule == [0]
 

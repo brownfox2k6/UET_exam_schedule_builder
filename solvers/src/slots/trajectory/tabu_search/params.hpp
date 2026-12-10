@@ -30,7 +30,7 @@ public:
   void set_max_tenure(int max_tenure) { set_tenure_bounds(min_tenure_, max_tenure); }
 
   void set_tenure_bounds(int min_tenure, int max_tenure) {
-    require_non_negative_bounds(min_tenure, max_tenure, TENURE_BOUNDS_SPEC);
+    require_non_negative_bounds(min_tenure, max_tenure, TENURE_BOUNDS);
     min_tenure_ = min_tenure;
     max_tenure_ = max_tenure;
   }
@@ -43,7 +43,7 @@ public:
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
-  static constexpr BoundsSpec TENURE_BOUNDS_SPEC{
+  static constexpr BoundsConstraint TENURE_BOUNDS{
       .owner_label = "Tabu",
       .lower_name = "min_tenure",
       .upper_name = "max_tenure",

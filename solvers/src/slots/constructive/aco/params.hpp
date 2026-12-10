@@ -50,7 +50,7 @@ public:
   void set_tau_max(double tau_max) { set_tau_bounds(tau_min_, tau_max); }
 
   void set_tau_bounds(double tau_min, double tau_max) {
-    require_positive_bounds(tau_min, tau_max, TAU_BOUNDS_SPEC);
+    require_positive_bounds(tau_min, tau_max, TAU_BOUNDS);
     tau_min_ = tau_min;
     tau_max_ = tau_max;
   }
@@ -68,7 +68,7 @@ public:
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
-  static constexpr BoundsSpec TAU_BOUNDS_SPEC{
+  static constexpr BoundsConstraint TAU_BOUNDS{
       .owner_label = "ACO",
       .lower_name = "tau_min",
       .upper_name = "tau_max",

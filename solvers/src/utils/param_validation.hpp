@@ -9,12 +9,44 @@
 namespace cetp {
 
 /** Metadata describing a coupled `(lower, upper)` parameter pair for unified validation. */
-struct BoundsSpec {
+struct BoundsConstraint {
   std::string_view owner_label;
   std::string_view lower_name;
   std::string_view upper_name;
   bool strict_upper = false;
 };
+
+namespace detail {
+
+template <typename Value>
+inline void require_bounds_order(
+    Value lower,
+    Value upper,
+    bool lower_invalid,
+    std::string_view lower_bound_text,
+    std::string_view upper_bound_suffix,
+    const BoundsConstraint& constraint
+) {
+  const bool order_invalid = constraint.strict_upper ? (lower >= upper) : (lower > upper);
+  if (lower_invalid || order_invalid) {
+    const std::string_view comparator = constraint.strict_upper ? "<" : "<=";
+    throw invalid_argument(
+        "{} bounds must satisfy {} {} {} {}{} (got {}={}, {}={})",
+        constraint.owner_label,
+        lower_bound_text,
+        constraint.lower_name,
+        comparator,
+        constraint.upper_name,
+        upper_bound_suffix,
+        constraint.lower_name,
+        lower,
+        constraint.upper_name,
+        upper
+    );
+  }
+}
+
+}  // namespace detail
 
 inline void require_positive(int value, std::string_view label) {
   if (value <= 0) {
@@ -83,40 +115,17 @@ inline void require_finite_at_least(double value, double min_inclusive, std::str
   }
 }
 
-inline void require_positive_bounds(double lower, double upper, const BoundsSpec& spec) {
-  const bool order_invalid = spec.strict_upper ? (lower >= upper) : (lower > upper);
-  if (!std::isfinite(lower) || !std::isfinite(upper) || lower <= 0.0 || order_invalid) {
-    const std::string_view comparator = spec.strict_upper ? "<" : "<=";
-    throw invalid_argument(
-        "{} bounds must satisfy 0 < {} {} {} < inf (got {}={}, {}={})",
-        spec.owner_label,
-        spec.lower_name,
-        comparator,
-        spec.upper_name,
-        spec.lower_name,
-        lower,
-        spec.upper_name,
-        upper
-    );
-  }
+inline void require_positive_bounds(
+    double lower,
+    double upper,
+    const BoundsConstraint& constraint
+) {
+  const bool lower_invalid = !std::isfinite(lower) || !std::isfinite(upper) || lower <= 0.0;
+  detail::require_bounds_order(lower, upper, lower_invalid, "0 <", " < inf", constraint);
 }
 
-inline void require_non_negative_bounds(int lower, int upper, const BoundsSpec& spec) {
-  const bool order_invalid = spec.strict_upper ? (lower >= upper) : (lower > upper);
-  if (lower < 0 || order_invalid) {
-    const std::string_view comparator = spec.strict_upper ? "<" : "<=";
-    throw invalid_argument(
-        "{} bounds must satisfy 0 <= {} {} {} (got {}={}, {}={})",
-        spec.owner_label,
-        spec.lower_name,
-        comparator,
-        spec.upper_name,
-        spec.lower_name,
-        lower,
-        spec.upper_name,
-        upper
-    );
-  }
+inline void require_non_negative_bounds(int lower, int upper, const BoundsConstraint& constraint) {
+  detail::require_bounds_order(lower, upper, lower < 0, "0 <=", "", constraint);
 }
 
 }  // namespace cetp

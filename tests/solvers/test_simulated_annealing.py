@@ -51,7 +51,7 @@ def test_sa_escapes_strict_local_minimum_where_local_search_gets_stuck():
         assert stuck.schedule == initial_schedule
         assert stuck.penalty == pytest.approx(15.0)
 
-    frozen = solvers.improve_slots_sa(
+    frozen = solvers.improve_slots(
         problem,
         initial_schedule,
         solvers.SimulatedAnnealing(
@@ -70,7 +70,7 @@ def test_sa_escapes_strict_local_minimum_where_local_search_gets_stuck():
     assert frozen.schedule == initial_schedule
     assert frozen.penalty == pytest.approx(15.0)
 
-    warm = solvers.improve_slots_sa(
+    warm = solvers.improve_slots(
         problem,
         initial_schedule,
         solvers.SimulatedAnnealing(
@@ -106,7 +106,7 @@ def test_sa_respects_cooling_rate_and_min_temp_floor():
 
     # Fast quench to min_temp=1e-9 drops T to 0.02 after step 0 (exp(-15/0.02) == 0.0),
     # so at most one pair can accept the +15.0 uphill move before freezing.
-    quenched = solvers.improve_slots_sa(
+    quenched = solvers.improve_slots(
         problem,
         initial_schedule,
         solvers.SimulatedAnnealing(
@@ -124,7 +124,7 @@ def test_sa_respects_cooling_rate_and_min_temp_floor():
     assert quenched.penalty >= 18.75 - 1e-12
 
     # Same aggressive cooling_rate clamped by warm min_temp=15.0 sustains uphill jumps.
-    floored = solvers.improve_slots_sa(
+    floored = solvers.improve_slots(
         problem,
         initial_schedule,
         solvers.SimulatedAnnealing(
@@ -143,7 +143,7 @@ def test_sa_respects_cooling_rate_and_min_temp_floor():
     assert floored.penalty == pytest.approx(7.5)
 
     # Slow cooling from the same initial_temp and cold min_temp also reaches global optimum.
-    gradual = solvers.improve_slots_sa(
+    gradual = solvers.improve_slots(
         problem,
         initial_schedule,
         solvers.SimulatedAnnealing(
@@ -167,7 +167,7 @@ def test_sa_zero_iterations_returns_initial_schedule_without_searching():
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 100)])
     evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
-    result = solvers.improve_slots_sa(
+    result = solvers.improve_slots(
         problem,
         [1, 2],
         solvers.SimulatedAnnealing(num_iterations=0),
@@ -188,7 +188,7 @@ def test_sa_dual_budget_respects_time_limit():
     problem = solvers.ProblemData(exams, rooms)
     evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
-    dual_budget = solvers.improve_slots_sa(
+    dual_budget = solvers.improve_slots(
         problem,
         [1, 2, 1, 2],
         solvers.SimulatedAnnealing(
@@ -215,7 +215,7 @@ def test_sa_auto_cooling_rate_none_escapes_local_minimum():
     problem = solvers.ProblemData(exams, rooms)
     evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
-    result = solvers.improve_slots_sa(
+    result = solvers.improve_slots(
         problem,
         [1, 2, 1, 2],
         solvers.SimulatedAnnealing(
@@ -243,7 +243,7 @@ def test_simulated_annealing_respects_explicit_cooling_rate_with_time_limit_and_
     evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     # num_iterations=None + time_limit with explicit rapid quench freezes before escaping both pairs.
-    result = solvers.improve_slots_sa(
+    result = solvers.improve_slots(
         problem,
         [1, 2, 1, 2],
         solvers.SimulatedAnnealing(
@@ -264,7 +264,7 @@ def test_simulated_annealing_respects_explicit_cooling_rate_with_time_limit_and_
     assert_valid_schedule(problem, exams, result.schedule)
 
     # num_iterations=0 returns immediately without mutating schedule.
-    zero_iterations = solvers.improve_slots_sa(
+    zero_iterations = solvers.improve_slots(
         problem,
         [1, 2, 1, 2],
         solvers.SimulatedAnnealing(
@@ -330,7 +330,7 @@ def test_simulated_annealing_explicit_slow_cooling_not_quenched_by_time_limit():
             time.sleep(0.1)
         return True
 
-    result = solvers.improve_slots_sa(
+    result = solvers.improve_slots(
         problem,
         initial_schedule,
         solvers.SimulatedAnnealing(
@@ -363,7 +363,7 @@ def test_sa_derived_cooling_rate_does_not_underflow_on_extreme_temp_ratio():
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 100)])
     evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
-    result = solvers.improve_slots_sa(
+    result = solvers.improve_slots(
         problem,
         [1, 2],
         solvers.SimulatedAnnealing(
