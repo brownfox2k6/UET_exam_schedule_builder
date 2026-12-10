@@ -47,7 +47,7 @@ def test_slot_search_reports_not_found_and_progress_without_a_schedule(
         solvers.Exam("PE1002", 1, [sec2], [0]),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("EDGE-R001", 30)])
-    params.aco.num_iters = 2
+    params.aco.num_iterations = 2
     params.aco.num_ants = 2
     progress = []
 
@@ -76,7 +76,7 @@ def test_pipeline_callback_exception_propagates_and_problem_stays_reusable(
     exam = solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0])
     problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
     params.aco.num_ants = 2
-    params.aco.num_iters = 2
+    params.aco.num_iterations = 2
 
     def failing_callback(iteration, elapsed, penalty):
         raise RuntimeError("pipeline callback failed")
@@ -96,20 +96,20 @@ def test_pipeline_cancellation_skips_local_search_and_returns_partial_best(
 ):
     exams, _, rooms, params = large_problem_data
     params.aco.num_ants = 10
-    params.aco.num_iters = 5
+    params.aco.num_iterations = 5
     params.ls.max_improvements = 100
     problem = solvers.ProblemData(exams, rooms)
 
-    seen_iters = []
+    seen_iterations = []
 
     def cancel_after_one(iteration, _elapsed, _penalty):
-        seen_iters.append(iteration)
+        seen_iterations.append(iteration)
         return False
 
     timetable = _run_aco_pipeline(
         problem, params, base_seed=42, callback=cancel_after_one
     )
-    assert seen_iters == [1]
+    assert seen_iterations == [1]
     assert timetable.slots.found
     assert timetable.slots.stopped_early
     assert timetable.slots.iterations == 1
@@ -125,8 +125,8 @@ def test_pipeline_zero_callback_result_cancels_like_native_callback():
     timetable = solvers.solve_timetable(
         problem,
         solvers.solve_slots_aco,
-        solvers.AcoParams(num_iters=5, num_ants=1),
-        solvers.EvalParams(),
+        solvers.AcoParams(num_iterations=5, num_ants=1),
+        solvers.EvaluationParams(),
         callback=cast(solvers.ProgressCallback, lambda *_: 0),
     )
 
@@ -139,7 +139,7 @@ def test_pipeline_cancellation_during_local_search_stops_early_and_assigns_rooms
 ):
     exams, _, rooms, helper_params = large_problem_data
     helper_params.aco.num_ants = 6
-    helper_params.aco.num_iters = 2
+    helper_params.aco.num_iterations = 2
     helper_params.ls.max_improvements = 100_000
     helper_params.ls.patience = 100_000
     problem = solvers.ProblemData(exams, rooms)
@@ -173,14 +173,14 @@ def test_pipeline_cancellation_during_local_search_stops_early_and_assigns_rooms
 
 
 @pytest.mark.parametrize(
-    ("constructor_kind", "improver_kind", "slot_limit", "improver_iters"),
+    ("constructor_kind", "improver_kind", "slot_limit", "improver_iterations"),
     [
         ("aco", "local_search", 2, 100_000),
         ("construct", "tabu", 1, 100_000),
     ],
 )
 def test_pipeline_respects_separate_improver_budget(
-    constructor_kind, improver_kind, slot_limit, improver_iters, large_problem_data
+    constructor_kind, improver_kind, slot_limit, improver_iterations, large_problem_data
 ):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
@@ -188,10 +188,10 @@ def test_pipeline_respects_separate_improver_budget(
         constructor_kind, improver_kind
     )
     if improver_kind == "local_search":
-        improver_params.max_improvements = improver_iters
-        improver_params.patience = improver_iters
+        improver_params.max_improvements = improver_iterations
+        improver_params.patience = improver_iterations
     else:
-        improver_params.num_iters = improver_iters
+        improver_params.num_iterations = improver_iterations
 
     timetable = solvers.solve_timetable(
         problem,
@@ -206,7 +206,7 @@ def test_pipeline_respects_separate_improver_budget(
     )
     assert timetable.slots.found
     assert timetable.slots.stopped_early
-    assert timetable.slots.iterations < slot_limit + improver_iters
+    assert timetable.slots.iterations < slot_limit + improver_iterations
     assert_valid_schedule(problem, exams, timetable.slots.schedule)
     assert timetable.rooms is not None
     assert timetable.rooms.found
@@ -215,7 +215,7 @@ def test_pipeline_respects_separate_improver_budget(
 def test_pipeline_determinism_with_same_seed(large_problem_data):
     exams, _, rooms, hp = large_problem_data
     hp.aco.num_ants = 10
-    hp.aco.num_iters = 2
+    hp.aco.num_iterations = 2
     hp.ls.max_improvements = 20
     hp.ls.patience = 50
     problem = solvers.ProblemData(exams, rooms)
@@ -238,7 +238,7 @@ def test_standalone_slot_algorithms_match_full_pipeline(large_problem_data):
     exams = [make_exam(0, 5, ["R0", "R1"]), make_exam(1, 5, ["R0", "R1"])]
     capacities = [10, 10]
     params.aco.num_ants = 2
-    params.aco.num_iters = 1
+    params.aco.num_iterations = 1
     problem = make_problem(exams, capacities)
 
     slots = solvers.solve_slots_aco(problem, params.aco, params.eval)
@@ -265,7 +265,7 @@ def test_pipeline_uses_an_immutable_problem_and_returns_independent_results(
     exams = [make_exam(0, 5, ["R0"]), make_exam(1, 5, ["R1"])]
     rooms = make_rooms([10, 10])
     params.aco.num_ants = 2
-    params.aco.num_iters = 1
+    params.aco.num_iterations = 1
     problem = solvers.ProblemData(exams, rooms)
 
     rooms[0]  # immutable Room cannot be mutated after ProblemData construction
@@ -297,14 +297,14 @@ def test_pipeline_snapshots_hyperparameters_for_every_stage(large_problem_data):
         ),
     ]
     params.aco.num_ants = 2
-    params.aco.num_iters = 1
+    params.aco.num_iterations = 1
     params.eval.penalty_decay_base = 8.0
     problem = make_problem(exams, [10])
     progress = []
 
     def callback(iteration, _elapsed, penalty):
         progress.append((iteration, penalty))
-        params.aco.num_iters = 2
+        params.aco.num_iterations = 2
         params.eval.penalty_decay_base = 2.0
         params.room_assignment.slot_time_limit = 1e-300
 
@@ -332,7 +332,7 @@ def test_pipeline_reports_bin_packing_room_infeasibility_without_repairing_slots
     ]
     rooms = make_rooms([10, 5])
     params.aco.num_ants = 2
-    params.aco.num_iters = 1
+    params.aco.num_iterations = 1
     problem = solvers.ProblemData(exams, rooms)
     timetable = _run_aco_pipeline(problem, params)
 
@@ -347,7 +347,7 @@ def test_valid_parameter_boundaries_work_through_the_pipeline(
 ):
     _, _, _, params = large_problem_data
     params.aco.num_ants = 2
-    params.aco.num_iters = 1
+    params.aco.num_iterations = 1
     params.aco.alpha = 0.0
     params.aco.beta = 0.0
     params.aco.rho = probability
@@ -383,7 +383,7 @@ def test_multi_section_exam_conflicts_and_sorted_section_room_mapping(
     assert problem.room_codes == ["R_BIG", "R_SMALL"]
 
     params.aco.num_ants = 4
-    params.aco.num_iters = 2
+    params.aco.num_iterations = 2
     timetable = _run_aco_pipeline(problem, params, base_seed=7)
 
     assert timetable.slots.found
@@ -419,7 +419,7 @@ def test_sparse_and_negative_timestamps_solve_optimally_through_pipeline(
     problem = solvers.ProblemData([e0, e1], [solvers.Room("R0", 10)])
 
     params.aco.num_ants = 10
-    params.aco.num_iters = 5
+    params.aco.num_iterations = 5
     params.ls.max_improvements = 50
     params.ls.patience = 100
     timetable = _run_aco_pipeline(problem, params, base_seed=19)
@@ -438,7 +438,7 @@ def test_pipeline_merges_primary_and_local_search_telemetry(large_problem_data):
     exams, _, rooms, hp = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
     hp.aco.num_ants = 15
-    hp.aco.num_iters = 4
+    hp.aco.num_iterations = 4
     hp.ls.max_improvements = 150
     hp.ls.patience = 400
 
@@ -495,24 +495,24 @@ def test_pipeline_snapshots_slot_params_inside_callback():
         solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
-    aco = solvers.AcoParams(num_iters=1, num_ants=2)
+    aco = solvers.AcoParams(num_iterations=1, num_ants=2)
 
-    seen_iters = []
+    seen_iterations = []
 
     def mutate_slot_params(iteration, _elapsed, _penalty):
-        seen_iters.append(iteration)
-        aco.num_iters = 5
+        seen_iterations.append(iteration)
+        aco.num_iterations = 5
 
     result = solvers.solve_timetable(
         problem,
         solvers.solve_slots_aco,
         aco,
-        solvers.EvalParams(),
+        solvers.EvaluationParams(),
         callback=mutate_slot_params,
     )
     assert not result.slots.found
     assert result.rooms is None
-    assert seen_iters == [1]
+    assert seen_iterations == [1]
 
 
 def test_validate_schedule_accepts_valid_and_rejects_invalid_schedules():
@@ -538,7 +538,7 @@ def test_pipeline_handles_not_found_slots_and_room_failures(large_problem_data):
     e1 = solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0])
     infeasible_problem = solvers.ProblemData([e0, e1], [solvers.Room("R0", 10)])
     params.aco.num_ants = 2
-    params.aco.num_iters = 1
+    params.aco.num_iterations = 1
 
     unfound_timetable = _run_aco_pipeline(infeasible_problem, params)
     assert not unfound_timetable.slots.found
@@ -574,7 +574,7 @@ def test_solve_timetable_propagates_unified_base_seed_to_room_assignment(
     ]
     problem = solvers.ProblemData(exams, rooms)
     hp.aco.num_ants = 6
-    hp.aco.num_iters = 2
+    hp.aco.num_iterations = 2
     hp.ls.max_improvements = 10
     hp.ls.patience = 20
 
@@ -607,7 +607,7 @@ def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(large_proble
         infeasible_exams, [solvers.Room("R0", 10), solvers.Room("R1", 5)]
     )
     params.aco.num_ants = 2
-    params.aco.num_iters = 1
+    params.aco.num_iterations = 1
 
     infeasible_timetable = solvers.solve_timetable(
         problem,
@@ -664,7 +664,7 @@ def test_solve_timetable_is_deterministic_at_64bit_seed_boundaries(
     ]
     problem = solvers.ProblemData(exams, rooms)
     hp.aco.num_ants = 6
-    hp.aco.num_iters = 3
+    hp.aco.num_iterations = 3
     hp.ls.max_improvements = 20
     hp.ls.patience = 40
 
@@ -702,7 +702,7 @@ def test_construct_then_tabu_improve_and_assign_rooms_pipeline(large_problem_dat
     )
     assert constructed.found
 
-    tabu_params = solvers.TabuParams(num_iters=15, candidate_list_size=24)
+    tabu_params = solvers.TabuParams(num_iterations=15, candidate_list_size=24)
     improved = solvers.improve_slots_tabu(
         problem,
         constructed.schedule,
@@ -742,7 +742,7 @@ def _make_stage_components(
         slot_params = solvers.ConstructionParams(candidate_list_size=3, max_retries=20)
     else:
         slot_constructor = solvers.solve_slots_aco
-        slot_params = solvers.AcoParams(num_iters=3, num_ants=10)
+        slot_params = solvers.AcoParams(num_iterations=3, num_ants=10)
 
     improver: solvers.SlotImprover[Any]
     improver_params: Any
@@ -751,7 +751,7 @@ def _make_stage_components(
         improver_params = solvers.LsParams(max_improvements=40, patience=120)
     else:
         improver = solvers.improve_slots_tabu
-        improver_params = solvers.TabuParams(num_iters=15, candidate_list_size=24)
+        improver_params = solvers.TabuParams(num_iterations=15, candidate_list_size=24)
 
     return slot_constructor, slot_params, improver, improver_params
 
@@ -765,7 +765,7 @@ def test_constructor_bindings_accept_default_parameters():
 
     constructed_default = solvers.construct_slots(problem)
     constructed_explicit = solvers.construct_slots(
-        problem, solvers.ConstructionParams(), solvers.EvalParams()
+        problem, solvers.ConstructionParams(), solvers.EvaluationParams()
     )
     assert constructed_default.found
     assert constructed_default.schedule == constructed_explicit.schedule
@@ -773,7 +773,7 @@ def test_constructor_bindings_accept_default_parameters():
 
     aco_default = solvers.solve_slots_aco(problem)
     aco_explicit = solvers.solve_slots_aco(
-        problem, solvers.AcoParams(), solvers.EvalParams()
+        problem, solvers.AcoParams(), solvers.EvaluationParams()
     )
     assert aco_default.found
     assert aco_default.schedule == aco_explicit.schedule
@@ -930,7 +930,7 @@ def test_pipeline_stage_1a_cancellation_skips_improver_and_assigns_rooms(
 def test_pipeline_cancellation_during_tabu_improver_assigns_rooms(large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
-    tabu_params = solvers.TabuParams(num_iters=200, candidate_list_size=24)
+    tabu_params = solvers.TabuParams(num_iterations=200, candidate_list_size=24)
     seen_iterations = []
 
     def cancel_inside_tabu(iteration, _elapsed, _penalty):
@@ -963,11 +963,11 @@ def test_pipeline_cancellation_during_tabu_improver_assigns_rooms(large_problem_
 def test_pipeline_snapshots_improver_params_before_stage_1b(large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
-    tabu_params = solvers.TabuParams(num_iters=5, candidate_list_size=16)
+    tabu_params = solvers.TabuParams(num_iterations=5, candidate_list_size=16)
 
     def mutate_improver_params(iteration, _elapsed, _penalty):
         if iteration == 1:
-            tabu_params.num_iters = 80
+            tabu_params.num_iterations = 80
 
     timetable = solvers.solve_timetable(
         problem,
@@ -1015,7 +1015,7 @@ def test_solve_timetable_with_custom_python_constructor_and_improver():
     def custom_constructor(
         target_problem,
         params="default-constructor",
-        eval_params=None,
+        evaluation_params=None,
         *,
         budget=None,
         base_seed=42,
@@ -1037,7 +1037,7 @@ def test_solve_timetable_with_custom_python_constructor_and_improver():
         target_problem,
         schedule,
         params="default-improver",
-        eval_params=None,
+        evaluation_params=None,
         *,
         budget=None,
         base_seed=42,

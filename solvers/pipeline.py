@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
 from .cetp_solvers import (
-    EvalParams,
+    EvaluationParams,
     ProblemData,
     ProgressPoint,
     RoomAssignment,
@@ -33,7 +33,7 @@ class SlotConstructor(Protocol[SlotParamsT]):
         problem: ProblemData,
         params: SlotParamsT = ...,
         /,
-        eval_params: EvalParams = ...,
+        evaluation_params: EvaluationParams = ...,
         *,
         budget: SearchBudget = ...,
         base_seed: int = ...,
@@ -50,7 +50,7 @@ class SlotImprover(Protocol[ImproverParamsT]):
         schedule: Sequence[int],
         params: ImproverParamsT = ...,
         /,
-        eval_params: EvalParams = ...,
+        evaluation_params: EvaluationParams = ...,
         *,
         budget: SearchBudget = ...,
         base_seed: int = ...,
@@ -96,7 +96,7 @@ def solve_timetable(
     problem: ProblemData,
     slot_constructor: SlotConstructor[SlotParamsT],
     slot_params: SlotParamsT | None = None,
-    eval_params: EvalParams | None = None,
+    evaluation_params: EvaluationParams | None = None,
     *,
     improver: SlotImprover[ImproverParamsT] | None = None,
     improver_params: ImproverParamsT | None = None,
@@ -115,7 +115,11 @@ def solve_timetable(
         )
 
     slot_snapshot = copy.copy(slot_params) if slot_params is not None else None
-    eval_snapshot = copy.copy(eval_params) if eval_params is not None else EvalParams()
+    eval_snapshot = (
+        copy.copy(evaluation_params)
+        if evaluation_params is not None
+        else EvaluationParams()
+    )
     improver_snapshot = (
         copy.copy(improver_params) if improver_params is not None else None
     )
@@ -156,7 +160,7 @@ def solve_timetable(
     slot_args = (problem,) if slot_snapshot is None else (problem, slot_snapshot)
     slot_result = slot_constructor(
         *slot_args,
-        eval_params=eval_snapshot,
+        evaluation_params=eval_snapshot,
         budget=slot_budget,
         base_seed=base_seed,
         callback=stage_1a_callback,
@@ -173,7 +177,7 @@ def solve_timetable(
         )
         improved = improver(
             *improver_args,
-            eval_params=eval_snapshot,
+            evaluation_params=eval_snapshot,
             budget=stage_improver_budget,
             base_seed=base_seed,
             callback=stage_1b_callback,

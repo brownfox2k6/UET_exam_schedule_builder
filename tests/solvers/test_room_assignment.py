@@ -163,9 +163,9 @@ def test_room_allocation_preserves_a_nonzero_timetable_penalty():
     problem = make_problem(exams, [10])
     ls_params = solvers.LsParams()
     ls_params.max_improvements = 0
-    eval_params = solvers.EvalParams()
+    evaluation_params = solvers.EvaluationParams()
     room_params = solvers.RoomAssignmentParams()
-    slots = solvers.improve_slots(problem, [0, 1], ls_params, eval_params)
+    slots = solvers.improve_slots(problem, [0, 1], ls_params, evaluation_params)
     original_penalty = slots.penalty
     assert original_penalty > 0
 

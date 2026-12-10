@@ -65,13 +65,15 @@ def _measure_cpu_ratio(fn):
 def test_aco_executes_across_multiple_cpu_threads(shared_problem_and_schedule):
     problem, _ = shared_problem_and_schedule
     aco_params = solvers.AcoParams()
-    aco_params.num_iters = 120
+    aco_params.num_iterations = 120
     aco_params.num_ants = 48
     aco_params.num_workers = min(4, _CPU_COUNT)
-    eval_params = solvers.EvalParams()
+    evaluation_params = solvers.EvaluationParams()
 
     result, wall, cpu = _measure_cpu_ratio(
-        lambda: solvers.solve_slots_aco(problem, aco_params, eval_params, base_seed=42)
+        lambda: solvers.solve_slots_aco(
+            problem, aco_params, evaluation_params, base_seed=42
+        )
     )
 
     assert result.found
@@ -133,7 +135,7 @@ def test_assign_rooms_executes_across_multiple_cpu_threads():
 )
 def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
     problem, schedule = shared_problem_and_schedule
-    eval_params = solvers.EvalParams()
+    evaluation_params = solvers.EvaluationParams()
 
     if binding_name == "construct_slots":
         # Heavy conflict-free greedy retries only hit the infeasible path long enough to measure ticks,
@@ -152,17 +154,17 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         construction_params = solvers.ConstructionParams(max_retries=50_000)
         slot_result, ticks = measure_background_ticks_during(
             lambda: solvers.construct_slots(
-                infeasible, construction_params, eval_params, base_seed=42
+                infeasible, construction_params, evaluation_params, base_seed=42
             )
         )
         assert not slot_result.found
     elif binding_name == "solve_slots_aco":
         aco_params = solvers.AcoParams()
-        aco_params.num_iters = 80
+        aco_params.num_iterations = 80
         aco_params.num_ants = 32
         slot_result, ticks = measure_background_ticks_during(
             lambda: solvers.solve_slots_aco(
-                problem, aco_params, eval_params, base_seed=42
+                problem, aco_params, evaluation_params, base_seed=42
             )
         )
         assert slot_result.found
@@ -172,15 +174,15 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         ls_params.patience = 100_000
         slot_result, ticks = measure_background_ticks_during(
             lambda: solvers.improve_slots(
-                problem, schedule, ls_params, eval_params, base_seed=42
+                problem, schedule, ls_params, evaluation_params, base_seed=42
             )
         )
         assert slot_result.found
     elif binding_name == "improve_slots_tabu":
-        tabu_params = solvers.TabuParams(num_iters=1_000, candidate_list_size=64)
+        tabu_params = solvers.TabuParams(num_iterations=1_000, candidate_list_size=64)
         slot_result, ticks = measure_background_ticks_during(
             lambda: solvers.improve_slots_tabu(
-                problem, schedule, tabu_params, eval_params, base_seed=42
+                problem, schedule, tabu_params, evaluation_params, base_seed=42
             )
         )
         assert slot_result.found
@@ -196,14 +198,14 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         def evaluate_many() -> float:
             total = 0.0
             for _ in range(250):
-                total += solvers.evaluate_schedule(problem, schedule, eval_params)
+                total += solvers.evaluate_schedule(problem, schedule, evaluation_params)
             return total
 
         total_penalty, ticks = measure_background_ticks_during(evaluate_many)
         assert total_penalty > 0.0
     else:
         aco_params = solvers.AcoParams()
-        aco_params.num_iters = 40
+        aco_params.num_iterations = 40
         aco_params.num_ants = 24
         ls_params = solvers.LsParams()
         ls_params.max_improvements = 200
@@ -216,7 +218,7 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
                 problem,
                 solvers.solve_slots_aco,
                 aco_params,
-                eval_params,
+                evaluation_params,
                 improver=solvers.improve_slots,
                 improver_params=ls_params,
                 room_params=room_params,
@@ -237,11 +239,11 @@ def test_concurrent_python_threads_share_problem_data_deterministically(
     shared_problem_and_schedule,
 ):
     problem, base_schedule = shared_problem_and_schedule
-    eval_params = solvers.EvalParams()
+    evaluation_params = solvers.EvaluationParams()
     seeds = [11, 22, 33, 44]
 
     aco_params = solvers.AcoParams()
-    aco_params.num_iters = 4
+    aco_params.num_iterations = 4
     aco_params.num_ants = 8
 
     ls_params = solvers.LsParams()
@@ -256,12 +258,12 @@ def test_concurrent_python_threads_share_problem_data_deterministically(
         aco_res = solvers.solve_slots_aco(
             problem,
             aco_params,
-            eval_params,
+            evaluation_params,
             base_seed=seed,
             callback=lambda iteration, _elapsed, best: events.append((iteration, best)),
         )
         ls_res = solvers.improve_slots(
-            problem, base_schedule, ls_params, eval_params, base_seed=seed
+            problem, base_schedule, ls_params, evaluation_params, base_seed=seed
         )
         room_res = solvers.assign_rooms(problem, base_schedule, room_params)
         return (
@@ -290,17 +292,17 @@ def test_concurrent_python_threads_share_problem_data_deterministically(
     [
         pytest.param(
             solvers.improve_slots_sa,
-            solvers.SaParams(num_iters=30),
+            solvers.SaParams(num_iterations=30),
             id="simulated-annealing",
         ),
         pytest.param(
             solvers.improve_slots_lahc,
-            solvers.LahcParams(num_iters=30),
+            solvers.LahcParams(num_iterations=30),
             id="late-acceptance",
         ),
         pytest.param(
             solvers.improve_slots_gd,
-            solvers.GdParams(num_iters=30),
+            solvers.GdParams(num_iterations=30),
             id="great-deluge",
         ),
     ],
@@ -309,7 +311,7 @@ def test_concurrent_metaheuristics_share_problem_data_deterministically(
     shared_problem_and_schedule, improver, params
 ):
     problem, schedule = shared_problem_and_schedule
-    evaluation_params = solvers.EvalParams()
+    evaluation_params = solvers.EvaluationParams()
     seeds = [11, 22, 33, 44]
 
     def run(seed):
@@ -330,12 +332,12 @@ def test_concurrent_metaheuristics_share_problem_data_deterministically(
             solvers.construct_slots,
             lambda: solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
             solvers.improve_slots_tabu,
-            lambda: solvers.TabuParams(num_iters=15, candidate_list_size=24),
+            lambda: solvers.TabuParams(num_iterations=15, candidate_list_size=24),
             id="construct_tabu",
         ),
         pytest.param(
             solvers.solve_slots_aco,
-            lambda: solvers.AcoParams(num_iters=4, num_ants=8),
+            lambda: solvers.AcoParams(num_iterations=4, num_ants=8),
             solvers.improve_slots,
             lambda: solvers.LsParams(max_improvements=50, patience=200),
             id="aco_ls",
@@ -350,7 +352,7 @@ def test_concurrent_solve_timetable_pipelines_are_deterministic(
     shared_problem_and_schedule,
 ):
     problem, _ = shared_problem_and_schedule
-    eval_params = solvers.EvalParams()
+    evaluation_params = solvers.EvaluationParams()
     room_params = solvers.RoomAssignmentParams()
     room_params.num_workers = 2
     seeds = [11, 22, 33, 44]
@@ -363,7 +365,7 @@ def test_concurrent_solve_timetable_pipelines_are_deterministic(
             problem,
             slot_constructor,
             slot_params,
-            eval_params,
+            evaluation_params,
             improver=improver,
             improver_params=improver_params,
             room_params=room_params,
@@ -400,15 +402,19 @@ def test_aco_num_workers_is_deterministic_across_thread_counts(
     shared_problem_and_schedule,
 ):
     problem, _ = shared_problem_and_schedule
-    eval_params = solvers.EvalParams()
+    evaluation_params = solvers.EvaluationParams()
 
-    single_worker = solvers.AcoParams(num_iters=5, num_ants=12, num_workers=1)
+    single_worker = solvers.AcoParams(num_iterations=5, num_ants=12, num_workers=1)
     multi_worker = solvers.AcoParams(
-        num_iters=5, num_ants=12, num_workers=min(4, _CPU_COUNT)
+        num_iterations=5, num_ants=12, num_workers=min(4, _CPU_COUNT)
     )
 
-    first = solvers.solve_slots_aco(problem, single_worker, eval_params, base_seed=77)
-    second = solvers.solve_slots_aco(problem, multi_worker, eval_params, base_seed=77)
+    first = solvers.solve_slots_aco(
+        problem, single_worker, evaluation_params, base_seed=77
+    )
+    second = solvers.solve_slots_aco(
+        problem, multi_worker, evaluation_params, base_seed=77
+    )
 
     assert first.found and second.found
     assert first.schedule == second.schedule

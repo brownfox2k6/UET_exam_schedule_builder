@@ -13,12 +13,14 @@ public:
   Params() noexcept
       : TrajectoryMoveParams("LAHC", DEFAULT_TRAJECTORY_MOVE_PROBABILITIES) {}
 
-  [[nodiscard]] auto num_iters() const noexcept -> std::optional<int> { return num_iters_; }
+  [[nodiscard]] auto num_iterations() const noexcept -> std::optional<int> {
+    return num_iterations_;
+  }
   [[nodiscard]] auto history_length() const noexcept -> int { return history_length_; }
 
-  void set_num_iters(std::optional<int> num_iters) {
-    require_optional_non_negative(num_iters, "LAHC.num_iters");
-    num_iters_ = num_iters;
+  void set_num_iterations(std::optional<int> num_iterations) {
+    require_optional_non_negative(num_iterations, "LAHC.num_iterations");
+    num_iterations_ = num_iterations;
   }
 
   void set_history_length(int history_length) {
@@ -28,8 +30,8 @@ public:
 
 private:
   // NOLINTBEGIN(*-magic-numbers)
-  std::optional<int> num_iters_ = 10'000;  // Max LAHC iterations (nullopt = budget-only)
-  int history_length_ = 50;                // Circular fitness comparison buffer length
+  std::optional<int> num_iterations_ = 10'000;  // Max LAHC iterations (nullopt = budget-only)
+  int history_length_ = 50;                     // Circular fitness comparison buffer length
   // NOLINTEND(*-magic-numbers)
 };
 

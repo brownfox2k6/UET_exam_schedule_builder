@@ -17,7 +17,7 @@ namespace cetp::slots::late_acceptance {
     const ProblemData& problem,
     const Vector<int>& schedule,
     Params params,
-    evaluation::Params eval_params,
+    evaluation::Params evaluation_params,
     SearchBudget budget = SearchBudget{},
     uint64_t base_seed = DEFAULT_BASE_SEED,
     const SlotProgressCallback& callback = {}

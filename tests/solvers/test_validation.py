@@ -14,7 +14,7 @@ from tests.solvers.helpers import (
 
 
 @pytest.mark.parametrize(
-    "field", ["num_iters", "num_ants", "max_retries", "num_workers"]
+    "field", ["num_iterations", "num_ants", "max_retries", "num_workers"]
 )
 @pytest.mark.parametrize("value", [0, -1])
 def test_aco_rejects_nonpositive_counts_without_mutating(field, value):
@@ -58,7 +58,7 @@ def test_rejected_pheromone_bounds_preserve_both_previous_values(bounds):
 
 @pytest.mark.parametrize("value", [-1.0, 0.0, 1.0, float("nan"), float("inf")])
 def test_invalid_decay_base_preserves_previous_value(value):
-    params = solvers.EvalParams()
+    params = solvers.EvaluationParams()
     with pytest.raises(ValueError, match="penalty_decay_base"):
         params.penalty_decay_base = value
     assert params.penalty_decay_base == 2.0
@@ -109,7 +109,7 @@ def test_local_search_set_move_probs_rejects_sum_above_one_without_mutating():
 
 @pytest.mark.parametrize(
     "field,value",
-    [("num_iters", -1)]
+    [("num_iterations", -1)]
     + [
         ("min_tenure", -1),
         ("min_tenure", 16),
@@ -147,7 +147,7 @@ def test_tabu_set_move_probs_rejects_sum_above_one_without_mutating():
 
 @pytest.mark.parametrize(
     "field,value",
-    [("num_iters", -1)]
+    [("num_iterations", -1)]
     + [
         ("initial_temp", value)
         for value in (0.0, -1.0, 1e-4, float("nan"), float("inf"))
@@ -196,7 +196,7 @@ def test_sa_set_move_probs_rejects_sum_above_one_without_mutating():
 
 @pytest.mark.parametrize(
     "field,value",
-    [("num_iters", -1), ("history_length", 0), ("history_length", -5)]
+    [("num_iterations", -1), ("history_length", 0), ("history_length", -5)]
     + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
     + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],
 )
@@ -218,7 +218,7 @@ def test_lahc_set_move_probs_rejects_sum_above_one_without_mutating():
 
 @pytest.mark.parametrize(
     "field,value",
-    [("num_iters", -1)]
+    [("num_iterations", -1)]
     + [
         ("initial_level_factor", value)
         for value in (0.99, 0.0, -1.0, float("nan"), float("inf"))
@@ -245,7 +245,7 @@ def test_gd_set_move_probs_rejects_sum_above_one_without_mutating():
 @pytest.mark.parametrize(
     "factory",
     [
-        pytest.param(lambda: solvers.TabuParams(num_iters=-1), id="tabu"),
+        pytest.param(lambda: solvers.TabuParams(num_iterations=-1), id="tabu"),
         pytest.param(
             lambda: solvers.TabuParams(candidate_list_size=0), id="tabu-candidate-zero"
         ),
@@ -264,55 +264,63 @@ def test_metaheuristic_param_kwargs_constructors_reject_invalid_values(factory):
 def test_unbounded_slot_solvers_require_time_limit_or_callback():
     exam = make_exam(0, 3, ["R0"], [0])
     problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
-    eval_params = solvers.EvalParams()
+    evaluation_params = solvers.EvaluationParams()
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
         solvers.construct_slots(
-            problem, solvers.ConstructionParams(max_retries=None), eval_params
+            problem, solvers.ConstructionParams(max_retries=None), evaluation_params
         )
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
-        solvers.solve_slots_aco(problem, solvers.AcoParams(num_iters=None), eval_params)
+        solvers.solve_slots_aco(
+            problem, solvers.AcoParams(num_iterations=None), evaluation_params
+        )
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
         solvers.improve_slots(
-            problem, [0], solvers.LsParams(patience=None), eval_params
+            problem, [0], solvers.LsParams(patience=None), evaluation_params
         )
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
         solvers.improve_slots_tabu(
-            problem, [0], solvers.TabuParams(num_iters=None), eval_params
+            problem, [0], solvers.TabuParams(num_iterations=None), evaluation_params
         )
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
         solvers.improve_slots_sa(
-            problem, [0], solvers.SaParams(num_iters=None), eval_params
+            problem, [0], solvers.SaParams(num_iterations=None), evaluation_params
         )
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
         solvers.improve_slots_lahc(
-            problem, [0], solvers.LahcParams(num_iters=None), eval_params
+            problem, [0], solvers.LahcParams(num_iterations=None), evaluation_params
         )
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
         solvers.improve_slots_gd(
-            problem, [0], solvers.GdParams(num_iters=None), eval_params
+            problem, [0], solvers.GdParams(num_iterations=None), evaluation_params
         )
 
     assert solvers.improve_slots(
-        problem, [0], solvers.LsParams(max_improvements=0, patience=None), eval_params
+        problem,
+        [0],
+        solvers.LsParams(max_improvements=0, patience=None),
+        evaluation_params,
     ).schedule == [0]
     assert solvers.improve_slots(
-        problem, [0], solvers.LsParams(max_improvements=None, patience=5), eval_params
+        problem,
+        [0],
+        solvers.LsParams(max_improvements=None, patience=5),
+        evaluation_params,
     ).schedule == [0]
     assert solvers.improve_slots_sa(
-        problem, [0], solvers.SaParams(num_iters=0), eval_params
+        problem, [0], solvers.SaParams(num_iterations=0), evaluation_params
     ).schedule == [0]
     assert solvers.improve_slots_lahc(
-        problem, [0], solvers.LahcParams(num_iters=0), eval_params
+        problem, [0], solvers.LahcParams(num_iterations=0), evaluation_params
     ).schedule == [0]
     assert solvers.improve_slots_gd(
-        problem, [0], solvers.GdParams(num_iters=0), eval_params
+        problem, [0], solvers.GdParams(num_iterations=0), evaluation_params
     ).schedule == [0]
 
 
@@ -498,11 +506,11 @@ def test_local_search_rejects_invalid_slots_and_remains_reusable(schedule):
         exam = solvers.Exam("E", 3, [section], [0])
         ls_params = solvers.LsParams()
         ls_params.max_improvements = 0
-        eval_params = solvers.EvalParams()
+        evaluation_params = solvers.EvaluationParams()
         problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
         with pytest.raises(ValueError):
-            solvers.improve_slots(problem, {schedule!r}, ls_params, eval_params)
-        assert solvers.improve_slots(problem, [0], ls_params, eval_params).schedule == [0]
+            solvers.improve_slots(problem, {schedule!r}, ls_params, evaluation_params)
+        assert solvers.improve_slots(problem, [0], ls_params, evaluation_params).schedule == [0]
         """)
 
 
@@ -517,12 +525,12 @@ def test_local_search_rejects_ineligible_slots_and_student_conflicts():
         ]
         ls_params = solvers.LsParams()
         ls_params.max_improvements = 0
-        eval_params = solvers.EvalParams()
+        evaluation_params = solvers.EvaluationParams()
         problem = solvers.ProblemData(exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)])
         for schedule in ([1, 0], [0, 0]):
             with pytest.raises(ValueError):
-                solvers.improve_slots(problem, schedule, ls_params, eval_params)
-        assert solvers.improve_slots(problem, [0, 1], ls_params, eval_params).schedule == [0, 1]
+                solvers.improve_slots(problem, schedule, ls_params, evaluation_params)
+        assert solvers.improve_slots(problem, [0, 1], ls_params, evaluation_params).schedule == [0, 1]
         """)
 
 
@@ -623,10 +631,10 @@ def test_evaluate_schedule_rejects_invalid_schedules():
 @pytest.mark.parametrize(
     "factory",
     [
-        lambda: solvers.EvalParams(penalty_decay_base=1.0),
+        lambda: solvers.EvaluationParams(penalty_decay_base=1.0),
         lambda: solvers.ConstructionParams(candidate_list_size=0),
         lambda: solvers.ConstructionParams(max_retries=0),
-        lambda: solvers.AcoParams(num_iters=0),
+        lambda: solvers.AcoParams(num_iterations=0),
         lambda: solvers.AcoParams(tau_min=2.0, tau_max=1.0),
         lambda: solvers.LsParams(prob_1_move=0.7, prob_kempe=0.5),
         lambda: solvers.LsParams(patience=-1),

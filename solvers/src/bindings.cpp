@@ -93,7 +93,7 @@ void bind_slot_constructor(
   auto wrapped = [solve_function](
                      const cetp::ProblemData& problem,
                      Params params,
-                     evaluation::Params eval_params,
+                     evaluation::Params evaluation_params,
                      slots::SearchBudget budget,
                      uint64_t base_seed,
                      const nb::object& python_callback
@@ -101,14 +101,14 @@ void bind_slot_constructor(
     // Construct callback while GIL is held so `release` re-acquires GIL before destruction.
     slots::SlotProgressCallback callback = make_progress_callback(python_callback);
     nb::gil_scoped_release release;
-    return solve_function(problem, params, eval_params, budget, base_seed, callback);
+    return solve_function(problem, params, evaluation_params, budget, base_seed, callback);
   };
   module.def(
       name,
       wrapped,
       "problem"_a,
       nb::arg(params_argument_name) = Params{},
-      "eval_params"_a = evaluation::Params{},
+      "evaluation_params"_a = evaluation::Params{},
       nb::kw_only(),
       "budget"_a = slots::SearchBudget(),
       "base_seed"_a = DEFAULT_BASE_SEED,
@@ -127,14 +127,16 @@ void bind_slot_improver(
                      const cetp::ProblemData& problem,
                      const Vector<int>& schedule,
                      Params params,
-                     evaluation::Params eval_params,
+                     evaluation::Params evaluation_params,
                      slots::SearchBudget budget,
                      uint64_t base_seed,
                      const nb::object& python_callback
                  ) -> slots::SlotResult {
     slots::SlotProgressCallback callback = make_progress_callback(python_callback);
     nb::gil_scoped_release release;
-    return improve_function(problem, schedule, params, eval_params, budget, base_seed, callback);
+    return improve_function(
+        problem, schedule, params, evaluation_params, budget, base_seed, callback
+    );
   };
   module.def(
       name,
@@ -142,7 +144,7 @@ void bind_slot_improver(
       "problem"_a,
       "schedule"_a,
       nb::arg(params_argument_name) = Params{},
-      "eval_params"_a = evaluation::Params{},
+      "evaluation_params"_a = evaluation::Params{},
       nb::kw_only(),
       "budget"_a = slots::SearchBudget(),
       "base_seed"_a = DEFAULT_BASE_SEED,
@@ -226,7 +228,7 @@ void bind_models(nb::module_& module) {
 void bind_evaluation_params(nb::module_& module) {
   using Params = evaluation::Params;
   const Params defaults;
-  auto bound = bind_params_class<Params>(module, "EvalParams");
+  auto bound = bind_params_class<Params>(module, "EvaluationParams");
   bound.def(
       nb::new_([](double penalty_decay_base) -> Params {
         Params params;
@@ -274,7 +276,7 @@ void bind_aco_params(nb::module_& module) {
   bound.def(
       // NOLINTBEGIN(bugprone-easily-swappable-parameters)
       nb::new_(
-          [](std::optional<int> num_iters,
+          [](std::optional<int> num_iterations,
              int num_ants,
              double alpha,
              double beta,
@@ -285,7 +287,7 @@ void bind_aco_params(nb::module_& module) {
              int num_workers) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
-            params.set_num_iters(num_iters);
+            params.set_num_iterations(num_iterations);
             params.set_num_ants(num_ants);
             params.set_alpha(alpha);
             params.set_beta(beta);
@@ -296,7 +298,7 @@ void bind_aco_params(nb::module_& module) {
             return params;
           }
       ),
-      "num_iters"_a = defaults.num_iters(),
+      "num_iterations"_a = defaults.num_iterations(),
       "num_ants"_a = defaults.num_ants(),
       "alpha"_a = defaults.alpha(),
       "beta"_a = defaults.beta(),
@@ -306,7 +308,7 @@ void bind_aco_params(nb::module_& module) {
       "max_retries"_a = defaults.max_retries(),
       "num_workers"_a = defaults.num_workers()
   );
-  bound.def_prop_rw("num_iters", &Params::num_iters, &Params::set_num_iters);
+  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw("num_ants", &Params::num_ants, &Params::set_num_ants);
   bound.def_prop_rw("alpha", &Params::alpha, &Params::set_alpha);
   bound.def_prop_rw("beta", &Params::beta, &Params::set_beta);
@@ -351,7 +353,7 @@ void bind_tabu_params(nb::module_& module) {
   bound.def(
       // NOLINTBEGIN(bugprone-easily-swappable-parameters)
       nb::new_(
-          [](std::optional<int> num_iters,
+          [](std::optional<int> num_iterations,
              int min_tenure,
              int max_tenure,
              int candidate_list_size,
@@ -359,21 +361,21 @@ void bind_tabu_params(nb::module_& module) {
              double prob_kempe) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
-            params.set_num_iters(num_iters);
+            params.set_num_iterations(num_iterations);
             params.set_tenure_bounds(min_tenure, max_tenure);
             params.set_candidate_list_size(candidate_list_size);
             params.set_move_probs(prob_1_move, prob_kempe);
             return params;
           }
       ),
-      "num_iters"_a = defaults.num_iters(),
+      "num_iterations"_a = defaults.num_iterations(),
       "min_tenure"_a = defaults.min_tenure(),
       "max_tenure"_a = defaults.max_tenure(),
       "candidate_list_size"_a = defaults.candidate_list_size(),
       "prob_1_move"_a = defaults.prob_1_move(),
       "prob_kempe"_a = defaults.prob_kempe()
   );
-  bound.def_prop_rw("num_iters", &Params::num_iters, &Params::set_num_iters);
+  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw("min_tenure", &Params::min_tenure, &Params::set_min_tenure);
   bound.def_prop_rw("max_tenure", &Params::max_tenure, &Params::set_max_tenure);
   bound.def_prop_rw(
@@ -389,7 +391,7 @@ void bind_simulated_annealing_params(nb::module_& module) {
   bound.def(
       // NOLINTBEGIN(bugprone-easily-swappable-parameters)
       nb::new_(
-          [](std::optional<int> num_iters,
+          [](std::optional<int> num_iterations,
              double initial_temp,
              std::optional<double> cooling_rate,
              double min_temp,
@@ -397,21 +399,21 @@ void bind_simulated_annealing_params(nb::module_& module) {
              double prob_kempe) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
-            params.set_num_iters(num_iters);
+            params.set_num_iterations(num_iterations);
             params.set_temp_bounds(min_temp, initial_temp);
             params.set_cooling_rate(cooling_rate);
             params.set_move_probs(prob_1_move, prob_kempe);
             return params;
           }
       ),
-      "num_iters"_a = defaults.num_iters(),
+      "num_iterations"_a = defaults.num_iterations(),
       "initial_temp"_a = defaults.initial_temp(),
       "cooling_rate"_a = defaults.cooling_rate(),
       "min_temp"_a = defaults.min_temp(),
       "prob_1_move"_a = defaults.prob_1_move(),
       "prob_kempe"_a = defaults.prob_kempe()
   );
-  bound.def_prop_rw("num_iters", &Params::num_iters, &Params::set_num_iters);
+  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw("initial_temp", &Params::initial_temp, &Params::set_initial_temp);
   bound.def_prop_rw("cooling_rate", &Params::cooling_rate, &Params::set_cooling_rate);
   bound.def_prop_rw("min_temp", &Params::min_temp, &Params::set_min_temp);
@@ -425,24 +427,24 @@ void bind_late_acceptance_params(nb::module_& module) {
   bound.def(
       // NOLINTBEGIN(bugprone-easily-swappable-parameters)
       nb::new_(
-          [](std::optional<int> num_iters,
+          [](std::optional<int> num_iterations,
              int history_length,
              double prob_1_move,
              double prob_kempe) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
-            params.set_num_iters(num_iters);
+            params.set_num_iterations(num_iterations);
             params.set_history_length(history_length);
             params.set_move_probs(prob_1_move, prob_kempe);
             return params;
           }
       ),
-      "num_iters"_a = defaults.num_iters(),
+      "num_iterations"_a = defaults.num_iterations(),
       "history_length"_a = defaults.history_length(),
       "prob_1_move"_a = defaults.prob_1_move(),
       "prob_kempe"_a = defaults.prob_kempe()
   );
-  bound.def_prop_rw("num_iters", &Params::num_iters, &Params::set_num_iters);
+  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw("history_length", &Params::history_length, &Params::set_history_length);
 }
 
@@ -453,24 +455,24 @@ void bind_great_deluge_params(nb::module_& module) {
   bound.def(
       // NOLINTBEGIN(bugprone-easily-swappable-parameters)
       nb::new_(
-          [](std::optional<int> num_iters,
+          [](std::optional<int> num_iterations,
              double initial_level_factor,
              double prob_1_move,
              double prob_kempe) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
-            params.set_num_iters(num_iters);
+            params.set_num_iterations(num_iterations);
             params.set_initial_level_factor(initial_level_factor);
             params.set_move_probs(prob_1_move, prob_kempe);
             return params;
           }
       ),
-      "num_iters"_a = defaults.num_iters(),
+      "num_iterations"_a = defaults.num_iterations(),
       "initial_level_factor"_a = defaults.initial_level_factor(),
       "prob_1_move"_a = defaults.prob_1_move(),
       "prob_kempe"_a = defaults.prob_kempe()
   );
-  bound.def_prop_rw("num_iters", &Params::num_iters, &Params::set_num_iters);
+  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw(
       "initial_level_factor", &Params::initial_level_factor, &Params::set_initial_level_factor
   );
@@ -595,7 +597,7 @@ void bind_solvers(nb::module_& module) {
       &evaluation::evaluate_schedule,
       "problem"_a,
       "schedule"_a,
-      "eval_params"_a = evaluation::Params{},
+      "evaluation_params"_a = evaluation::Params{},
       nb::call_guard<nb::gil_scoped_release>()
   );
 }

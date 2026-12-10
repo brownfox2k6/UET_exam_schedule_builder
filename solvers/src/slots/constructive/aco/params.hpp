@@ -10,7 +10,9 @@ namespace cetp::slots::aco {
 
 class Params {
 public:
-  [[nodiscard]] auto num_iters() const noexcept -> std::optional<int> { return num_iters_; }
+  [[nodiscard]] auto num_iterations() const noexcept -> std::optional<int> {
+    return num_iterations_;
+  }
   [[nodiscard]] auto num_ants() const noexcept -> int { return num_ants_; }
   [[nodiscard]] auto alpha() const noexcept -> double { return alpha_; }
   [[nodiscard]] auto beta() const noexcept -> double { return beta_; }
@@ -20,9 +22,9 @@ public:
   [[nodiscard]] auto max_retries() const noexcept -> int { return max_retries_; }
   [[nodiscard]] auto num_workers() const noexcept -> int { return num_workers_; }
 
-  void set_num_iters(std::optional<int> num_iters) {
-    require_optional_positive(num_iters, "ACO.num_iters");
-    num_iters_ = num_iters;
+  void set_num_iterations(std::optional<int> num_iterations) {
+    require_optional_positive(num_iterations, "ACO.num_iterations");
+    num_iterations_ = num_iterations;
   }
 
   void set_num_ants(int num_ants) {
@@ -90,15 +92,15 @@ public:
 
 private:
   // NOLINTBEGIN(*-magic-numbers)
-  std::optional<int> num_iters_ = 100;  // Number of iterations (nullopt = budget-only)
-  int num_ants_ = 10;                   // Number of ants used in each iteration
-  double alpha_ = 1.0;                  // Pheromone importance in selection probability
-  double beta_ = 2.0;                   // Heuristic importance in selection probability
-  double rho_ = 0.1;                    // Pheromone evaporation rate for global update
-  double tau_min_ = 0.01;               // Minimum pheromone trail limit
-  double tau_max_ = 1.0;                // Maximum pheromone trail limit
-  int max_retries_ = 100;               // Max retries allowed to generate a feasible solution
-  int num_workers_ = 1;                 // OpenMP thread limit across ant colony workers
+  std::optional<int> num_iterations_ = 100;  // Number of iterations (nullopt = budget-only)
+  int num_ants_ = 10;                        // Number of ants used in each iteration
+  double alpha_ = 1.0;                       // Pheromone importance in selection probability
+  double beta_ = 2.0;                        // Heuristic importance in selection probability
+  double rho_ = 0.1;                         // Pheromone evaporation rate for global update
+  double tau_min_ = 0.01;                    // Minimum pheromone trail limit
+  double tau_max_ = 1.0;                     // Maximum pheromone trail limit
+  int max_retries_ = 100;                    // Max retries allowed to generate a feasible solution
+  int num_workers_ = 1;                      // OpenMP thread limit across ant colony workers
   // NOLINTEND(*-magic-numbers)
 };
 

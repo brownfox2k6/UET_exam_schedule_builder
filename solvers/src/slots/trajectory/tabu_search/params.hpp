@@ -14,14 +14,16 @@ public:
   Params() noexcept
       : TrajectoryMoveParams("Tabu", DEFAULT_TRAJECTORY_MOVE_PROBABILITIES) {}
 
-  [[nodiscard]] auto num_iters() const noexcept -> std::optional<int> { return num_iters_; }
+  [[nodiscard]] auto num_iterations() const noexcept -> std::optional<int> {
+    return num_iterations_;
+  }
   [[nodiscard]] auto min_tenure() const noexcept -> int { return min_tenure_; }
   [[nodiscard]] auto max_tenure() const noexcept -> int { return max_tenure_; }
   [[nodiscard]] auto candidate_list_size() const noexcept -> int { return candidate_list_size_; }
 
-  void set_num_iters(std::optional<int> num_iters) {
-    require_optional_non_negative(num_iters, "Tabu.num_iters");
-    num_iters_ = num_iters;
+  void set_num_iterations(std::optional<int> num_iterations) {
+    require_optional_non_negative(num_iterations, "Tabu.num_iterations");
+    num_iterations_ = num_iterations;
   }
 
   void set_min_tenure(int min_tenure) {
@@ -63,10 +65,11 @@ public:
 
 private:
   // NOLINTBEGIN(*-magic-numbers)
-  std::optional<int> num_iters_ = 500;  // Number of Tabu Search iterations (nullopt = budget-only)
-  int min_tenure_ = 7;                  // Minimum tabu tenure in iterations
-  int max_tenure_ = 15;                 // Maximum tabu tenure in iterations
-  int candidate_list_size_ = 64;        // Sampled candidates evaluated per iteration
+  std::optional<int> num_iterations_ =
+      500;                        // Number of Tabu Search iterations (nullopt = budget-only)
+  int min_tenure_ = 7;            // Minimum tabu tenure in iterations
+  int max_tenure_ = 15;           // Maximum tabu tenure in iterations
+  int candidate_list_size_ = 64;  // Sampled candidates evaluated per iteration
   // NOLINTEND(*-magic-numbers)
 };
 

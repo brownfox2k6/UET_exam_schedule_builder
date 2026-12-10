@@ -4,7 +4,7 @@ try:
     from .cetp_solvers import (
         AcoParams,
         ConstructionParams,
-        EvalParams,
+        EvaluationParams,
         Exam,
         ExamSection,
         GdParams,
@@ -49,7 +49,7 @@ from .pipeline import (
 __all__ = [
     "AcoParams",
     "ConstructionParams",
-    "EvalParams",
+    "EvaluationParams",
     "Exam",
     "ExamSection",
     "GdParams",

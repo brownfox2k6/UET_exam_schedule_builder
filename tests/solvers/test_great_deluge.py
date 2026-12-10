@@ -27,7 +27,7 @@ def _build_local_minimum_pair() -> tuple[list[solvers.Exam], solvers.ProblemData
 
 def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck():
     exams, problem = _build_local_minimum_pair()
-    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     # Sorted union timestamps: [DAY, 2*DAY, 4*DAY, 5*DAY].
     # Starting [1, 2] has penalty 15.0; both feasible 1-moves ([3, 2], [1, 0]) sit at
@@ -43,7 +43,7 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
         ),
     ):
         stuck = solvers.improve_slots(
-            problem, initial_schedule, ls_params, eval_params, base_seed=42
+            problem, initial_schedule, ls_params, evaluation_params, base_seed=42
         )
         assert stuck.found
         assert stuck.schedule == initial_schedule
@@ -54,12 +54,12 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
         problem,
         initial_schedule,
         solvers.GdParams(
-            num_iters=500,
+            num_iterations=500,
             initial_level_factor=1.5,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
     )
     assert low_level.found
@@ -72,12 +72,12 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
         problem,
         initial_schedule,
         solvers.GdParams(
-            num_iters=500,
+            num_iterations=500,
             initial_level_factor=2.2,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
     )
     assert escaped.found
@@ -92,18 +92,18 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
 
 def test_gd_handles_time_budget_decay_and_zero_iterations():
     exams, problem = _build_local_minimum_pair()
-    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     timed = solvers.improve_slots_gd(
         problem,
         [1, 2],
         solvers.GdParams(
-            num_iters=None,
+            num_iterations=None,
             initial_level_factor=2.2,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
-        eval_params,
+        evaluation_params,
         budget=solvers.SearchBudget(time_limit=0.05),
         base_seed=42,
     )
@@ -113,40 +113,40 @@ def test_gd_handles_time_budget_decay_and_zero_iterations():
     assert timed.penalty == pytest.approx(3.75)
     assert_valid_schedule(problem, exams, timed.schedule)
 
-    zero_iters = solvers.improve_slots_gd(
+    zero_iterations = solvers.improve_slots_gd(
         problem,
         [1, 2],
-        solvers.GdParams(num_iters=0),
-        eval_params,
+        solvers.GdParams(num_iterations=0),
+        evaluation_params,
         base_seed=42,
     )
-    assert zero_iters.found
-    assert zero_iters.iterations == 0
-    assert not zero_iters.stopped_early
-    assert zero_iters.schedule == [1, 2]
-    assert zero_iters.penalty == pytest.approx(15.0)
-    assert len(zero_iters.history) == 1
+    assert zero_iterations.found
+    assert zero_iterations.iterations == 0
+    assert not zero_iterations.stopped_early
+    assert zero_iterations.schedule == [1, 2]
+    assert zero_iterations.penalty == pytest.approx(15.0)
+    assert len(zero_iterations.history) == 1
 
 
 def test_gd_rejects_overflowed_initial_water_level():
     _, problem = _build_local_minimum_pair()
-    params = solvers.GdParams(num_iters=1, initial_level_factor=1.7e308)
+    params = solvers.GdParams(num_iterations=1, initial_level_factor=1.7e308)
 
     with pytest.raises(OverflowError, match="initial water level"):
         solvers.improve_slots_gd(
-            problem, [1, 2], params, solvers.EvalParams(penalty_decay_base=2.0)
+            problem, [1, 2], params, solvers.EvaluationParams(penalty_decay_base=2.0)
         )
 
 
 def test_gd_callback_only_mode_decays_water_level_and_escapes():
     exams, problem = _build_local_minimum_pair()
-    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     result = solvers.improve_slots_gd(
         problem,
         [1, 2],
         solvers.GdParams(
-            num_iters=None,
+            num_iterations=None,
             initial_level_factor=2.2,
             prob_1_move=1.0,
             prob_kempe=0.0,
@@ -174,7 +174,7 @@ def test_gd_unit_initial_level_factor_determinism(large_problem_data):
     assert initial.found
 
     params = solvers.GdParams(
-        num_iters=1500,
+        num_iterations=1500,
         initial_level_factor=1.0,
     )
     first = solvers.improve_slots_gd(
@@ -208,12 +208,12 @@ def test_great_deluge_handles_zero_initial_penalty():
         problem,
         [0, 1],
         solvers.GdParams(
-            num_iters=50,
+            num_iterations=50,
             initial_level_factor=1.2,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
-        solvers.EvalParams(),
+        solvers.EvaluationParams(),
         base_seed=42,
     )
     assert result.found

@@ -58,16 +58,16 @@ SLOT_IMPROVERS = [
         SlotImproverSpec(
             improve_function=solvers.improve_slots_tabu,
             fast_params=lambda: solvers.TabuParams(
-                num_iters=25, candidate_list_size=24
+                num_iterations=25, candidate_list_size=24
             ),
             stochastic_params=lambda: solvers.TabuParams(
-                num_iters=30, candidate_list_size=24
+                num_iterations=30, candidate_list_size=24
             ),
             long_params=lambda: solvers.TabuParams(
-                num_iters=100_000, candidate_list_size=32
+                num_iterations=100_000, candidate_list_size=32
             ),
             unbounded_params=lambda: solvers.TabuParams(
-                num_iters=None, candidate_list_size=24
+                num_iterations=None, candidate_list_size=24
             ),
             expected_fast_iterations=25,
             expected_long_max_iterations=100_000,
@@ -78,19 +78,25 @@ SLOT_IMPROVERS = [
         SlotImproverSpec(
             improve_function=solvers.improve_slots_sa,
             fast_params=lambda: solvers.SaParams(
-                num_iters=1500, initial_temp=50.0, cooling_rate=0.995, min_temp=0.01
+                num_iterations=1500,
+                initial_temp=50.0,
+                cooling_rate=0.995,
+                min_temp=0.01,
             ),
             stochastic_params=lambda: solvers.SaParams(
-                num_iters=1500, initial_temp=50.0, cooling_rate=0.995, min_temp=0.01
+                num_iterations=1500,
+                initial_temp=50.0,
+                cooling_rate=0.995,
+                min_temp=0.01,
             ),
             long_params=lambda: solvers.SaParams(
-                num_iters=10_000_000,
+                num_iterations=10_000_000,
                 initial_temp=50.0,
                 cooling_rate=0.9999,
                 min_temp=0.01,
             ),
             unbounded_params=lambda: solvers.SaParams(
-                num_iters=None,
+                num_iterations=None,
                 initial_temp=50.0,
                 cooling_rate=0.9995,
                 min_temp=0.01,
@@ -103,15 +109,17 @@ SLOT_IMPROVERS = [
     pytest.param(
         SlotImproverSpec(
             improve_function=solvers.improve_slots_lahc,
-            fast_params=lambda: solvers.LahcParams(num_iters=1500, history_length=50),
+            fast_params=lambda: solvers.LahcParams(
+                num_iterations=1500, history_length=50
+            ),
             stochastic_params=lambda: solvers.LahcParams(
-                num_iters=1500, history_length=50
+                num_iterations=1500, history_length=50
             ),
             long_params=lambda: solvers.LahcParams(
-                num_iters=10_000_000, history_length=50
+                num_iterations=10_000_000, history_length=50
             ),
             unbounded_params=lambda: solvers.LahcParams(
-                num_iters=None, history_length=50
+                num_iterations=None, history_length=50
             ),
             expected_fast_iterations=1500,
             expected_long_max_iterations=10_000_000,
@@ -122,16 +130,16 @@ SLOT_IMPROVERS = [
         SlotImproverSpec(
             improve_function=solvers.improve_slots_gd,
             fast_params=lambda: solvers.GdParams(
-                num_iters=1500, initial_level_factor=1.1
+                num_iterations=1500, initial_level_factor=1.1
             ),
             stochastic_params=lambda: solvers.GdParams(
-                num_iters=1500, initial_level_factor=1.1
+                num_iterations=1500, initial_level_factor=1.1
             ),
             long_params=lambda: solvers.GdParams(
-                num_iters=10_000_000, initial_level_factor=1.1
+                num_iterations=10_000_000, initial_level_factor=1.1
             ),
             unbounded_params=lambda: solvers.GdParams(
-                num_iters=None, initial_level_factor=1.1
+                num_iterations=None, initial_level_factor=1.1
             ),
             expected_fast_iterations=1500,
             expected_long_max_iterations=10_000_000,
@@ -141,12 +149,12 @@ SLOT_IMPROVERS = [
 ]
 
 
-def _build_initial_schedule(exams, rooms, eval_params, seed: int = 55):
+def _build_initial_schedule(exams, rooms, evaluation_params, seed: int = 55):
     problem = solvers.ProblemData(exams, rooms)
     initial = solvers.construct_slots(
         problem,
         solvers.ConstructionParams(candidate_list_size=5, max_retries=20),
-        eval_params,
+        evaluation_params,
         base_seed=seed,
     )
     assert initial.found
@@ -155,7 +163,7 @@ def _build_initial_schedule(exams, rooms, eval_params, seed: int = 55):
 
 @pytest.mark.parametrize("spec", SLOT_IMPROVERS)
 def test_slot_improver_rejects_invalid_schedules(spec):
-    eval_params = solvers.EvalParams()
+    evaluation_params = solvers.EvaluationParams()
     params = spec.fast_params()
 
     conflict_problem = solvers.ProblemData(
@@ -169,7 +177,9 @@ def test_slot_improver_rejects_invalid_schedules(spec):
     )
     for bad_schedule in ([], [0], [-1, 0], [0, 5], [0, 1], [0, 0]):
         with pytest.raises(ValueError):
-            spec.improve_function(conflict_problem, bad_schedule, params, eval_params)
+            spec.improve_function(
+                conflict_problem, bad_schedule, params, evaluation_params
+            )
 
     seat_capacity_problem = solvers.ProblemData(
         [
@@ -179,7 +189,7 @@ def test_slot_improver_rejects_invalid_schedules(spec):
         [solvers.Room("R0", 10)],
     )
     with pytest.raises(ValueError):
-        spec.improve_function(seat_capacity_problem, [0, 0], params, eval_params)
+        spec.improve_function(seat_capacity_problem, [0, 0], params, evaluation_params)
 
     room_count_problem = solvers.ProblemData(
         [
@@ -189,7 +199,7 @@ def test_slot_improver_rejects_invalid_schedules(spec):
         [solvers.Room("R0", 10)],
     )
     with pytest.raises(ValueError):
-        spec.improve_function(room_count_problem, [0, 0], params, eval_params)
+        spec.improve_function(room_count_problem, [0, 0], params, evaluation_params)
 
 
 @pytest.mark.parametrize("spec", SLOT_IMPROVERS)
@@ -229,7 +239,7 @@ def test_slot_improver_accepts_default_parameters(spec):
     assert result.elapsed_seconds >= 0.0
     assert_valid_schedule(problem, exams, result.schedule)
     expected_penalty = compute_exact_penalty(
-        problem, exams, result.schedule, solvers.EvalParams().penalty_decay_base
+        problem, exams, result.schedule, solvers.EvaluationParams().penalty_decay_base
     )
     assert result.penalty == pytest.approx(expected_penalty)
 
@@ -467,20 +477,20 @@ def test_slot_improver_handles_64bit_boundary_seeds(spec, base_seed):
         ),
     ]
     problem = solvers.ProblemData(exams, rooms)
-    eval_params = solvers.EvalParams()
+    evaluation_params = solvers.EvaluationParams()
 
     first = spec.improve_function(
-        problem, [0, 1, 2], spec.fast_params(), eval_params, base_seed=base_seed
+        problem, [0, 1, 2], spec.fast_params(), evaluation_params, base_seed=base_seed
     )
     second = spec.improve_function(
-        problem, [0, 1, 2], spec.fast_params(), eval_params, base_seed=base_seed
+        problem, [0, 1, 2], spec.fast_params(), evaluation_params, base_seed=base_seed
     )
     assert first.found and first.schedule == second.schedule
     assert first.penalty == second.penalty
     assert_valid_schedule(problem, exams, first.schedule)
     assert first.penalty == pytest.approx(
         compute_exact_penalty(
-            problem, exams, first.schedule, eval_params.penalty_decay_base
+            problem, exams, first.schedule, evaluation_params.penalty_decay_base
         )
     )
 
@@ -496,7 +506,7 @@ def test_slot_improver_handles_64bit_boundary_seeds(spec, base_seed):
         ),
         pytest.param(
             solvers.solve_slots_aco,
-            lambda: solvers.AcoParams(num_iters=3, num_ants=10),
+            lambda: solvers.AcoParams(num_iterations=3, num_ants=10),
             id="aco",
         ),
     ],
@@ -658,7 +668,7 @@ def test_slot_improver_rejects_non_callable_callback_immediately(spec):
             problem,
             [0, 1],
             spec.unbounded_params(),
-            solvers.EvalParams(),
+            solvers.EvaluationParams(),
             budget=solvers.SearchBudget(),
             callback=123,
         )
@@ -672,15 +682,14 @@ def test_slot_constructors_reject_non_callable_callback_immediately():
         solvers.construct_slots(
             problem,
             solvers.ConstructionParams(max_retries=None),
-            solvers.EvalParams(),
+            solvers.EvaluationParams(),
             callback=123,
         )
 
     with pytest.raises(TypeError, match="callable"):
         solvers.solve_slots_aco(
             problem,
-            solvers.AcoParams(num_iters=None),
-            solvers.EvalParams(),
+            solvers.AcoParams(num_iterations=None),
+            solvers.EvaluationParams(),
             callback=123,
         )
-

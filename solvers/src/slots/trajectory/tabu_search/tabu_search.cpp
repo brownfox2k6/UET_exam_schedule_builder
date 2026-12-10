@@ -158,7 +158,7 @@ public:
         selection_(state.problem().num_exams) {}
 
   void run() {
-    const int64_t max_iterations = resolve_optional_limit(params_.num_iters());
+    const int64_t max_iterations = resolve_optional_limit(params_.num_iterations());
     for (int64_t iteration = 1; iteration <= max_iterations; ++iteration) {
       if (run_.check_budget()) {
         break;
@@ -266,18 +266,18 @@ auto improve(
     const ProblemData& problem,
     const Vector<int>& schedule,
     Params params,
-    evaluation::Params eval_params,
+    evaluation::Params evaluation_params,
     SearchBudget budget,
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
   validate_stopping_condition(
-      params.num_iters().has_value(), budget, bool(callback), "Tabu.num_iters"
+      params.num_iterations().has_value(), budget, bool(callback), "Tabu.num_iterations"
   );
   return run_trajectory_search(
       problem,
       schedule,
-      eval_params,
+      evaluation_params,
       budget,
       base_seed,
       callback,

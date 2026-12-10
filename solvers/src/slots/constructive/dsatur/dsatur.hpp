@@ -19,7 +19,7 @@ namespace cetp::slots {
 [[nodiscard]] auto construct_slots(
     const ProblemData& problem,
     ConstructionParams params,
-    evaluation::Params eval_params,
+    evaluation::Params evaluation_params,
     SearchBudget budget = SearchBudget{},
     uint64_t base_seed = DEFAULT_BASE_SEED,
     const SlotProgressCallback& callback = {}

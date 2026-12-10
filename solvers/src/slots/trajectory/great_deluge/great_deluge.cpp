@@ -54,20 +54,20 @@ auto improve(
     const ProblemData& problem,
     const Vector<int>& schedule,
     Params params,
-    evaluation::Params eval_params,
+    evaluation::Params evaluation_params,
     SearchBudget budget,
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
   const SingleSampleOptions options{
       .move_probabilities = params.move_probabilities(),
-      .num_iters = params.num_iters(),
-      .num_iters_label = "GD.num_iters",
+      .num_iterations = params.num_iterations(),
+      .num_iterations_label = "GD.num_iterations",
   };
   return run_single_sample_trajectory(
       problem,
       schedule,
-      eval_params,
+      evaluation_params,
       budget,
       base_seed,
       callback,

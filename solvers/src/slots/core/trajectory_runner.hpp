@@ -31,8 +31,8 @@ inline constexpr PollingOptions DEFAULT_TRAJECTORY_POLLING{
 /** Common configuration for single-sample acceptance trajectory improvers (SA, GD, LAHC). */
 struct SingleSampleOptions {
   MoveProbabilities move_probabilities;
-  std::optional<int> num_iters;
-  std::string_view num_iters_label;
+  std::optional<int> num_iterations;
+  std::string_view num_iterations_label;
 };
 
 /** Initial state passed to a single-sample acceptance policy factory after pre-loop guards. */
@@ -58,7 +58,7 @@ template <
 [[nodiscard]] auto run_trajectory_search(
     const ProblemData& problem,
     const Vector<int>& schedule,
-    const evaluation::Params& eval_params,
+    const evaluation::Params& evaluation_params,
     const SearchBudget& budget,
     uint64_t base_seed,
     const SlotProgressCallback& callback,
@@ -67,7 +67,7 @@ template <
 ) -> SlotResult {
   validate_schedule(problem, schedule);
 
-  const evaluation::SlotEvaluator evaluator(problem, eval_params);
+  const evaluation::SlotEvaluator evaluator(problem, evaluation_params);
   SlotState state(evaluator);
   state.load(schedule);
   NeighborhoodSampler sampler(problem);
@@ -112,7 +112,7 @@ template <typename Policy>
   const AcceptanceStep step{
       .current_penalty = state.penalty(),
       .delta = move->delta,
-      .budget_progress = run.budget_progress(iteration, options.num_iters),
+      .budget_progress = run.budget_progress(iteration, options.num_iterations),
   };
   bool improved = false;
   if (evaluate_acceptance(policy, step, random_engine)) {
@@ -134,12 +134,13 @@ void run_single_sample_loop(
     const SingleSampleOptions& options,
     PolicyFactory&& make_policy
 ) {
-  const int64_t max_iterations = resolve_optional_limit(options.num_iters);
+  const int64_t max_iterations = resolve_optional_limit(options.num_iterations);
   if (max_iterations == 0 || run.check_budget(true)) {
     return;
   }
 
-  const bool has_horizon = options.num_iters.has_value() || run.clock().time_limit().has_value();
+  const bool has_horizon =
+      options.num_iterations.has_value() || run.clock().time_limit().has_value();
   auto policy = std::forward<PolicyFactory>(make_policy)(
       SingleSampleInitialState{.initial_penalty = state.penalty(), .has_horizon = has_horizon}
   );
@@ -166,14 +167,14 @@ void run_single_sample_loop(
  * `GreatDeluge`, `LateAcceptance`).
  *
  * Handles stopping validation, zero-iteration/pre-loop budget guards, neighborhood sampling,
- * consistent `budget_progress(iteration, num_iters)` horizon indexing, incumbent recording,
+ * consistent `budget_progress(iteration, num_iterations)` horizon indexing, incumbent recording,
  * and callback polling, delegating only acceptance and schedule/history updates to `make_policy`.
  */
 template <std::invocable<SingleSampleInitialState> PolicyFactory>
 [[nodiscard]] auto run_single_sample_trajectory(
     const ProblemData& problem,
     const Vector<int>& schedule,
-    const evaluation::Params& eval_params,
+    const evaluation::Params& evaluation_params,
     const SearchBudget& budget,
     uint64_t base_seed,
     const SlotProgressCallback& callback,
@@ -181,12 +182,12 @@ template <std::invocable<SingleSampleInitialState> PolicyFactory>
     PolicyFactory&& make_policy
 ) -> SlotResult {
   validate_stopping_condition(
-      options.num_iters.has_value(), budget, bool(callback), options.num_iters_label
+      options.num_iterations.has_value(), budget, bool(callback), options.num_iterations_label
   );
   return run_trajectory_search(
       problem,
       schedule,
-      eval_params,
+      evaluation_params,
       budget,
       base_seed,
       callback,

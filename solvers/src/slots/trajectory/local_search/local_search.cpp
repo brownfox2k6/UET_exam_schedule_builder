@@ -98,7 +98,7 @@ auto improve(
     const ProblemData& problem,
     const Vector<int>& schedule,
     Params params,
-    evaluation::Params eval_params,
+    evaluation::Params evaluation_params,
     SearchBudget budget,
     uint64_t base_seed,
     const SlotProgressCallback& callback
@@ -110,7 +110,7 @@ auto improve(
   return run_trajectory_search(
       problem,
       schedule,
-      eval_params,
+      evaluation_params,
       budget,
       base_seed,
       callback,

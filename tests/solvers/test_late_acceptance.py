@@ -43,7 +43,7 @@ def _build_funnel_local_minimum_problem() -> (
 
 def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck():
     exams, problem = _build_funnel_local_minimum_problem()
-    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     # Sorted union timestamps: [0, DAY, 2*DAY, 4*DAY, 5*DAY, 6*DAY] (slots 0..5).
     # Initial [2, 3, 1, 0] has penalty 15.0 + 40.0 = 55.0.
@@ -62,7 +62,7 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
         ),
     ):
         greedy = solvers.improve_slots(
-            problem, initial_schedule, ls_params, eval_params, base_seed=42
+            problem, initial_schedule, ls_params, evaluation_params, base_seed=42
         )
         assert greedy.found
         assert greedy.schedule == local_minimum_schedule
@@ -73,9 +73,9 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
         problem,
         initial_schedule,
         solvers.LahcParams(
-            num_iters=500, history_length=1, prob_1_move=1.0, prob_kempe=0.0
+            num_iterations=500, history_length=1, prob_1_move=1.0, prob_kempe=0.0
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
     )
     assert hill_climber.found
@@ -88,9 +88,9 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
         problem,
         initial_schedule,
         solvers.LahcParams(
-            num_iters=500, history_length=40, prob_1_move=1.0, prob_kempe=0.0
+            num_iterations=500, history_length=40, prob_1_move=1.0, prob_kempe=0.0
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
     )
     assert escaped.found
@@ -107,9 +107,9 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
         problem,
         local_minimum_schedule,
         solvers.LahcParams(
-            num_iters=500, history_length=40, prob_1_move=1.0, prob_kempe=0.0
+            num_iterations=500, history_length=40, prob_1_move=1.0, prob_kempe=0.0
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
     )
     assert trapped_from_min.found
@@ -144,7 +144,7 @@ def test_lahc_history_length_one_accepts_neutral_plateau_moves():
         ),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 100)])
-    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
     initial_schedule = [3, 1, 0]
 
     strict_downhill = solvers.improve_slots(
@@ -153,7 +153,7 @@ def test_lahc_history_length_one_accepts_neutral_plateau_moves():
         solvers.LsParams(
             prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=500
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
     )
     assert strict_downhill.found
@@ -164,9 +164,9 @@ def test_lahc_history_length_one_accepts_neutral_plateau_moves():
         problem,
         initial_schedule,
         solvers.LahcParams(
-            num_iters=300, history_length=1, prob_1_move=1.0, prob_kempe=0.0
+            num_iterations=300, history_length=1, prob_1_move=1.0, prob_kempe=0.0
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
     )
     assert non_increasing.found
@@ -177,13 +177,13 @@ def test_lahc_history_length_one_accepts_neutral_plateau_moves():
 
 def test_lahc_zero_iterations_returns_initial_schedule_without_searching():
     _, problem = _build_funnel_local_minimum_problem()
-    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     result = solvers.improve_slots_lahc(
         problem,
         [2, 3, 1, 0],
-        solvers.LahcParams(num_iters=0),
-        eval_params,
+        solvers.LahcParams(num_iterations=0),
+        evaluation_params,
         base_seed=42,
     )
     assert result.found
@@ -207,12 +207,12 @@ def test_late_acceptance_handles_zero_initial_penalty():
         problem,
         [0, 1],
         solvers.LahcParams(
-            num_iters=50,
+            num_iterations=50,
             history_length=10,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
-        solvers.EvalParams(),
+        solvers.EvaluationParams(),
         base_seed=42,
     )
     assert result.found
@@ -228,13 +228,13 @@ def test_lahc_fully_locked_problem_and_history_longer_than_iterations():
         solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["s0"], ["R1"])], [DAY]),
     ]
     problem = solvers.ProblemData(exams, rooms)
-    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     result = solvers.improve_slots_lahc(
         problem,
         [0, 1],
         solvers.LahcParams(
-            num_iters=5,
+            num_iterations=5,
             history_length=50,
             prob_1_move=1.0,
             prob_kempe=0.0,

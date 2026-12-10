@@ -148,7 +148,7 @@ auto select_next_exam(const SlotState& state) -> int {
 auto construct_slots(
     const ProblemData& problem,
     ConstructionParams params,
-    evaluation::Params eval_params,
+    evaluation::Params evaluation_params,
     SearchBudget budget,
     uint64_t base_seed,
     const SlotProgressCallback& callback
@@ -157,7 +157,7 @@ auto construct_slots(
       params.max_retries().has_value(), budget, bool(callback), "Construction.max_retries"
   );
 
-  const evaluation::SlotEvaluator evaluator(problem, eval_params);
+  const evaluation::SlotEvaluator evaluator(problem, evaluation_params);
   SlotState state(evaluator);
   std::mt19937 random_engine = make_random_engine(base_seed);
   SearchRun run(evaluator, budget, callback);

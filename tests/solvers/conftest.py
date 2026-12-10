@@ -11,9 +11,9 @@ import solvers
 def large_problem_data():
     aco = solvers.AcoParams()
     aco.num_ants = 200
-    aco.num_iters = 15
+    aco.num_iterations = 15
     hp = SimpleNamespace(
-        eval=solvers.EvalParams(),
+        eval=solvers.EvaluationParams(),
         aco=aco,
         ls=solvers.LsParams(),
         room_assignment=solvers.RoomAssignmentParams(),

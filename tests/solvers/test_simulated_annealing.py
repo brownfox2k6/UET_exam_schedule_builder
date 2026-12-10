@@ -28,7 +28,7 @@ def test_sa_escapes_strict_local_minimum_where_local_search_gets_stuck():
     exams = _build_local_minimum_pair()
     rooms = [solvers.Room("R0", 100)]
     problem = solvers.ProblemData(exams, rooms)
-    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     # Sorted union timestamps: [DAY, 2*DAY, 4*DAY, 5*DAY].
     # Initial [1, 2] sits at gap=2 days (exact penalty 15.0). Both feasible single
@@ -45,7 +45,7 @@ def test_sa_escapes_strict_local_minimum_where_local_search_gets_stuck():
         ),
     ):
         stuck = solvers.improve_slots(
-            problem, initial_schedule, ls_params, eval_params, base_seed=42
+            problem, initial_schedule, ls_params, evaluation_params, base_seed=42
         )
         assert stuck.found
         assert stuck.schedule == initial_schedule
@@ -55,14 +55,14 @@ def test_sa_escapes_strict_local_minimum_where_local_search_gets_stuck():
         problem,
         initial_schedule,
         solvers.SaParams(
-            num_iters=500,
+            num_iterations=500,
             initial_temp=1e-6,
             cooling_rate=0.99,
             min_temp=1e-6,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
     )
     assert frozen.found
@@ -74,14 +74,14 @@ def test_sa_escapes_strict_local_minimum_where_local_search_gets_stuck():
         problem,
         initial_schedule,
         solvers.SaParams(
-            num_iters=500,
+            num_iterations=500,
             initial_temp=20.0,
             cooling_rate=0.99,
             min_temp=1.0,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
     )
     assert warm.found
@@ -98,7 +98,7 @@ def test_sa_respects_cooling_rate_and_min_temp_floor():
     exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
     rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
     problem = solvers.ProblemData(exams, rooms)
-    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     # Two independent copies of the strict local minimum ([1, 2, 1, 2], penalty 30.0).
     # Global optimum is [3, 0, 3, 0] (penalty 7.5); escaping only one pair yields 18.75.
@@ -110,14 +110,14 @@ def test_sa_respects_cooling_rate_and_min_temp_floor():
         problem,
         initial_schedule,
         solvers.SaParams(
-            num_iters=1000,
+            num_iterations=1000,
             initial_temp=20.0,
             cooling_rate=1e-3,
             min_temp=1e-9,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
     )
     assert quenched.found
@@ -128,14 +128,14 @@ def test_sa_respects_cooling_rate_and_min_temp_floor():
         problem,
         initial_schedule,
         solvers.SaParams(
-            num_iters=1000,
+            num_iterations=1000,
             initial_temp=20.0,
             cooling_rate=1e-3,
             min_temp=15.0,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
     )
     assert floored.found
@@ -147,14 +147,14 @@ def test_sa_respects_cooling_rate_and_min_temp_floor():
         problem,
         initial_schedule,
         solvers.SaParams(
-            num_iters=1000,
+            num_iterations=1000,
             initial_temp=20.0,
             cooling_rate=0.995,
             min_temp=1e-9,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
-        eval_params,
+        evaluation_params,
         base_seed=42,
     )
     assert gradual.found
@@ -165,13 +165,13 @@ def test_sa_respects_cooling_rate_and_min_temp_floor():
 def test_sa_zero_iterations_returns_initial_schedule_without_searching():
     exams = _build_local_minimum_pair()
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 100)])
-    eval_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     result = solvers.improve_slots_sa(
         problem,
         [1, 2],
-        solvers.SaParams(num_iters=0),
-        eval_params,
+        solvers.SaParams(num_iterations=0),
+        evaluation_params,
         base_seed=42,
     )
     assert result.found
@@ -186,13 +186,13 @@ def test_sa_dual_budget_respects_time_limit():
     exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
     rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
     problem = solvers.ProblemData(exams, rooms)
-    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     dual_budget = solvers.improve_slots_sa(
         problem,
         [1, 2, 1, 2],
         solvers.SaParams(
-            num_iters=10_000_000,
+            num_iterations=10_000_000,
             initial_temp=20.0,
             cooling_rate=0.999999,
             min_temp=1e-3,
@@ -213,13 +213,13 @@ def test_sa_auto_cooling_rate_none_escapes_local_minimum():
     exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
     rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
     problem = solvers.ProblemData(exams, rooms)
-    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     result = solvers.improve_slots_sa(
         problem,
         [1, 2, 1, 2],
         solvers.SaParams(
-            num_iters=1000,
+            num_iterations=1000,
             initial_temp=20.0,
             cooling_rate=None,
             min_temp=1e-3,
@@ -240,14 +240,14 @@ def test_simulated_annealing_respects_explicit_cooling_rate_with_time_limit_and_
     exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
     rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
     problem = solvers.ProblemData(exams, rooms)
-    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
-    # num_iters=None + time_limit with explicit rapid quench freezes before escaping both pairs.
+    # num_iterations=None + time_limit with explicit rapid quench freezes before escaping both pairs.
     result = solvers.improve_slots_sa(
         problem,
         [1, 2, 1, 2],
         solvers.SaParams(
-            num_iters=None,
+            num_iterations=None,
             initial_temp=20.0,
             cooling_rate=1e-3,
             min_temp=1e-9,
@@ -263,12 +263,12 @@ def test_simulated_annealing_respects_explicit_cooling_rate_with_time_limit_and_
     assert result.penalty >= 18.75 - 1e-12
     assert_valid_schedule(problem, exams, result.schedule)
 
-    # num_iters=0 returns immediately without mutating schedule.
+    # num_iterations=0 returns immediately without mutating schedule.
     zero_iterations = solvers.improve_slots_sa(
         problem,
         [1, 2, 1, 2],
         solvers.SaParams(
-            num_iters=0,
+            num_iterations=0,
             prob_1_move=1.0,
             prob_kempe=0.0,
         ),
@@ -319,7 +319,7 @@ def test_simulated_annealing_explicit_slow_cooling_not_quenched_by_time_limit():
     initial_schedule.extend([0, 1])
 
     problem = solvers.ProblemData(exams, rooms)
-    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     slept = False
 
@@ -334,7 +334,7 @@ def test_simulated_annealing_explicit_slow_cooling_not_quenched_by_time_limit():
         problem,
         initial_schedule,
         solvers.SaParams(
-            num_iters=5000,
+            num_iterations=5000,
             initial_temp=20.0,
             cooling_rate=0.99999,
             min_temp=1e-12,
@@ -361,13 +361,13 @@ def test_sa_derived_cooling_rate_does_not_underflow_on_extreme_temp_ratio():
     # warm across the run and still escape the +15.0 barrier rather than freezing on step 1.
     exams = _build_local_minimum_pair()
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 100)])
-    evaluation_params = solvers.EvalParams(penalty_decay_base=2.0)
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     result = solvers.improve_slots_sa(
         problem,
         [1, 2],
         solvers.SaParams(
-            num_iters=400,
+            num_iterations=400,
             initial_temp=1e200,
             cooling_rate=None,
             min_temp=1e-200,

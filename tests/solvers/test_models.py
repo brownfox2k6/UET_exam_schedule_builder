@@ -41,20 +41,20 @@ def test_room_initialization_and_properties():
 
 
 def test_solver_param_defaults_kwargs_and_copying():
-    eval_params = solvers.EvalParams()
+    evaluation_params = solvers.EvaluationParams()
     construction_params = solvers.ConstructionParams()
     aco_params = solvers.AcoParams()
     ls_params = solvers.LsParams()
     room_params = solvers.RoomAssignmentParams()
     budget = solvers.SearchBudget()
 
-    assert eval_params.penalty_decay_base == 2.0
+    assert evaluation_params.penalty_decay_base == 2.0
     assert (
         construction_params.candidate_list_size,
         construction_params.max_retries,
     ) == (1, 100)
     assert (
-        aco_params.num_iters,
+        aco_params.num_iterations,
         aco_params.num_ants,
         aco_params.alpha,
         aco_params.beta,
@@ -91,31 +91,31 @@ def test_solver_param_defaults_kwargs_and_copying():
 
     # Kwargs initialization and copy isolation.
     aco_custom = solvers.AcoParams(
-        num_iters=12, tau_min=2.0, tau_max=3.0, num_workers=2
+        num_iterations=12, tau_min=2.0, tau_max=3.0, num_workers=2
     )
     aco_copy = copy.copy(aco_custom)
-    aco_custom.num_iters = 99
+    aco_custom.num_iterations = 99
     aco_custom.num_workers = 4
     assert (
-        aco_copy.num_iters,
+        aco_copy.num_iterations,
         aco_copy.tau_min,
         aco_copy.tau_max,
         aco_copy.num_workers,
     ) == (12, 2.0, 3.0, 2)
 
     assert solvers.ConstructionParams(max_retries=None).max_retries is None
-    assert solvers.AcoParams(num_iters=None).num_iters is None
+    assert solvers.AcoParams(num_iterations=None).num_iterations is None
     assert (
         solvers.LsParams(max_improvements=None, patience=None).max_improvements is None
     )
     assert solvers.LsParams(max_improvements=None, patience=None).patience is None
-    assert solvers.TabuParams(num_iters=None).num_iters is None
-    assert solvers.SaParams(num_iters=None).num_iters is None
-    assert solvers.SaParams(num_iters=0).num_iters == 0
-    assert solvers.LahcParams(num_iters=None).num_iters is None
-    assert solvers.LahcParams(num_iters=0).num_iters == 0
-    assert solvers.GdParams(num_iters=None).num_iters is None
-    assert solvers.GdParams(num_iters=0).num_iters == 0
+    assert solvers.TabuParams(num_iterations=None).num_iterations is None
+    assert solvers.SaParams(num_iterations=None).num_iterations is None
+    assert solvers.SaParams(num_iterations=0).num_iterations == 0
+    assert solvers.LahcParams(num_iterations=None).num_iterations is None
+    assert solvers.LahcParams(num_iterations=0).num_iterations == 0
+    assert solvers.GdParams(num_iterations=None).num_iterations is None
+    assert solvers.GdParams(num_iterations=0).num_iterations == 0
 
     ls_custom = solvers.LsParams(
         prob_1_move=0.2, prob_kempe=0.8, max_improvements=5, patience=20
@@ -144,7 +144,7 @@ def test_solver_param_defaults_kwargs_and_copying():
         copied_construction.max_retries,
     ) == (3, 7)
 
-    eval_copy = copy.copy(solvers.EvalParams(penalty_decay_base=3.5))
+    eval_copy = copy.copy(solvers.EvaluationParams(penalty_decay_base=3.5))
     assert eval_copy.penalty_decay_base == 3.5
 
     room_copy = copy.copy(
@@ -159,7 +159,7 @@ def test_solver_param_defaults_kwargs_and_copying():
 def test_tabu_params_defaults_kwargs_and_copying():
     tabu_params = solvers.TabuParams()
     assert (
-        tabu_params.num_iters,
+        tabu_params.num_iterations,
         tabu_params.min_tenure,
         tabu_params.max_tenure,
         tabu_params.candidate_list_size,
@@ -172,7 +172,7 @@ def test_tabu_params_defaults_kwargs_and_copying():
     assert not hasattr(tabu_params, "max_retries")
 
     tabu_custom = solvers.TabuParams(
-        num_iters=50,
+        num_iterations=50,
         min_tenure=2,
         max_tenure=4,
         candidate_list_size=16,
@@ -181,12 +181,12 @@ def test_tabu_params_defaults_kwargs_and_copying():
     )
     tabu_copy = copy.copy(tabu_custom)
     tabu_deep_copy = copy.deepcopy(tabu_custom)
-    tabu_custom.num_iters = 999
+    tabu_custom.num_iterations = 999
     tabu_custom.set_tenure_bounds(10, 20)
     tabu_custom.set_move_probs(0.1, 0.1)
     for copied in (tabu_copy, tabu_deep_copy):
         assert (
-            copied.num_iters,
+            copied.num_iterations,
             copied.min_tenure,
             copied.max_tenure,
             copied.candidate_list_size,
@@ -198,7 +198,7 @@ def test_tabu_params_defaults_kwargs_and_copying():
 def test_sa_params_defaults_kwargs_and_copying():
     sa_params = solvers.SaParams()
     assert (
-        sa_params.num_iters,
+        sa_params.num_iterations,
         sa_params.initial_temp,
         sa_params.cooling_rate,
         sa_params.min_temp,
@@ -216,7 +216,7 @@ def test_sa_params_defaults_kwargs_and_copying():
     assert (equal_temp.initial_temp, equal_temp.min_temp) == (10.0, 10.0)
 
     sa_custom = solvers.SaParams(
-        num_iters=250,
+        num_iterations=250,
         initial_temp=25.0,
         cooling_rate=0.95,
         min_temp=0.05,
@@ -225,12 +225,12 @@ def test_sa_params_defaults_kwargs_and_copying():
     )
     sa_copy = copy.copy(sa_custom)
     sa_deep_copy = copy.deepcopy(sa_custom)
-    sa_custom.num_iters = 999
+    sa_custom.num_iterations = 999
     sa_custom.set_temp_bounds(1.0, 50.0)
     sa_custom.set_move_probs(0.1, 0.1)
     for copied in (sa_copy, sa_deep_copy):
         assert (
-            copied.num_iters,
+            copied.num_iterations,
             copied.initial_temp,
             copied.cooling_rate,
             copied.min_temp,
@@ -242,7 +242,7 @@ def test_sa_params_defaults_kwargs_and_copying():
 def test_lahc_params_defaults_kwargs_and_copying():
     lahc_params = solvers.LahcParams()
     assert (
-        lahc_params.num_iters,
+        lahc_params.num_iterations,
         lahc_params.history_length,
         lahc_params.prob_1_move,
         lahc_params.prob_kempe,
@@ -250,19 +250,19 @@ def test_lahc_params_defaults_kwargs_and_copying():
     assert {"LahcParams", "improve_slots_lahc"}.issubset(solvers.__all__)
 
     lahc_custom = solvers.LahcParams(
-        num_iters=250,
+        num_iterations=250,
         history_length=25,
         prob_1_move=0.6,
         prob_kempe=0.2,
     )
     lahc_copy = copy.copy(lahc_custom)
     lahc_deep_copy = copy.deepcopy(lahc_custom)
-    lahc_custom.num_iters = 999
+    lahc_custom.num_iterations = 999
     lahc_custom.history_length = 100
     lahc_custom.set_move_probs(0.1, 0.1)
     for copied in (lahc_copy, lahc_deep_copy):
         assert (
-            copied.num_iters,
+            copied.num_iterations,
             copied.history_length,
             copied.prob_1_move,
             copied.prob_kempe,
@@ -272,7 +272,7 @@ def test_lahc_params_defaults_kwargs_and_copying():
 def test_gd_params_defaults_kwargs_and_copying():
     gd_params = solvers.GdParams()
     assert (
-        gd_params.num_iters,
+        gd_params.num_iterations,
         gd_params.initial_level_factor,
         gd_params.prob_1_move,
         gd_params.prob_kempe,
@@ -283,19 +283,19 @@ def test_gd_params_defaults_kwargs_and_copying():
     assert boundary.initial_level_factor == 1.0
 
     gd_custom = solvers.GdParams(
-        num_iters=250,
+        num_iterations=250,
         initial_level_factor=1.25,
         prob_1_move=0.6,
         prob_kempe=0.2,
     )
     gd_copy = copy.copy(gd_custom)
     gd_deep_copy = copy.deepcopy(gd_custom)
-    gd_custom.num_iters = 999
+    gd_custom.num_iterations = 999
     gd_custom.initial_level_factor = 2.0
     gd_custom.set_move_probs(0.1, 0.1)
     for copied in (gd_copy, gd_deep_copy):
         assert (
-            copied.num_iters,
+            copied.num_iterations,
             copied.initial_level_factor,
             copied.prob_1_move,
             copied.prob_kempe,
