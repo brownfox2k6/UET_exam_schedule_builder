@@ -27,6 +27,7 @@ files = ["."]
 exclude = [
   "^old_project/",
   "^solvers/build",
+  "^mutants/",
 ]
 check_untyped_defs = true
 warn_redundant_casts = true
