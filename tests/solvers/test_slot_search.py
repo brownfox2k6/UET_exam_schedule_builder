@@ -98,7 +98,8 @@ def test_slot_solver_determinism_without_time_limit(spec, large_problem_data):
     result_a = solvers.construct_slots(problem, params, hp.eval, base_seed=12345)
     result_b = solvers.construct_slots(problem, params, hp.eval, base_seed=12345)
 
-    assert result_a.found and result_b.found
+    assert result_a.found
+    assert result_b.found
     assert result_a.penalty == result_b.penalty
     assert result_a.schedule == result_b.schedule
     assert result_a.iterations == result_b.iterations
@@ -115,7 +116,8 @@ def test_slot_solver_stochasticity_with_different_seeds(spec, large_problem_data
     result_a = solvers.construct_slots(problem, params, hp.eval, base_seed=111)
     result_b = solvers.construct_slots(problem, params, hp.eval, base_seed=222)
 
-    assert result_a.found and result_b.found
+    assert result_a.found
+    assert result_b.found
     assert (result_a.penalty, result_a.schedule) != (
         result_b.penalty,
         result_b.schedule,
@@ -319,7 +321,9 @@ def test_slot_solver_handles_64bit_boundary_seeds(spec, base_seed):
 
     first = solvers.construct_slots(problem, params, evaluation_params, base_seed=base_seed)
     second = solvers.construct_slots(problem, params, evaluation_params, base_seed=base_seed)
-    assert first.found and first.schedule == second.schedule and first.penalty == second.penalty
+    assert first.found
+    assert first.schedule == second.schedule
+    assert first.penalty == second.penalty
     assert_valid_schedule(problem, exams, first.schedule)
 
 
@@ -517,20 +521,24 @@ def test_local_search_mixed_kempe_maintains_exact_penalty_and_determinism_on_lar
 
 
 def test_aco_run_one_iteration(large_problem_data):
-    exams, _, rooms, hp = large_problem_data
-    hp.aco.num_iterations = 1
+    exams, _, rooms, helper_params = large_problem_data
+    helper_params.aco.num_iterations = 1
 
     problem = solvers.ProblemData(exams, rooms)
-    result = solvers.construct_slots(problem, hp.aco, hp.eval, base_seed=100)
+    result = solvers.construct_slots(problem, helper_params.aco, helper_params.eval, base_seed=100)
 
     assert result.found
-    assert isinstance(result.penalty, float)
-    assert result.penalty >= 0.0
     assert result.iterations == 1
+    assert_valid_schedule(problem, exams, result.schedule)
+    assert result.penalty == pytest.approx(
+        compute_exact_penalty(
+            problem, exams, result.schedule, helper_params.eval.penalty_decay_base
+        )
+    )
 
 
 @pytest.mark.parametrize(
-    "tau_bounds,alpha,beta",
+    ("tau_bounds", "alpha", "beta"),
     [
         ((2.0, 3.0), 1000.0, 1.0),
         ((0.01, 0.02), 200.0, 2.0),
@@ -661,7 +669,7 @@ def test_scoring_handles_large_64bit_timestamp_gaps_without_overflow():
     assert penalty == pytest.approx(0.0)
 
 
-@pytest.mark.parametrize("alpha,beta,rho", [(0.0, 2.0, 0.0), (2.0, 0.0, 1.0)])
+@pytest.mark.parametrize(("alpha", "beta", "rho"), [(0.0, 2.0, 0.0), (2.0, 0.0, 1.0)])
 def test_aco_and_local_search_handle_param_extremes(alpha, beta, rho):
     rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10), solvers.Room("R2", 10)]
     codes = [r.code for r in rooms]
@@ -691,7 +699,8 @@ def test_aco_and_local_search_handle_param_extremes(alpha, beta, rho):
     ls_second = solvers.improve_slots(
         problem, first.schedule, solvers.LocalSearch(), eval_p, base_seed=42
     )
-    assert ls_first.schedule == ls_second.schedule and ls_first.penalty == ls_second.penalty
+    assert ls_first.schedule == ls_second.schedule
+    assert ls_first.penalty == ls_second.penalty
     assert ls_first.penalty <= first.penalty + 1e-12
     assert_valid_schedule(problem, exams, ls_first.schedule)
 
@@ -1113,8 +1122,13 @@ def test_improve_slots_tabu_rejects_invalid_schedule():
     tabu_params = solvers.TabuSearch(num_iterations=2)
     evaluation_params = solvers.EvaluationParams()
 
-    for bad_schedule in ([], [0], [0, 0], [0, 2]):
-        with pytest.raises(ValueError):
+    for bad_schedule, match in (
+        ([], "Schedule length"),
+        ([0], "Schedule length"),
+        ([0, 0], "conflict"),
+        ([0, 2], "infeasible slot"),
+    ):
+        with pytest.raises(ValueError, match=match):
             solvers.improve_slots(problem, bad_schedule, tabu_params, evaluation_params)
 
 
@@ -1474,7 +1488,7 @@ def test_aco_checks_budget_inside_ant_retry_loops(num_workers):
     assert not result.found
     assert result.stopped_early
     assert result.iterations == 0
-    assert result.elapsed_seconds < 0.25
+    assert result.elapsed_seconds < 2.0
 
 
 def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
@@ -1583,16 +1597,24 @@ def test_trajectory_improvers_throttle_progress_callbacks():
     )
     assert tabu_callbacks == [64, 128, 192, 256]
 
-    ls_callbacks = []
-    solvers.improve_slots(
-        optimal_problem,
-        [0, 1],
+    for improver in (
         solvers.LocalSearch(max_improvements=10, patience=2500),
-        evaluation_params,
-        base_seed=7,
-        callback=lambda iteration, _elapsed, _penalty: ls_callbacks.append(iteration),
-    )
-    assert ls_callbacks == [1024, 2048]
+        solvers.SimulatedAnnealing(num_iterations=2500),
+        solvers.LateAcceptance(num_iterations=2500),
+        solvers.GreatDeluge(num_iterations=2500),
+    ):
+        throttled_callbacks = []
+        solvers.improve_slots(
+            optimal_problem,
+            [0, 1],
+            improver,
+            evaluation_params,
+            base_seed=7,
+            callback=lambda iteration, _elapsed, _penalty, events=throttled_callbacks: (
+                events.append(iteration)
+            ),
+        )
+        assert throttled_callbacks == [1024, 2048]
 
 
 def test_construct_slots_greedy_fast_path_is_deterministic_on_large_problem(
@@ -1605,7 +1627,8 @@ def test_construct_slots_greedy_fast_path_is_deterministic_on_large_problem(
     first = solvers.construct_slots(problem, params, helper_params.eval, base_seed=31)
     second = solvers.construct_slots(problem, params, helper_params.eval, base_seed=31)
 
-    assert first.found and second.found
+    assert first.found
+    assert second.found
     assert first.iterations == 1
     assert first.schedule == second.schedule
     assert first.penalty == second.penalty

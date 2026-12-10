@@ -86,7 +86,7 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
     )
 
 
-def test_gd_handles_time_budget_decay_and_zero_iterations():
+def test_gd_handles_time_budget_decay():
     exams, problem = _build_local_minimum_pair()
     evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
@@ -108,6 +108,11 @@ def test_gd_handles_time_budget_decay_and_zero_iterations():
     assert timed.schedule == [3, 0]
     assert timed.penalty == pytest.approx(3.75)
     assert_valid_schedule(problem, exams, timed.schedule)
+
+
+def test_gd_zero_iterations_returns_initial_schedule_without_searching():
+    _, problem = _build_local_minimum_pair()
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
     zero_iterations = solvers.improve_slots(
         problem,
@@ -211,4 +216,75 @@ def test_great_deluge_handles_zero_initial_penalty():
     assert result.found
     assert result.iterations == 50
     assert result.penalty == pytest.approx(0.0)
+    assert_valid_schedule(problem, exams, result.schedule)
+
+
+def test_gd_dual_budget_respects_time_limit():
+    exams, problem = _build_local_minimum_pair()
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots(
+        problem,
+        [1, 2],
+        solvers.GreatDeluge(
+            num_iterations=10_000_000,
+            initial_level_factor=2.2,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        budget=solvers.SearchBudget(time_limit=0.02),
+        base_seed=42,
+    )
+    assert result.found
+    assert result.stopped_early
+    assert result.iterations < 10_000_000
+    assert result.penalty <= 15.0 + 1e-12
+    assert_valid_schedule(problem, exams, result.schedule)
+
+
+def test_gd_accepts_neutral_plateau_moves_at_unit_level_factor():
+    # Sorted union timestamps: [0, DAY, 2*DAY, 4*DAY]. Single room R0 fits one exam/slot.
+    # With initial_level_factor=1.0, water_level drops strictly below 30.0 after step 0,
+    # so moving E0 (3 -> 2, delta == 0.0) relies on the non-increasing delta <= 0.0 acceptance rule.
+    blocker_students = [f"blocker_{index}" for index in range(5)]
+    conflict_students = [f"shared_{index}" for index in range(10)]
+    exams = [
+        solvers.Exam(
+            "E0",
+            3,
+            [solvers.ExamSection("S0", blocker_students, ["R0"])],
+            [2 * DAY, 4 * DAY],
+        ),
+        solvers.Exam(
+            "E1",
+            3,
+            [solvers.ExamSection("S1", conflict_students, ["R0"])],
+            [DAY, 4 * DAY],
+        ),
+        solvers.Exam(
+            "E2",
+            3,
+            [solvers.ExamSection("S2", conflict_students, ["R0"])],
+            [0],
+        ),
+    ]
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 100)])
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots(
+        problem,
+        [3, 1, 0],
+        solvers.GreatDeluge(
+            num_iterations=300,
+            initial_level_factor=1.0,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert result.found
+    assert result.schedule == [2, 3, 0]
+    assert result.penalty == pytest.approx(3.75)
     assert_valid_schedule(problem, exams, result.schedule)

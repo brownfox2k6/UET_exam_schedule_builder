@@ -91,7 +91,7 @@ def test_room_codes_map_independently_of_alphabetical_room_order():
 
 
 @pytest.mark.parametrize(
-    "counts,eligible,capacities",
+    ("counts", "eligible", "capacities"),
     [
         (
             [11],
@@ -233,9 +233,9 @@ def test_room_results_are_copies_and_outlive_the_problem():
     rooms.clear()
     del problem
     assert assignment.rooms_for_section(0) == [0]
-    with pytest.raises(IndexError):
+    with pytest.raises(IndexError, match="out of range"):
         assignment.rooms_for_section(-1)
-    with pytest.raises(IndexError):
+    with pytest.raises(IndexError, match="out of range"):
         assignment.rooms_for_section(1)
 
 
@@ -584,7 +584,7 @@ def test_two_multi_section_exams_in_same_slot_consolidate_to_separate_campuses()
 
 
 @pytest.mark.parametrize(
-    "students,expected_rooms,expected_unused",
+    ("students", "expected_rooms", "expected_unused"),
     [(1, 1, 39), (40, 1, 0), (41, 2, 39), (80, 2, 0), (81, 3, 39)],
 )
 def test_room_count_boundaries_around_room_capacity_multiples(

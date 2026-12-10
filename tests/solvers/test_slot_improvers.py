@@ -153,8 +153,15 @@ def test_slot_improver_rejects_invalid_schedules(spec):
         ],
         [solvers.Room("R0", 20)],
     )
-    for bad_schedule in ([], [0], [-1, 0], [0, 5], [0, 1], [0, 0]):
-        with pytest.raises(ValueError):
+    for bad_schedule, match in (
+        ([], "Schedule length"),
+        ([0], "Schedule length"),
+        ([-1, 0], "infeasible slot"),
+        ([0, 5], "infeasible slot"),
+        ([0, 1], "infeasible slot"),
+        ([0, 0], "conflict"),
+    ):
+        with pytest.raises(ValueError, match=match):
             solvers.improve_slots(conflict_problem, bad_schedule, params, evaluation_params)
 
     seat_capacity_problem = solvers.ProblemData(
@@ -164,7 +171,7 @@ def test_slot_improver_rejects_invalid_schedules(spec):
         ],
         [solvers.Room("R0", 10)],
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="total room capacity"):
         solvers.improve_slots(seat_capacity_problem, [0, 0], params, evaluation_params)
 
     room_count_problem = solvers.ProblemData(
@@ -174,7 +181,7 @@ def test_slot_improver_rejects_invalid_schedules(spec):
         ],
         [solvers.Room("R0", 10)],
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="more rooms than available"):
         solvers.improve_slots(room_count_problem, [0, 0], params, evaluation_params)
 
 
@@ -231,7 +238,8 @@ def test_slot_improver_determinism_without_time_limit(spec, large_problem_data):
         problem, initial.schedule, params, helper_params.eval, base_seed=12345
     )
 
-    assert first.found and second.found
+    assert first.found
+    assert second.found
     assert first.schedule == second.schedule
     assert first.penalty == second.penalty
     assert first.iterations == second.iterations
@@ -251,7 +259,8 @@ def test_slot_improver_stochasticity_with_different_seeds(spec, large_problem_da
         problem, initial.schedule, params, helper_params.eval, base_seed=222
     )
 
-    assert first.found and second.found
+    assert first.found
+    assert second.found
     assert (first.penalty, first.schedule) != (second.penalty, second.schedule)
 
 
@@ -445,7 +454,8 @@ def test_slot_improver_handles_64bit_boundary_seeds(spec, base_seed):
     second = solvers.improve_slots(
         problem, [0, 1, 2], spec.fast_params(), evaluation_params, base_seed=base_seed
     )
-    assert first.found and first.schedule == second.schedule
+    assert first.found
+    assert first.schedule == second.schedule
     assert first.penalty == second.penalty
     assert_valid_schedule(problem, exams, first.schedule)
     assert first.penalty == pytest.approx(

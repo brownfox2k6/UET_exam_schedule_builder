@@ -383,7 +383,8 @@ def test_aco_num_workers_is_deterministic_across_thread_counts(
     first = solvers.construct_slots(problem, single_worker, evaluation_params, base_seed=77)
     second = solvers.construct_slots(problem, multi_worker, evaluation_params, base_seed=77)
 
-    assert first.found and second.found
+    assert first.found
+    assert second.found
     assert first.schedule == second.schedule
     assert first.penalty == second.penalty
     assert first.iterations == second.iterations

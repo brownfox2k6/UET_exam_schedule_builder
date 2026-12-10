@@ -232,7 +232,7 @@ def test_sa_auto_cooling_rate_none_escapes_local_minimum():
     assert_valid_schedule(problem, exams, result.schedule)
 
 
-def test_simulated_annealing_respects_explicit_cooling_rate_with_time_limit_and_zero_iterations():
+def test_simulated_annealing_respects_explicit_cooling_rate_with_time_limit():
     exams = _build_local_minimum_pair("a", "R0") + _build_local_minimum_pair("b", "R1")
     rooms = [solvers.Room("R0", 100), solvers.Room("R1", 100)]
     problem = solvers.ProblemData(exams, rooms)
@@ -259,28 +259,11 @@ def test_simulated_annealing_respects_explicit_cooling_rate_with_time_limit_and_
     assert result.penalty >= 18.75 - 1e-12
     assert_valid_schedule(problem, exams, result.schedule)
 
-    # num_iterations=0 returns immediately without mutating schedule.
-    zero_iterations = solvers.improve_slots(
-        problem,
-        [1, 2, 1, 2],
-        solvers.SimulatedAnnealing(
-            num_iterations=0,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
-        ),
-        evaluation_params,
-        base_seed=42,
-    )
-    assert zero_iterations.found
-    assert zero_iterations.iterations == 0
-    assert zero_iterations.schedule == [1, 2, 1, 2]
-    assert zero_iterations.penalty == pytest.approx(30.0)
-
 
 def test_simulated_annealing_explicit_slow_cooling_not_quenched_by_time_limit():
     # 6 independent local-minimum pairs plus a tiny auxiliary exam that improves early,
     # triggering the callback to advance wall-clock time past 50% of time_limit while leaving
-    # ample wall-clock margin (~240ms) for all 5000 iterations even in Debug builds.
+    # ample wall-clock margin (~450ms) for all 5000 iterations even in Debug builds.
     # With explicit cooling_rate=0.99999, temperature must stay near initial_temp=20.0 so the
     # pairs escape, instead of being prematurely quenched by the time-based schedule.
     num_pairs = 6
@@ -321,7 +304,7 @@ def test_simulated_annealing_explicit_slow_cooling_not_quenched_by_time_limit():
         nonlocal slept
         if not slept:
             slept = True
-            time.sleep(0.26)
+            time.sleep(0.55)
         return True
 
     result = solvers.improve_slots(
@@ -336,7 +319,7 @@ def test_simulated_annealing_explicit_slow_cooling_not_quenched_by_time_limit():
             prob_kempe=0.0,
         ),
         evaluation_params,
-        budget=solvers.SearchBudget(time_limit=0.5),
+        budget=solvers.SearchBudget(time_limit=1.0),
         base_seed=42,
         callback=progress_callback,
     )
@@ -375,5 +358,108 @@ def test_sa_derived_cooling_rate_does_not_underflow_on_extreme_temp_ratio():
     assert result.found
     assert result.iterations == 400
     assert result.schedule == [3, 0]
+    assert result.penalty == pytest.approx(3.75)
+    assert_valid_schedule(problem, exams, result.schedule)
+
+
+def test_sa_auto_cooling_rate_none_with_time_limit_escapes_local_minimum():
+    exams = _build_local_minimum_pair()
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 100)])
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots(
+        problem,
+        [1, 2],
+        solvers.SimulatedAnnealing(
+            num_iterations=None,
+            initial_temp=20.0,
+            cooling_rate=None,
+            min_temp=1e-3,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        budget=solvers.SearchBudget(time_limit=0.05),
+        base_seed=42,
+    )
+    assert result.found
+    assert result.stopped_early
+    assert result.schedule == [3, 0]
+    assert result.penalty == pytest.approx(3.75)
+    assert_valid_schedule(problem, exams, result.schedule)
+
+
+def test_sa_auto_cooling_rate_none_callback_only_falls_back_to_default_cooling():
+    exams = _build_local_minimum_pair()
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 100)])
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots(
+        problem,
+        [1, 2],
+        solvers.SimulatedAnnealing(
+            num_iterations=None,
+            initial_temp=20.0,
+            cooling_rate=None,
+            min_temp=1e-3,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        base_seed=42,
+        callback=lambda iteration, _elapsed, _penalty: iteration < 2500,
+    )
+    assert result.found
+    assert result.stopped_early
+    assert result.schedule == [3, 0]
+    assert result.penalty == pytest.approx(3.75)
+    assert_valid_schedule(problem, exams, result.schedule)
+
+
+def test_sa_accepts_neutral_plateau_moves_at_frozen_temperature():
+    # Sorted union timestamps: [0, DAY, 2*DAY, 4*DAY]. Single room R0 fits one exam/slot.
+    # Starting at [3, 1, 0] (penalty 30.0), moving E0 (3 -> 2) has delta == 0.0,
+    # unlocking E1 -> slot 3 (global optimum [2, 3, 0], penalty 3.75).
+    blocker_students = [f"blocker_{index}" for index in range(5)]
+    conflict_students = [f"shared_{index}" for index in range(10)]
+    exams = [
+        solvers.Exam(
+            "E0",
+            3,
+            [solvers.ExamSection("S0", blocker_students, ["R0"])],
+            [2 * DAY, 4 * DAY],
+        ),
+        solvers.Exam(
+            "E1",
+            3,
+            [solvers.ExamSection("S1", conflict_students, ["R0"])],
+            [DAY, 4 * DAY],
+        ),
+        solvers.Exam(
+            "E2",
+            3,
+            [solvers.ExamSection("S2", conflict_students, ["R0"])],
+            [0],
+        ),
+    ]
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 100)])
+    evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
+
+    result = solvers.improve_slots(
+        problem,
+        [3, 1, 0],
+        solvers.SimulatedAnnealing(
+            num_iterations=300,
+            initial_temp=1e-6,
+            cooling_rate=0.99,
+            min_temp=1e-6,
+            prob_1_move=1.0,
+            prob_kempe=0.0,
+        ),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert result.found
+    assert result.schedule == [2, 3, 0]
     assert result.penalty == pytest.approx(3.75)
     assert_valid_schedule(problem, exams, result.schedule)

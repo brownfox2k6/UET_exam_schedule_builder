@@ -24,7 +24,7 @@ def test_aco_rejects_nonpositive_counts_without_mutating(field, value):
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    ("field", "value"),
     [(field, value) for field in ("alpha", "beta") for value in (-1.0, float("nan"), float("inf"))]
     + [("rho", value) for value in (-0.1, 1.1, float("nan"), float("inf"))]
     + [("tau_min", value) for value in (0.0, -1.0, 1.0, float("nan"), float("inf"))]
@@ -80,7 +80,7 @@ def test_construction_rejects_nonpositive_counts_without_mutating(field, value):
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    ("field", "value"),
     [("prob_1_move", value) for value in (-0.1, 1.1, float("nan"), float("inf"))]
     + [("prob_kempe", value) for value in (-0.1, 0.6, 1.1, float("nan"), float("inf"))]
     + [("max_improvements", -1), ("patience", -1)],
@@ -102,7 +102,7 @@ def test_local_search_set_move_probs_rejects_sum_above_one_without_mutating():
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    ("field", "value"),
     [("num_iterations", -1)]
     + [
         ("min_tenure", -1),
@@ -140,7 +140,7 @@ def test_tabu_set_move_probs_rejects_sum_above_one_without_mutating():
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    ("field", "value"),
     [("num_iterations", -1)]
     + [("initial_temp", value) for value in (0.0, -1.0, 1e-4, float("nan"), float("inf"))]
     + [("cooling_rate", value) for value in (0.0, -0.1, 1.0, 1.1, float("nan"), float("inf"))]
@@ -183,7 +183,7 @@ def test_sa_set_move_probs_rejects_sum_above_one_without_mutating():
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    ("field", "value"),
     [("num_iterations", -1), ("history_length", 0), ("history_length", -5)]
     + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
     + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],
@@ -205,7 +205,7 @@ def test_lahc_set_move_probs_rejects_sum_above_one_without_mutating():
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    ("field", "value"),
     [("num_iterations", -1)]
     + [("initial_level_factor", value) for value in (0.99, 0.0, -1.0, float("nan"), float("inf"))]
     + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
@@ -228,17 +228,25 @@ def test_gd_set_move_probs_rejects_sum_above_one_without_mutating():
 
 
 @pytest.mark.parametrize(
-    "factory",
+    ("factory", "match"),
     [
-        pytest.param(lambda: solvers.TabuSearch(num_iterations=-1), id="tabu"),
-        pytest.param(lambda: solvers.TabuSearch(candidate_list_size=0), id="tabu-candidate-zero"),
-        pytest.param(lambda: solvers.SimulatedAnnealing(cooling_rate=1.0), id="sa"),
-        pytest.param(lambda: solvers.LateAcceptance(history_length=0), id="lahc"),
-        pytest.param(lambda: solvers.GreatDeluge(initial_level_factor=0.5), id="great-deluge"),
+        pytest.param(lambda: solvers.TabuSearch(num_iterations=-1), "num_iterations", id="tabu"),
+        pytest.param(
+            lambda: solvers.TabuSearch(candidate_list_size=0),
+            "candidate_list_size",
+            id="tabu-candidate-zero",
+        ),
+        pytest.param(lambda: solvers.SimulatedAnnealing(cooling_rate=1.0), "cooling_rate", id="sa"),
+        pytest.param(lambda: solvers.LateAcceptance(history_length=0), "history_length", id="lahc"),
+        pytest.param(
+            lambda: solvers.GreatDeluge(initial_level_factor=0.5),
+            "initial_level_factor",
+            id="great-deluge",
+        ),
     ],
 )
-def test_metaheuristic_param_kwargs_constructors_reject_invalid_values(factory):
-    with pytest.raises(ValueError):
+def test_metaheuristic_param_kwargs_constructors_reject_invalid_values(factory, match):
+    with pytest.raises(ValueError, match=match):
         factory()
 
 
@@ -304,7 +312,7 @@ def test_unbounded_slot_solvers_require_time_limit_or_callback():
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    ("field", "value"),
     [("slot_time_limit", value) for value in (0, -1, float("nan"), float("inf"))]
     + [("num_workers", 0), ("num_workers", -1)],
 )
@@ -320,7 +328,7 @@ def test_room_assignment_rejects_invalid_parameters_without_mutating(field, valu
 
 
 @pytest.mark.parametrize(
-    "code,capacity,location,match",
+    ("code", "capacity", "location", "match"),
     [
         ("", 10, "campus", "code"),
         ("R", 0, "campus", "capacity"),
@@ -334,7 +342,7 @@ def test_room_rejects_invalid_constructor_arguments(code, capacity, location, ma
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    ("field", "value"),
     [("code", "R2"), ("capacity", 20), ("location", "other")],
 )
 def test_room_properties_are_read_only(field, value):
@@ -344,7 +352,7 @@ def test_room_properties_are_read_only(field, value):
 
 
 @pytest.mark.parametrize(
-    "code,students,feasible_rooms,match",
+    ("code", "students", "feasible_rooms", "match"),
     [
         ("", ["a"], ["R0"], "Section code"),
         ("S", [], ["R0"], "students"),
@@ -361,7 +369,7 @@ def test_exam_section_rejects_invalid_constructor_arguments(code, students, feas
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    ("field", "value"),
     [("code", "S2"), ("students", ["b"]), ("feasible_rooms", ["R1"])],
 )
 def test_exam_section_properties_are_read_only(field, value):
@@ -371,7 +379,7 @@ def test_exam_section_properties_are_read_only(field, value):
 
 
 @pytest.mark.parametrize(
-    "code,credits,feasible_timestamps,match",
+    ("code", "credits", "feasible_timestamps", "match"),
     [
         ("", 3, [0], "Exam code"),
         ("E", 0, [0], "credits"),
@@ -387,8 +395,15 @@ def test_exam_rejects_invalid_constructor_arguments(code, credits, feasible_time
         solvers.Exam(code, credits, [section], feasible_timestamps)
 
 
-@pytest.mark.parametrize("case", ["empty", "duplicate_codes", "overlapping_students"])
-def test_exam_rejects_invalid_sections(case):
+@pytest.mark.parametrize(
+    ("case", "match"),
+    [
+        ("empty", "sections must not be empty"),
+        ("duplicate_codes", "duplicate section code"),
+        ("overlapping_students", "belongs to both sections"),
+    ],
+)
+def test_exam_rejects_invalid_sections(case, match):
     candidates = {
         "empty": [],
         "duplicate_codes": [
@@ -400,12 +415,12 @@ def test_exam_rejects_invalid_sections(case):
             solvers.ExamSection("B", ["a", "b"], ["R0"]),
         ],
     }
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=match):
         solvers.Exam("E", 3, candidates[case], [0])
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    ("field", "value"),
     [
         ("code", "E2"),
         ("credits", 4),
@@ -551,9 +566,17 @@ def test_validate_schedule_rejects_stage1_capacity_violations():
         solvers.validate_schedule(p_pool_rooms, [0, 0])
 
 
-@pytest.mark.parametrize("schedule", [[], [0, 1], [-1], [2]])
-def test_assign_rooms_rejects_incomplete_or_out_of_range_schedule(schedule):
-    with pytest.raises(ValueError):
+@pytest.mark.parametrize(
+    ("schedule", "match"),
+    [
+        ([], "Schedule length"),
+        ([0, 1], "Schedule length"),
+        ([-1], "infeasible slot"),
+        ([2], "infeasible slot"),
+    ],
+)
+def test_assign_rooms_rejects_incomplete_or_out_of_range_schedule(schedule, match):
+    with pytest.raises(ValueError, match=match):
         assign_rooms_for([make_exam(0, 5, ["R0"])], [10], schedule)
 
 
@@ -601,19 +624,19 @@ def test_evaluate_schedule_rejects_invalid_schedules():
 
 
 @pytest.mark.parametrize(
-    "factory",
+    ("factory", "match"),
     [
-        lambda: solvers.EvaluationParams(penalty_decay_base=1.0),
-        lambda: solvers.DsaturConstruction(candidate_list_size=0),
-        lambda: solvers.DsaturConstruction(max_retries=0),
-        lambda: solvers.AntColonyOptimization(num_iterations=0),
-        lambda: solvers.AntColonyOptimization(tau_min=2.0, tau_max=1.0),
-        lambda: solvers.LocalSearch(prob_1_move=0.7, prob_kempe=0.5),
-        lambda: solvers.LocalSearch(patience=-1),
-        lambda: solvers.RoomAssignmentParams(slot_time_limit=0.0),
-        lambda: solvers.RoomAssignmentParams(num_workers=0),
+        (lambda: solvers.EvaluationParams(penalty_decay_base=1.0), "penalty_decay_base"),
+        (lambda: solvers.DsaturConstruction(candidate_list_size=0), "candidate_list_size"),
+        (lambda: solvers.DsaturConstruction(max_retries=0), "max_retries"),
+        (lambda: solvers.AntColonyOptimization(num_iterations=0), "num_iterations"),
+        (lambda: solvers.AntColonyOptimization(tau_min=2.0, tau_max=1.0), "tau_"),
+        (lambda: solvers.LocalSearch(prob_1_move=0.7, prob_kempe=0.5), "sum to <= 1.0"),
+        (lambda: solvers.LocalSearch(patience=-1), "patience"),
+        (lambda: solvers.RoomAssignmentParams(slot_time_limit=0.0), "slot_time_limit"),
+        (lambda: solvers.RoomAssignmentParams(num_workers=0), "num_workers"),
     ],
 )
-def test_param_kwargs_constructors_reject_invalid_values(factory):
-    with pytest.raises(ValueError):
+def test_param_kwargs_constructors_reject_invalid_values(factory, match):
+    with pytest.raises(ValueError, match=match):
         factory()

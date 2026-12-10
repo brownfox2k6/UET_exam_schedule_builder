@@ -1,7 +1,6 @@
 """Python solve_slots / solve_timetable pipeline and cross-stage contracts."""
 
 import json
-import time
 from math import inf
 from typing import Any, cast
 
@@ -221,7 +220,8 @@ def test_pipeline_determinism_with_same_seed(large_problem_data):
     first = _run_aco_pipeline(problem, hp, base_seed=321)
     second = _run_aco_pipeline(problem, hp, base_seed=321)
 
-    assert first.slots.found and second.slots.found
+    assert first.slots.found
+    assert second.slots.found
     assert first.slots.schedule == second.slots.schedule
     assert first.slots.penalty == second.slots.penalty
     assert first.rooms.status == second.rooms.status
@@ -551,14 +551,17 @@ def test_solve_timetable_propagates_unified_base_seed_to_room_assignment(
 
     assert full.slots.found
     assert full.slots.schedule == improved.schedule
-    assert full.rooms is not None and rooms_only.found
+    assert full.rooms is not None
+    assert rooms_only.found
     assert full.rooms.status == rooms_only.status
     assert [full.rooms.rooms_for_section(i) for i in range(problem.num_sections)] == [
         rooms_only.rooms_for_section(i) for i in range(problem.num_sections)
     ]
 
 
-def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(default_solver_params):
+def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(
+    default_solver_params,
+):
     params = default_solver_params
     infeasible_exams = [
         make_exam(0, 6, ["R0", "R1"], [0]),
@@ -575,10 +578,8 @@ def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(default_solv
         room_params=params.room_assignment,
         base_seed=42,
     )
-    assert infeasible_timetable.slots.found and infeasible_timetable.slots.schedule == [
-        0,
-        0,
-    ]
+    assert infeasible_timetable.slots.found
+    assert infeasible_timetable.slots.schedule == [0, 0]
     assert infeasible_timetable.rooms is not None
     assert_empty_assignment(infeasible_timetable.rooms, Status.INFEASIBLE)
 
@@ -594,7 +595,8 @@ def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(default_solv
         room_params=tiny_rooms,
         base_seed=42,
     )
-    assert timeout_timetable.slots.found and timeout_timetable.slots.schedule == [0]
+    assert timeout_timetable.slots.found
+    assert timeout_timetable.slots.schedule == [0]
     assert timeout_timetable.rooms is not None
     assert_empty_assignment(timeout_timetable.rooms, Status.UNKNOWN)
 
@@ -628,11 +630,13 @@ def test_solve_timetable_is_deterministic_at_64bit_seed_boundaries(
     first = _run_aco_pipeline(problem, hp, base_seed=base_seed)
     second = _run_aco_pipeline(problem, hp, base_seed=base_seed)
 
-    assert first.slots.found and second.slots.found
+    assert first.slots.found
+    assert second.slots.found
     assert first.slots.schedule == second.slots.schedule
     assert first.slots.penalty == second.slots.penalty
     assert_valid_schedule(problem, exams, first.slots.schedule)
-    assert first.rooms is not None and second.rooms is not None
+    assert first.rooms is not None
+    assert second.rooms is not None
     assert first.rooms.status == Status.OPTIMAL
     assert [first.rooms.rooms_for_section(i) for i in range(4)] == [
         second.rooms.rooms_for_section(i) for i in range(4)
@@ -1012,26 +1016,40 @@ def test_pipeline_validates_stage_configs_and_improver_budget():
         solvers.solve_slots(problem, improver=cast(Any, solvers.DsaturConstruction()))
 
 
-def test_solve_slots_respects_independent_stage_budgets(large_problem_data):
+def test_solve_slots_respects_independent_stage_budgets(monkeypatch, large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
-
-    def exhaust_stage_1a_budget(iteration, _elapsed, _penalty):
-        if iteration == 1:
-            time.sleep(0.08)
-
-    # Stage-1a exhausts its 50ms budget after iteration 1 while generous improver_budget
-    # still lets Stage-1b run all 5 iterations independently.
-    stage_1a_capped = solvers.solve_slots(
+    initial = solvers.construct_slots(
         problem,
-        solvers.AntColonyOptimization(num_iterations=10_000, num_ants=4),
+        solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
         helper_params.eval,
-        improver=solvers.TabuSearch(num_iterations=5, candidate_list_size=16),
-        budget=solvers.SearchBudget(time_limit=0.05),
-        improver_budget=solvers.SearchBudget(time_limit=5.0),
         base_seed=42,
-        callback=exhaust_stage_1a_budget,
     )
+    assert initial.found
+
+    # Stage-1a exhausts its 50ms budget deterministically while generous improver_budget
+    # still lets Stage-1b run all 5 iterations independently.
+    exhausted_stage_1a = solvers.SlotResult(
+        schedule=initial.schedule,
+        penalty=initial.penalty,
+        elapsed_seconds=0.08,
+        iterations=1,
+        stopped_early=True,
+        history=initial.history,
+    )
+    with monkeypatch.context() as scoped_monkeypatch:
+        scoped_monkeypatch.setattr(
+            pipeline, "construct_slots", lambda *_args, **_kwargs: exhausted_stage_1a
+        )
+        stage_1a_capped = solvers.solve_slots(
+            problem,
+            solvers.AntColonyOptimization(num_iterations=10_000, num_ants=4),
+            helper_params.eval,
+            improver=solvers.TabuSearch(num_iterations=5, candidate_list_size=16),
+            budget=solvers.SearchBudget(time_limit=0.05),
+            improver_budget=solvers.SearchBudget(time_limit=5.0),
+            base_seed=42,
+        )
     assert stage_1a_capped.found
     assert stage_1a_capped.stopped_early
     assert stage_1a_capped.iterations == 1 + 5
@@ -1174,7 +1192,9 @@ def test_solve_slots_skips_stage_1b_when_shared_budget_is_exhausted(
     assert result.history == [point]
 
 
-def test_solve_slots_skips_stage_1b_when_stage_1a_is_infeasible_with_shared_budget(monkeypatch):
+def test_solve_slots_skips_stage_1b_when_stage_1a_is_infeasible_with_shared_budget(
+    monkeypatch,
+):
     problem = make_problem([make_exam(0, 4, ["R0"], [0])], [10])
     infeasible = solvers.SlotResult(
         schedule=[],
@@ -1259,7 +1279,9 @@ def test_solve_timetable_shares_stage1_budget_and_runs_rooms_when_stage_1b_skipp
     )
 
 
-def test_timetable_result_to_dict_serializes_found_and_infeasible_results(default_solver_params):
+def test_timetable_result_to_dict_serializes_found_and_infeasible_results(
+    default_solver_params,
+):
     params = default_solver_params
     params.aco.num_ants = 2
     params.aco.num_iterations = 1
@@ -1271,9 +1293,13 @@ def test_timetable_result_to_dict_serializes_found_and_infeasible_results(defaul
     )
     found = _run_aco_pipeline(feasible_problem, params, base_seed=42)
     assert found.slots.found
-    assert found.rooms is not None and found.rooms.found
+    assert found.rooms is not None
+    assert found.rooms.found
     found_dict = found.to_dict()
-    assert found_dict == {"slots": found.slots.to_dict(), "rooms": found.rooms.to_dict()}
+    assert found_dict == {
+        "slots": found.slots.to_dict(),
+        "rooms": found.rooms.to_dict(),
+    }
     assert found_dict["slots"]["found"] is True
     assert found_dict["rooms"]["found"] is True
     assert json.loads(json.dumps(found_dict, allow_nan=False)) == found_dict
@@ -1290,7 +1316,10 @@ def test_timetable_result_to_dict_serializes_found_and_infeasible_results(defaul
     assert not infeasible_slots.slots.found
     assert infeasible_slots.rooms is None
     infeasible_slots_dict = infeasible_slots.to_dict()
-    assert infeasible_slots_dict == {"slots": infeasible_slots.slots.to_dict(), "rooms": None}
+    assert infeasible_slots_dict == {
+        "slots": infeasible_slots.slots.to_dict(),
+        "rooms": None,
+    }
     assert infeasible_slots_dict["slots"]["found"] is False
     assert infeasible_slots_dict["slots"]["penalty"] is None
     assert infeasible_slots_dict["rooms"] is None
@@ -1312,7 +1341,8 @@ def test_timetable_result_to_dict_serializes_found_and_infeasible_results(defaul
         base_seed=42,
     )
     assert infeasible_rooms.slots.found
-    assert infeasible_rooms.rooms is not None and not infeasible_rooms.rooms.found
+    assert infeasible_rooms.rooms is not None
+    assert not infeasible_rooms.rooms.found
     infeasible_rooms_dict = infeasible_rooms.to_dict()
     assert infeasible_rooms_dict == {
         "slots": infeasible_rooms.slots.to_dict(),

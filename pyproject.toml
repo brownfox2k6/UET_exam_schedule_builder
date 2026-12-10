@@ -16,7 +16,7 @@ extend-exclude = [
 ]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B"]
+select = ["E", "F", "W", "I", "UP", "B", "PT"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["B905"]
