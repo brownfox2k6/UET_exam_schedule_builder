@@ -2,13 +2,16 @@
 
 #include <concepts>
 #include <cstdint>
+#include <optional>
 #include <random>
+#include <string_view>
 #include <utility>
 
 #include "domain/problem_data.hpp"
 #include "domain/schedule_validation.hpp"
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
+#include "slots/core/move_probabilities.hpp"
 #include "slots/core/neighborhood.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/search_run.hpp"
@@ -23,6 +26,26 @@ namespace cetp::slots {
 inline constexpr PollingOptions DEFAULT_TRAJECTORY_POLLING{
     .clock_check_mask = 255,
     .callback_poll_mask = 1023,
+};
+
+/** Common configuration for single-sample acceptance trajectory improvers (SA, GD, LAHC). */
+struct SingleSampleOptions {
+  MoveProbabilities move_probabilities;
+  std::optional<int> num_iters;
+  std::string_view num_iters_label;
+};
+
+/** Initial state passed to a single-sample acceptance policy factory after pre-loop guards. */
+struct SingleSampleInitialState {
+  double initial_penalty = 0.0;
+  bool has_horizon = false;
+};
+
+/** Per-sample evaluation context passed to a single-sample acceptance policy. */
+struct AcceptanceStep {
+  double current_penalty = 0.0;
+  double delta = 0.0;
+  double budget_progress = 0.0;
 };
 
 /**
@@ -54,6 +77,131 @@ template <
 
   std::forward<SearchFunction>(execute_search)(state, sampler, random_engine, run);
   return run.finalize();
+}
+
+namespace detail {
+
+template <typename Policy>
+[[nodiscard]] auto evaluate_acceptance(
+    Policy& policy,
+    const AcceptanceStep& step,
+    std::mt19937& random_engine
+) -> bool {
+  if constexpr (requires { policy.accept(step, random_engine); }) {
+    return policy.accept(step, random_engine);
+  } else {
+    return policy.accept(step);
+  }
+}
+
+template <typename Policy>
+[[nodiscard]] auto try_single_sample_move(
+    SlotState& state,
+    NeighborhoodSampler& sampler,
+    const SingleSampleOptions& options,
+    int64_t iteration,
+    std::mt19937& random_engine,
+    SearchRun& run,
+    Policy& policy
+) -> bool {
+  const std::optional<NeighborhoodMove> move =
+      sampler.sample(state, options.move_probabilities, random_engine);
+  if (!move.has_value()) {
+    return false;
+  }
+  const AcceptanceStep step{
+      .current_penalty = state.penalty(),
+      .delta = move->delta,
+      .budget_progress = run.budget_progress(iteration, options.num_iters),
+  };
+  bool improved = false;
+  if (evaluate_acceptance(policy, step, random_engine)) {
+    apply_neighborhood_move(state, *move);
+    improved = run.record_candidate(state);
+  }
+  if constexpr (requires { policy.after_sample(state.penalty()); }) {
+    policy.after_sample(state.penalty());
+  }
+  return improved;
+}
+
+template <typename PolicyFactory>
+void run_single_sample_loop(
+    SlotState& state,
+    NeighborhoodSampler& sampler,
+    std::mt19937& random_engine,
+    SearchRun& run,
+    const SingleSampleOptions& options,
+    PolicyFactory&& make_policy
+) {
+  const int64_t max_iterations = resolve_optional_limit(options.num_iters);
+  if (max_iterations == 0 || run.check_budget(true)) {
+    return;
+  }
+
+  const bool has_horizon = options.num_iters.has_value() || run.clock().time_limit().has_value();
+  auto policy = std::forward<PolicyFactory>(make_policy)(
+      SingleSampleInitialState{.initial_penalty = state.penalty(), .has_horizon = has_horizon}
+  );
+
+  for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
+    if (iteration > 0 && run.check_budget()) {
+      break;
+    }
+    const bool improved =
+        try_single_sample_move(state, sampler, options, iteration, random_engine, run, policy);
+    if constexpr (requires { policy.after_iteration(); }) {
+      policy.after_iteration();
+    }
+    if (!run.step_iteration(improved)) {
+      break;
+    }
+  }
+}
+
+}  // namespace detail
+
+/**
+ * Shared single-sample acceptance loop for trajectory improvers (`SimulatedAnnealing`,
+ * `GreatDeluge`, `LateAcceptance`).
+ *
+ * Handles stopping validation, zero-iteration/pre-loop budget guards, neighborhood sampling,
+ * consistent `budget_progress(iteration, num_iters)` horizon indexing, incumbent recording,
+ * and callback polling, delegating only acceptance and schedule/history updates to `make_policy`.
+ */
+template <std::invocable<SingleSampleInitialState> PolicyFactory>
+[[nodiscard]] auto run_single_sample_trajectory(
+    const ProblemData& problem,
+    const Vector<int>& schedule,
+    const evaluation::Params& eval_params,
+    const SearchBudget& budget,
+    uint64_t base_seed,
+    const SlotProgressCallback& callback,
+    const SingleSampleOptions& options,
+    PolicyFactory&& make_policy
+) -> SlotResult {
+  validate_stopping_condition(
+      options.num_iters.has_value(), budget, bool(callback), options.num_iters_label
+  );
+  return run_trajectory_search(
+      problem,
+      schedule,
+      eval_params,
+      budget,
+      base_seed,
+      callback,
+      DEFAULT_TRAJECTORY_POLLING,
+      [&options, &make_policy](
+          SlotState& state,
+          NeighborhoodSampler& sampler,
+          std::mt19937& random_engine,
+          SearchRun& run
+      ) -> void {
+        detail::run_single_sample_loop(
+            state, sampler, random_engine, run, options, std::forward<PolicyFactory>(make_policy)
+        );
+      }
+  );
 }
 
 }  // namespace cetp::slots

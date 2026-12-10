@@ -2,16 +2,12 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <optional>
-#include <random>
 
 #include "domain/problem_data.hpp"
 #include "evaluation/params.hpp"
-#include "slots/core/neighborhood.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_result.hpp"
-#include "slots/core/slot_state.hpp"
 #include "slots/core/trajectory_runner.hpp"
 #include "slots/trajectory/late_acceptance/params.hpp"
 #include "utils/vector.hpp"
@@ -19,45 +15,30 @@
 namespace cetp::slots::late_acceptance {
 namespace {
 
-void run_late_acceptance_loop(
-    SlotState& state,
-    NeighborhoodSampler& sampler,
-    const Params& params,
-    std::mt19937& random_engine,
-    SearchRun& run
-) {
-  const int64_t max_iterations = resolve_optional_limit(params.num_iters());
-  if (max_iterations == 0 || run.check_budget(true)) {
-    return;
+class LateAcceptancePolicy {
+public:
+  LateAcceptancePolicy(int history_length, double initial_penalty)
+      : fitness_history_(history_length, initial_penalty) {}
+
+  [[nodiscard]] auto accept(const AcceptanceStep& step) noexcept -> bool {
+    current_history_index_ = int(valid_steps_ % int64_t(fitness_history_.size()));
+    ++valid_steps_;
+
+    const double threshold = fitness_history_[current_history_index_];
+    const double tolerance = SearchRun::improvement_tolerance(threshold);
+    return step.delta <= 0.0 || (step.current_penalty + step.delta) <= threshold + tolerance;
   }
 
-  Vector<double> fitness_history(params.history_length(), state.penalty());
-  int64_t valid_steps = 0;
-
-  for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
-    if (iteration > 0 && run.check_budget()) {
-      break;
-    }
-    bool improved = false;
-    if (const std::optional<NeighborhoodMove> move =
-            sampler.sample(state, params.move_probabilities(), random_engine);
-        move.has_value()) {
-      const int history_index = int(valid_steps % int64_t(params.history_length()));
-      ++valid_steps;
-
-      const double threshold = fitness_history[history_index];
-      const double tolerance = SearchRun::improvement_tolerance(threshold);
-      if (move->delta <= 0.0 || (state.penalty() + move->delta) <= threshold + tolerance) {
-        apply_neighborhood_move(state, *move);
-        improved = run.record_candidate(state);
-      }
-      fitness_history[history_index] = std::min(fitness_history[history_index], state.penalty());
-    }
-    if (!run.step_iteration(improved)) {
-      break;
-    }
+  void after_sample(double current_penalty) noexcept {
+    fitness_history_[current_history_index_] =
+        std::min(fitness_history_[current_history_index_], current_penalty);
   }
-}
+
+private:
+  Vector<double> fitness_history_;
+  int64_t valid_steps_ = 0;
+  int current_history_index_ = 0;
+};
 
 }  // namespace
 
@@ -70,23 +51,22 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  validate_stopping_condition(
-      params.num_iters().has_value(), budget, bool(callback), "LAHC.num_iters"
-  );
-  return run_trajectory_search(
+  const SingleSampleOptions options{
+      .move_probabilities = params.move_probabilities(),
+      .num_iters = params.num_iters(),
+      .num_iters_label = "LAHC.num_iters",
+  };
+  return run_single_sample_trajectory(
       problem,
       schedule,
       eval_params,
       budget,
       base_seed,
       callback,
-      DEFAULT_TRAJECTORY_POLLING,
-      [&params](
-          SlotState& state,
-          NeighborhoodSampler& sampler,
-          std::mt19937& random_engine,
-          SearchRun& run
-      ) -> void { run_late_acceptance_loop(state, sampler, params, random_engine, run); }
+      options,
+      [&params](SingleSampleInitialState initial_state) -> LateAcceptancePolicy {
+        return {params.history_length(), initial_state.initial_penalty};
+      }
   );
 }
 

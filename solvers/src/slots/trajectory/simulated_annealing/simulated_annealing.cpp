@@ -3,16 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <optional>
 #include <random>
 
 #include "domain/problem_data.hpp"
 #include "evaluation/params.hpp"
-#include "slots/core/neighborhood.hpp"
 #include "slots/core/search_budget.hpp"
-#include "slots/core/search_run.hpp"
 #include "slots/core/slot_result.hpp"
-#include "slots/core/slot_state.hpp"
 #include "slots/core/trajectory_runner.hpp"
 #include "slots/trajectory/simulated_annealing/params.hpp"
 #include "utils/random.hpp"
@@ -21,66 +17,48 @@
 namespace cetp::slots::simulated_annealing {
 namespace {
 
-[[nodiscard]] auto accept_move(
-    const NeighborhoodMove& move,
-    double temperature,
-    std::mt19937& random_engine
-) -> bool {
-  if (move.delta <= 0.0) {
-    return true;
-  }
-  return random_double(random_engine, 0.0, 1.0) < std::exp(-move.delta / temperature);
-}
+class SimulatedAnnealingPolicy {
+public:
+  SimulatedAnnealingPolicy(const Params& params, bool has_horizon)
+      : minimum_temperature_(params.min_temp()),
+        log_initial_temperature_(std::log(params.initial_temp())),
+        log_minimum_temperature_(std::log(params.min_temp())),
+        use_horizon_cooling_(!params.cooling_rate().has_value() && has_horizon),
+        decay_rate_(params.cooling_rate().value_or(Params::DEFAULT_COOLING_RATE)),
+        temperature_(params.initial_temp()) {}
 
-void run_simulated_annealing_loop(
-    SlotState& state,
-    NeighborhoodSampler& sampler,
-    const Params& params,
-    std::mt19937& random_engine,
-    SearchRun& run
-) {
-  const int64_t max_iterations = resolve_optional_limit(params.num_iters());
-  if (max_iterations == 0 || run.check_budget(true)) {
-    return;
+  [[nodiscard]] auto accept(const AcceptanceStep& step, std::mt19937& random_engine) const -> bool {
+    if (step.delta <= 0.0) {
+      return true;
+    }
+    const double temperature = current_temperature(step.budget_progress);
+    return random_double(random_engine, 0.0, 1.0) < std::exp(-step.delta / temperature);
   }
 
-  const double initial_temperature = params.initial_temp();
-  const double minimum_temperature = params.min_temp();
-  const double log_initial_temperature = std::log(initial_temperature);
-  const double log_minimum_temperature = std::log(minimum_temperature);
-  const bool has_horizon = params.num_iters().has_value() || run.clock().time_limit().has_value();
-
-  double temperature = initial_temperature;
-
-  for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
-    if (iteration > 0 && run.check_budget()) {
-      break;
-    }
-    bool improved = false;
-    if (const std::optional<NeighborhoodMove> move =
-            sampler.sample(state, params.move_probabilities(), random_engine);
-        move.has_value() && accept_move(*move, temperature, random_engine)) {
-      apply_neighborhood_move(state, *move);
-      improved = run.record_candidate(state);
-    }
-
-    if (params.cooling_rate().has_value()) {
-      temperature = std::max(minimum_temperature, temperature * (*params.cooling_rate()));
-    } else if (has_horizon) {
-      const double progress = run.budget_progress(iteration + 1, params.num_iters());
-      const double log_temperature =
-          log_initial_temperature
-          + ((log_minimum_temperature - log_initial_temperature) * progress);
-      temperature = std::max(minimum_temperature, std::exp(log_temperature));
-    } else {
-      temperature = std::max(minimum_temperature, temperature * Params::DEFAULT_COOLING_RATE);
-    }
-
-    if (!run.step_iteration(improved)) {
-      break;
+  void after_iteration() noexcept {
+    if (!use_horizon_cooling_) {
+      temperature_ = std::max(minimum_temperature_, temperature_ * decay_rate_);
     }
   }
-}
+
+private:
+  [[nodiscard]] auto current_temperature(double budget_progress) const noexcept -> double {
+    if (!use_horizon_cooling_) {
+      return temperature_;
+    }
+    const double log_temperature =
+        log_initial_temperature_
+        + ((log_minimum_temperature_ - log_initial_temperature_) * budget_progress);
+    return std::max(minimum_temperature_, std::exp(log_temperature));
+  }
+
+  double minimum_temperature_ = 0.0;
+  double log_initial_temperature_ = 0.0;
+  double log_minimum_temperature_ = 0.0;
+  bool use_horizon_cooling_ = false;
+  double decay_rate_ = Params::DEFAULT_COOLING_RATE;
+  double temperature_ = 0.0;
+};
 
 }  // namespace
 
@@ -93,23 +71,22 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  validate_stopping_condition(
-      params.num_iters().has_value(), budget, bool(callback), "SA.num_iters"
-  );
-  return run_trajectory_search(
+  const SingleSampleOptions options{
+      .move_probabilities = params.move_probabilities(),
+      .num_iters = params.num_iters(),
+      .num_iters_label = "SA.num_iters",
+  };
+  return run_single_sample_trajectory(
       problem,
       schedule,
       eval_params,
       budget,
       base_seed,
       callback,
-      DEFAULT_TRAJECTORY_POLLING,
-      [&params](
-          SlotState& state,
-          NeighborhoodSampler& sampler,
-          std::mt19937& random_engine,
-          SearchRun& run
-      ) -> void { run_simulated_annealing_loop(state, sampler, params, random_engine, run); }
+      options,
+      [&params](SingleSampleInitialState initial_state) -> SimulatedAnnealingPolicy {
+        return {params, initial_state.has_horizon};
+      }
   );
 }
 
