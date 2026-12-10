@@ -12,6 +12,8 @@ namespace cetp::slots {
 struct ProgressPoint {
   double elapsed_seconds = 0.0;
   double penalty = INFINITY;
+
+  friend auto operator==(const ProgressPoint&, const ProgressPoint&) noexcept -> bool = default;
 };
 
 /**
@@ -33,6 +35,8 @@ struct SlotResult {
 
   /** Returns true if a valid schedule was found. */
   [[nodiscard]] auto found() const noexcept -> bool { return !std::isinf(penalty); }
+
+  friend auto operator==(const SlotResult&, const SlotResult&) -> bool = default;
 };  // struct SlotResult
 
 }  // namespace cetp::slots

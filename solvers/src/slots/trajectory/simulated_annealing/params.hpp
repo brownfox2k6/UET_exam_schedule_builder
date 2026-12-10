@@ -1,10 +1,8 @@
 #pragma once
 
-#include <cmath>
 #include <optional>
 
 #include "slots/core/move_probabilities.hpp"
-#include "utils/exception.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::simulated_annealing {
@@ -31,48 +29,31 @@ public:
     num_iterations_ = num_iterations;
   }
 
-  void set_initial_temp(double initial_temp) {
-    if (!std::isfinite(initial_temp) || initial_temp <= 0.0 || initial_temp < min_temp_) {
-      throw invalid_argument(
-          "SA.initial_temp must be finite, positive, and >= min_temp (got: {}, min_temp: {})",
-          initial_temp,
-          min_temp_
-      );
-    }
-    initial_temp_ = initial_temp;
-  }
+  void set_initial_temp(double initial_temp) { set_temp_bounds(min_temp_, initial_temp); }
 
   void set_cooling_rate(std::optional<double> cooling_rate) {
     require_optional_open_unit_interval(cooling_rate, "SA.cooling_rate");
     cooling_rate_ = cooling_rate;
   }
 
-  void set_min_temp(double min_temp) {
-    if (!std::isfinite(min_temp) || min_temp <= 0.0 || min_temp > initial_temp_) {
-      throw invalid_argument(
-          "SA.min_temp must be finite, positive, and <= initial_temp "
-          "(got: {}, initial_temp: {})",
-          min_temp,
-          initial_temp_
-      );
-    }
-    min_temp_ = min_temp;
-  }
+  void set_min_temp(double min_temp) { set_temp_bounds(min_temp, initial_temp_); }
 
   void set_temp_bounds(double min_temp, double initial_temp) {
-    if (!std::isfinite(min_temp) || !std::isfinite(initial_temp) || min_temp <= 0.0
-        || min_temp > initial_temp) {
-      throw invalid_argument(
-          "SA temperature bounds must satisfy 0 < min_temp <= initial_temp (got: {}, {})",
-          min_temp,
-          initial_temp
-      );
-    }
+    require_positive_bounds(min_temp, initial_temp, TEMP_BOUNDS_SPEC);
     min_temp_ = min_temp;
     initial_temp_ = initial_temp;
   }
 
+  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
+
 private:
+  static constexpr BoundsSpec TEMP_BOUNDS_SPEC{
+      .owner_label = "SA",
+      .lower_name = "min_temp",
+      .upper_name = "initial_temp",
+      .strict_upper = false,
+  };
+
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> num_iterations_ = 10'000;  // Max SA iterations (nullopt = budget-only)
   double initial_temp_ = 100.0;                 // Starting Metropolis temperature

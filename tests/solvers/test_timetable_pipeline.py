@@ -125,7 +125,7 @@ def test_pipeline_zero_callback_result_cancels_like_native_callback():
     timetable = solvers.solve_timetable(
         problem,
         solvers.solve_slots_aco,
-        solvers.AcoParams(num_iterations=5, num_ants=1),
+        solvers.AntColonyOptimization(num_iterations=5, num_ants=1),
         solvers.EvaluationParams(),
         callback=cast(solvers.ProgressCallback, lambda *_: 0),
     )
@@ -495,7 +495,7 @@ def test_pipeline_snapshots_slot_params_inside_callback():
         solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
-    aco = solvers.AcoParams(num_iterations=1, num_ants=2)
+    aco = solvers.AntColonyOptimization(num_iterations=1, num_ants=2)
 
     seen_iterations = []
 
@@ -696,13 +696,13 @@ def test_construct_then_tabu_improve_and_assign_rooms_pipeline(large_problem_dat
 
     constructed = solvers.construct_slots(
         problem,
-        solvers.ConstructionParams(),
+        solvers.DsaturConstruction(),
         helper_params.eval,
         base_seed=42,
     )
     assert constructed.found
 
-    tabu_params = solvers.TabuParams(num_iterations=15, candidate_list_size=24)
+    tabu_params = solvers.TabuSearch(num_iterations=15, candidate_list_size=24)
     improved = solvers.improve_slots_tabu(
         problem,
         constructed.schedule,
@@ -739,19 +739,19 @@ def _make_stage_components(
     slot_params: Any
     if constructor_kind == "construct":
         slot_constructor = solvers.construct_slots
-        slot_params = solvers.ConstructionParams(candidate_list_size=3, max_retries=20)
+        slot_params = solvers.DsaturConstruction(candidate_list_size=3, max_retries=20)
     else:
         slot_constructor = solvers.solve_slots_aco
-        slot_params = solvers.AcoParams(num_iterations=3, num_ants=10)
+        slot_params = solvers.AntColonyOptimization(num_iterations=3, num_ants=10)
 
     improver: solvers.SlotImprover[Any]
     improver_params: Any
     if improver_kind == "local_search":
         improver = solvers.improve_slots
-        improver_params = solvers.LsParams(max_improvements=40, patience=120)
+        improver_params = solvers.LocalSearch(max_improvements=40, patience=120)
     else:
         improver = solvers.improve_slots_tabu
-        improver_params = solvers.TabuParams(num_iterations=15, candidate_list_size=24)
+        improver_params = solvers.TabuSearch(num_iterations=15, candidate_list_size=24)
 
     return slot_constructor, slot_params, improver, improver_params
 
@@ -765,7 +765,7 @@ def test_constructor_bindings_accept_default_parameters():
 
     constructed_default = solvers.construct_slots(problem)
     constructed_explicit = solvers.construct_slots(
-        problem, solvers.ConstructionParams(), solvers.EvaluationParams()
+        problem, solvers.DsaturConstruction(), solvers.EvaluationParams()
     )
     assert constructed_default.found
     assert constructed_default.schedule == constructed_explicit.schedule
@@ -773,7 +773,7 @@ def test_constructor_bindings_accept_default_parameters():
 
     aco_default = solvers.solve_slots_aco(problem)
     aco_explicit = solvers.solve_slots_aco(
-        problem, solvers.AcoParams(), solvers.EvaluationParams()
+        problem, solvers.AntColonyOptimization(), solvers.EvaluationParams()
     )
     assert aco_default.found
     assert aco_default.schedule == aco_explicit.schedule
@@ -909,7 +909,7 @@ def test_pipeline_stage_1a_cancellation_skips_improver_and_assigns_rooms(
     timetable = solvers.solve_timetable(
         problem,
         solvers.construct_slots,
-        solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
+        solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
         helper_params.eval,
         improver=improver,
         improver_params=improver_params,
@@ -930,7 +930,7 @@ def test_pipeline_stage_1a_cancellation_skips_improver_and_assigns_rooms(
 def test_pipeline_cancellation_during_tabu_improver_assigns_rooms(large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
-    tabu_params = solvers.TabuParams(num_iterations=200, candidate_list_size=24)
+    tabu_params = solvers.TabuSearch(num_iterations=200, candidate_list_size=24)
     seen_iterations = []
 
     def cancel_inside_tabu(iteration, _elapsed, _penalty):
@@ -940,7 +940,7 @@ def test_pipeline_cancellation_during_tabu_improver_assigns_rooms(large_problem_
     timetable = solvers.solve_timetable(
         problem,
         solvers.construct_slots,
-        solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
+        solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
         helper_params.eval,
         improver=solvers.improve_slots_tabu,
         improver_params=tabu_params,
@@ -963,7 +963,7 @@ def test_pipeline_cancellation_during_tabu_improver_assigns_rooms(large_problem_
 def test_pipeline_snapshots_improver_params_before_stage_1b(large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
-    tabu_params = solvers.TabuParams(num_iterations=5, candidate_list_size=16)
+    tabu_params = solvers.TabuSearch(num_iterations=5, candidate_list_size=16)
 
     def mutate_improver_params(iteration, _elapsed, _penalty):
         if iteration == 1:
@@ -972,7 +972,7 @@ def test_pipeline_snapshots_improver_params_before_stage_1b(large_problem_data):
     timetable = solvers.solve_timetable(
         problem,
         solvers.construct_slots,
-        solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
+        solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
         helper_params.eval,
         improver=solvers.improve_slots_tabu,
         improver_params=tabu_params,
@@ -993,7 +993,7 @@ def test_solve_timetable_rejects_improver_options_without_improver():
         solvers.solve_timetable(
             problem,
             solvers.construct_slots,
-            improver_params=solvers.TabuParams(),
+            improver_params=solvers.TabuSearch(),
         )
 
     with pytest.raises(ValueError, match="require an improver callable"):

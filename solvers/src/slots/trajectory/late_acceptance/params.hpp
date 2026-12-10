@@ -28,6 +28,8 @@ public:
     history_length_ = history_length;
   }
 
+  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
+
 private:
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> num_iterations_ = 10'000;  // Max LAHC iterations (nullopt = budget-only)

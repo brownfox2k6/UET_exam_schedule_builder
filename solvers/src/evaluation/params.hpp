@@ -1,8 +1,6 @@
 #pragma once
 
-#include <cmath>
-
-#include "utils/exception.hpp"
+#include "utils/param_validation.hpp"
 
 namespace cetp::evaluation {
 
@@ -11,14 +9,11 @@ public:
   [[nodiscard]] auto penalty_decay_base() const noexcept -> double { return penalty_decay_base_; }
 
   void set_penalty_decay_base(double penalty_decay_base) {
-    if (!std::isfinite(penalty_decay_base) || penalty_decay_base <= 1.0) {
-      throw invalid_argument(
-          "Evaluation.penalty_decay_base must be finite and greater than 1.0 (got: {})",
-          penalty_decay_base
-      );
-    }
+    require_finite_greater_than(penalty_decay_base, 1.0, "Evaluation.penalty_decay_base");
     penalty_decay_base_ = penalty_decay_base;
   }
+
+  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
   // NOLINTBEGIN(*-magic-numbers)

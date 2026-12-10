@@ -54,10 +54,10 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
     local_minimum_schedule = [2, 3, 5, 0]
 
     for ls_params in (
-        solvers.LsParams(
+        solvers.LocalSearch(
             prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=1000
         ),
-        solvers.LsParams(
+        solvers.LocalSearch(
             prob_1_move=0.5, prob_kempe=0.25, max_improvements=100, patience=1000
         ),
     ):
@@ -72,7 +72,7 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
     hill_climber = solvers.improve_slots_lahc(
         problem,
         initial_schedule,
-        solvers.LahcParams(
+        solvers.LateAcceptance(
             num_iterations=500, history_length=1, prob_1_move=1.0, prob_kempe=0.0
         ),
         evaluation_params,
@@ -87,7 +87,7 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
     escaped = solvers.improve_slots_lahc(
         problem,
         initial_schedule,
-        solvers.LahcParams(
+        solvers.LateAcceptance(
             num_iterations=500, history_length=40, prob_1_move=1.0, prob_kempe=0.0
         ),
         evaluation_params,
@@ -106,7 +106,7 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
     trapped_from_min = solvers.improve_slots_lahc(
         problem,
         local_minimum_schedule,
-        solvers.LahcParams(
+        solvers.LateAcceptance(
             num_iterations=500, history_length=40, prob_1_move=1.0, prob_kempe=0.0
         ),
         evaluation_params,
@@ -150,7 +150,7 @@ def test_lahc_history_length_one_accepts_neutral_plateau_moves():
     strict_downhill = solvers.improve_slots(
         problem,
         initial_schedule,
-        solvers.LsParams(
+        solvers.LocalSearch(
             prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=500
         ),
         evaluation_params,
@@ -163,7 +163,7 @@ def test_lahc_history_length_one_accepts_neutral_plateau_moves():
     non_increasing = solvers.improve_slots_lahc(
         problem,
         initial_schedule,
-        solvers.LahcParams(
+        solvers.LateAcceptance(
             num_iterations=300, history_length=1, prob_1_move=1.0, prob_kempe=0.0
         ),
         evaluation_params,
@@ -182,7 +182,7 @@ def test_lahc_zero_iterations_returns_initial_schedule_without_searching():
     result = solvers.improve_slots_lahc(
         problem,
         [2, 3, 1, 0],
-        solvers.LahcParams(num_iterations=0),
+        solvers.LateAcceptance(num_iterations=0),
         evaluation_params,
         base_seed=42,
     )
@@ -206,7 +206,7 @@ def test_late_acceptance_handles_zero_initial_penalty():
     result = solvers.improve_slots_lahc(
         problem,
         [0, 1],
-        solvers.LahcParams(
+        solvers.LateAcceptance(
             num_iterations=50,
             history_length=10,
             prob_1_move=1.0,
@@ -233,7 +233,7 @@ def test_lahc_fully_locked_problem_and_history_longer_than_iterations():
     result = solvers.improve_slots_lahc(
         problem,
         [0, 1],
-        solvers.LahcParams(
+        solvers.LateAcceptance(
             num_iterations=5,
             history_length=50,
             prob_1_move=1.0,

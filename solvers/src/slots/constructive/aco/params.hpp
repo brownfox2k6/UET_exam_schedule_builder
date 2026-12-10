@@ -1,9 +1,7 @@
 #pragma once
 
-#include <cmath>
 #include <optional>
 
-#include "utils/exception.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::aco {
@@ -47,35 +45,12 @@ public:
     rho_ = rho;
   }
 
-  void set_tau_min(double tau_min) {
-    if (!std::isfinite(tau_min) || tau_min <= 0.0 || tau_min >= tau_max_) {
-      throw invalid_argument(
-          "ACO.tau_min must be finite, positive, and below tau_max (got: {}, tau_max: {})",
-          tau_min,
-          tau_max_
-      );
-    }
-    tau_min_ = tau_min;
-  }
+  void set_tau_min(double tau_min) { set_tau_bounds(tau_min, tau_max_); }
 
-  void set_tau_max(double tau_max) {
-    if (!std::isfinite(tau_max) || tau_max <= tau_min_) {
-      throw invalid_argument(
-          "ACO.tau_max must be finite, positive, and above tau_min (got: {}, tau_min: {})",
-          tau_max,
-          tau_min_
-      );
-    }
-    tau_max_ = tau_max;
-  }
+  void set_tau_max(double tau_max) { set_tau_bounds(tau_min_, tau_max); }
 
   void set_tau_bounds(double tau_min, double tau_max) {
-    if (!std::isfinite(tau_max) || !std::isfinite(tau_min) || tau_min <= 0.0
-        || tau_min >= tau_max) {
-      throw invalid_argument(
-          "ACO bounds must satisfy 0 < tau_min < tau_max < INF (got: {}, {})", tau_min, tau_max
-      );
-    }
+    require_positive_bounds(tau_min, tau_max, TAU_BOUNDS_SPEC);
     tau_min_ = tau_min;
     tau_max_ = tau_max;
   }
@@ -90,7 +65,16 @@ public:
     num_workers_ = num_workers;
   }
 
+  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
+
 private:
+  static constexpr BoundsSpec TAU_BOUNDS_SPEC{
+      .owner_label = "ACO",
+      .lower_name = "tau_min",
+      .upper_name = "tau_max",
+      .strict_upper = true,
+  };
+
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> num_iterations_ = 100;  // Number of iterations (nullopt = budget-only)
   int num_ants_ = 10;                        // Number of ants used in each iteration

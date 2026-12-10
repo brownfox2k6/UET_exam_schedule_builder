@@ -35,10 +35,10 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
     initial_schedule = [1, 2]
 
     for ls_params in (
-        solvers.LsParams(
+        solvers.LocalSearch(
             prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=1000
         ),
-        solvers.LsParams(
+        solvers.LocalSearch(
             prob_1_move=0.5, prob_kempe=0.25, max_improvements=100, patience=1000
         ),
     ):
@@ -53,7 +53,7 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
     low_level = solvers.improve_slots_gd(
         problem,
         initial_schedule,
-        solvers.GdParams(
+        solvers.GreatDeluge(
             num_iterations=500,
             initial_level_factor=1.5,
             prob_1_move=1.0,
@@ -71,7 +71,7 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
     escaped = solvers.improve_slots_gd(
         problem,
         initial_schedule,
-        solvers.GdParams(
+        solvers.GreatDeluge(
             num_iterations=500,
             initial_level_factor=2.2,
             prob_1_move=1.0,
@@ -97,7 +97,7 @@ def test_gd_handles_time_budget_decay_and_zero_iterations():
     timed = solvers.improve_slots_gd(
         problem,
         [1, 2],
-        solvers.GdParams(
+        solvers.GreatDeluge(
             num_iterations=None,
             initial_level_factor=2.2,
             prob_1_move=1.0,
@@ -116,7 +116,7 @@ def test_gd_handles_time_budget_decay_and_zero_iterations():
     zero_iterations = solvers.improve_slots_gd(
         problem,
         [1, 2],
-        solvers.GdParams(num_iterations=0),
+        solvers.GreatDeluge(num_iterations=0),
         evaluation_params,
         base_seed=42,
     )
@@ -130,7 +130,7 @@ def test_gd_handles_time_budget_decay_and_zero_iterations():
 
 def test_gd_rejects_overflowed_initial_water_level():
     _, problem = _build_local_minimum_pair()
-    params = solvers.GdParams(num_iterations=1, initial_level_factor=1.7e308)
+    params = solvers.GreatDeluge(num_iterations=1, initial_level_factor=1.7e308)
 
     with pytest.raises(OverflowError, match="initial water level"):
         solvers.improve_slots_gd(
@@ -145,7 +145,7 @@ def test_gd_callback_only_mode_decays_water_level_and_escapes():
     result = solvers.improve_slots_gd(
         problem,
         [1, 2],
-        solvers.GdParams(
+        solvers.GreatDeluge(
             num_iterations=None,
             initial_level_factor=2.2,
             prob_1_move=1.0,
@@ -167,13 +167,13 @@ def test_gd_unit_initial_level_factor_determinism(large_problem_data):
     problem = solvers.ProblemData(exams, rooms)
     initial = solvers.construct_slots(
         problem,
-        solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
+        solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
         helper_params.eval,
         base_seed=42,
     )
     assert initial.found
 
-    params = solvers.GdParams(
+    params = solvers.GreatDeluge(
         num_iterations=1500,
         initial_level_factor=1.0,
     )
@@ -207,7 +207,7 @@ def test_great_deluge_handles_zero_initial_penalty():
     result = solvers.improve_slots_gd(
         problem,
         [0, 1],
-        solvers.GdParams(
+        solvers.GreatDeluge(
             num_iterations=50,
             initial_level_factor=1.2,
             prob_1_move=1.0,

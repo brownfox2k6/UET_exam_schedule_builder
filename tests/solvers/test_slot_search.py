@@ -24,7 +24,7 @@ class SlotSolverSpec:
 
 
 def _make_aco_params(num_iterations=15, num_ants=20, **overrides):
-    params = solvers.AcoParams()
+    params = solvers.AntColonyOptimization()
     params.num_iterations = num_iterations
     params.num_ants = num_ants
     for key, value in overrides.items():
@@ -36,12 +36,12 @@ SLOT_SOLVERS = [
     pytest.param(
         SlotSolverSpec(
             solve_fn=solvers.solve_slots_aco,
-            fast_params=lambda: solvers.AcoParams(num_iterations=4, num_ants=12),
-            multi_iteration_params=lambda: solvers.AcoParams(
+            fast_params=lambda: solvers.AntColonyOptimization(num_iterations=4, num_ants=12),
+            multi_iteration_params=lambda: solvers.AntColonyOptimization(
                 num_iterations=6, num_ants=15
             ),
-            long_params=lambda: solvers.AcoParams(num_iterations=10_000, num_ants=20),
-            infeasible_params=lambda: solvers.AcoParams(num_iterations=2, num_ants=2),
+            long_params=lambda: solvers.AntColonyOptimization(num_iterations=10_000, num_ants=20),
+            infeasible_params=lambda: solvers.AntColonyOptimization(num_iterations=2, num_ants=2),
             expected_multi_iterations=6,
             expected_long_max_iterations=10_000,
             expected_infeasible_iterations=2,
@@ -52,16 +52,16 @@ SLOT_SOLVERS = [
     pytest.param(
         SlotSolverSpec(
             solve_fn=solvers.construct_slots,
-            fast_params=lambda: solvers.ConstructionParams(
+            fast_params=lambda: solvers.DsaturConstruction(
                 candidate_list_size=1, max_retries=10
             ),
-            multi_iteration_params=lambda: solvers.ConstructionParams(
+            multi_iteration_params=lambda: solvers.DsaturConstruction(
                 candidate_list_size=3, max_retries=10
             ),
-            long_params=lambda: solvers.ConstructionParams(
+            long_params=lambda: solvers.DsaturConstruction(
                 candidate_list_size=1, max_retries=100_000
             ),
-            infeasible_params=lambda: solvers.ConstructionParams(
+            infeasible_params=lambda: solvers.DsaturConstruction(
                 candidate_list_size=1, max_retries=2
             ),
             expected_multi_iterations=None,
@@ -223,7 +223,7 @@ def test_slot_solver_callback_cancellation_and_none_return(spec, large_problem_d
 
         cancelled = spec.solve_fn(
             infeasible,
-            solvers.ConstructionParams(max_retries=5),
+            solvers.DsaturConstruction(max_retries=5),
             hp.eval,
             base_seed=7,
             callback=cancel_infeasible_callback,
@@ -373,7 +373,7 @@ def test_construct_slots_breaks_equal_cost_ties_randomly_across_seeds():
         ),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
-    params = solvers.ConstructionParams(candidate_list_size=1, max_retries=1)
+    params = solvers.DsaturConstruction(candidate_list_size=1, max_retries=1)
     evaluation_params = solvers.EvaluationParams()
 
     chosen_schedules = {
@@ -404,7 +404,7 @@ def test_construct_slots_candidate_list_size_broadens_selection():
         tuple(
             solvers.construct_slots(
                 problem,
-                solvers.ConstructionParams(candidate_list_size=1, max_retries=1),
+                solvers.DsaturConstruction(candidate_list_size=1, max_retries=1),
                 evaluation_params,
                 base_seed=seed,
             ).schedule
@@ -417,7 +417,7 @@ def test_construct_slots_candidate_list_size_broadens_selection():
         tuple(
             solvers.construct_slots(
                 problem,
-                solvers.ConstructionParams(candidate_list_size=2, max_retries=1),
+                solvers.DsaturConstruction(candidate_list_size=2, max_retries=1),
                 evaluation_params,
                 base_seed=seed,
             ).schedule
@@ -444,7 +444,7 @@ def test_local_search_kempe_chain_rejects_ineligible_mid_chain_slot():
     result = solvers.improve_slots(
         problem,
         [1, 0, 1, 2],
-        solvers.LsParams(
+        solvers.LocalSearch(
             prob_1_move=0.0, prob_kempe=1.0, max_improvements=10, patience=100
         ),
         solvers.EvaluationParams(),
@@ -470,7 +470,7 @@ def test_local_search_kempe_chain_respects_stage1_pool_capacity():
     result = solvers.improve_slots(
         problem,
         [0, 1, 1, 2],
-        solvers.LsParams(
+        solvers.LocalSearch(
             prob_1_move=0.0, prob_kempe=1.0, max_improvements=10, patience=100
         ),
         solvers.EvaluationParams(),
@@ -500,7 +500,7 @@ def test_local_search_kempe_operator_escapes_1_move_and_2_swap_dead_end():
     stalled = solvers.improve_slots(
         problem,
         [1, 0, 1, 2],
-        solvers.LsParams(
+        solvers.LocalSearch(
             prob_1_move=0.5, prob_kempe=0.0, max_improvements=10, patience=100
         ),
         evaluation_params,
@@ -512,7 +512,7 @@ def test_local_search_kempe_operator_escapes_1_move_and_2_swap_dead_end():
     improved = solvers.improve_slots(
         problem,
         [1, 0, 1, 2],
-        solvers.LsParams(
+        solvers.LocalSearch(
             prob_1_move=0.0, prob_kempe=1.0, max_improvements=10, patience=100
         ),
         evaluation_params,
@@ -534,13 +534,13 @@ def test_local_search_mixed_kempe_maintains_exact_penalty_and_determinism_on_lar
     problem = solvers.ProblemData(exams, rooms)
     initial = solvers.construct_slots(
         problem,
-        solvers.ConstructionParams(candidate_list_size=2, max_retries=10),
+        solvers.DsaturConstruction(candidate_list_size=2, max_retries=10),
         helper_params.eval,
         base_seed=55,
     )
     assert initial.found
 
-    ls_params = solvers.LsParams(
+    ls_params = solvers.LocalSearch(
         prob_1_move=0.3, prob_kempe=0.4, max_improvements=200, patience=500
     )
     improved = solvers.improve_slots(
@@ -594,7 +594,7 @@ def test_aco_log_space_weights_handle_extreme_parameters(tau_bounds, alpha, beta
         ),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
-    aco = solvers.AcoParams()
+    aco = solvers.AntColonyOptimization()
     aco.num_ants = 10
     aco.num_iterations = 3
     aco.set_tau_bounds(*tau_bounds)
@@ -623,7 +623,7 @@ def test_aco_log_space_weights_handle_inf_minus_inf_nan():
         ),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
-    aco = solvers.AcoParams()
+    aco = solvers.AntColonyOptimization()
     aco.num_ants = 10
     aco.num_iterations = 5
     aco.rho = 0.5
@@ -675,7 +675,7 @@ def test_aco_solves_tight_graph_coloring_with_multi_section_conflicts():
     )
     exams = [e0, e1, e2]
     problem = solvers.ProblemData(exams, rooms)
-    aco = solvers.AcoParams()
+    aco = solvers.AntColonyOptimization()
     aco.num_ants = 10
     aco.num_iterations = 5
     eval_p = solvers.EvaluationParams()
@@ -757,10 +757,10 @@ def test_aco_and_local_search_handle_param_extremes(alpha, beta, rho):
     assert_valid_schedule(problem, exams, first.schedule)
 
     ls_first = solvers.improve_slots(
-        problem, first.schedule, solvers.LsParams(), eval_p, base_seed=42
+        problem, first.schedule, solvers.LocalSearch(), eval_p, base_seed=42
     )
     ls_second = solvers.improve_slots(
-        problem, first.schedule, solvers.LsParams(), eval_p, base_seed=42
+        problem, first.schedule, solvers.LocalSearch(), eval_p, base_seed=42
     )
     assert (
         ls_first.schedule == ls_second.schedule
@@ -781,7 +781,7 @@ def test_local_search_1_move_improves_schedule_and_matches_exact_penalty():
         ),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
-    ls = solvers.LsParams()
+    ls = solvers.LocalSearch()
     ls.prob_1_move = 1.0
     ls.max_improvements = 10
     ls.patience = 100
@@ -811,7 +811,7 @@ def test_local_search_2_swap_improves_conflicting_exams():
         ),
     ]
     problem = solvers.ProblemData(exams, rooms)
-    ls = solvers.LsParams()
+    ls = solvers.LocalSearch()
     ls.prob_1_move = 0.0
     ls.max_improvements = 10
     ls.patience = 200
@@ -846,7 +846,7 @@ def test_local_search_2_swap_improves_non_conflicting_exams():
         ),
     ]
     problem = solvers.ProblemData(exams, rooms)
-    ls = solvers.LsParams()
+    ls = solvers.LocalSearch()
     ls.prob_1_move = 0.0
     ls.max_improvements = 10
     ls.patience = 200
@@ -885,7 +885,7 @@ def test_local_search_respects_stage1_capacity_in_moves_and_swaps():
         ),
     ]
     p_move = solvers.ProblemData(exams_move, rooms)
-    ls_move = solvers.LsParams()
+    ls_move = solvers.LocalSearch()
     ls_move.prob_1_move = 1.0
     ls_move.max_improvements = 20
     ls_move.patience = 100
@@ -915,7 +915,7 @@ def test_local_search_respects_stage1_capacity_in_moves_and_swaps():
         ),
     ]
     p_swap = solvers.ProblemData(exams_swap, rooms_swap)
-    ls_swap = solvers.LsParams()
+    ls_swap = solvers.LocalSearch()
     ls_swap.prob_1_move = 0.0
     ls_swap.max_improvements = 20
     ls_swap.patience = 200
@@ -939,7 +939,7 @@ def test_local_search_rejects_flat_zero_delta_moves(prob_1_move):
     problem = solvers.ProblemData(
         exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)]
     )
-    ls = solvers.LsParams()
+    ls = solvers.LocalSearch()
     ls.prob_1_move = prob_1_move
     ls.max_improvements = 20
     ls.patience = 50
@@ -1001,7 +1001,7 @@ def test_local_search_2_swap_rejects_swaps_violating_third_party_conflicts_or_fe
         solvers.Exam("E3", 10, [solvers.ExamSection("S3", ["s03"], codes)], [DAY]),
     ]
     problem_conflict = solvers.ProblemData(exams_conflict, rooms)
-    ls = solvers.LsParams()
+    ls = solvers.LocalSearch()
     ls.prob_1_move = 0.0
     ls.max_improvements = 10
     ls.patience = 200
@@ -1046,7 +1046,7 @@ def test_local_search_respects_budget_limits_and_single_exam_swap_edge_case():
     problem = solvers.ProblemData(exams, rooms)
     eval_p = solvers.EvaluationParams()
 
-    ls_zero = solvers.LsParams()
+    ls_zero = solvers.LocalSearch()
     ls_zero.max_improvements = 0
     res_zero = solvers.improve_slots(
         problem, [0, 1, 0, 1], ls_zero, eval_p, base_seed=1
@@ -1056,7 +1056,7 @@ def test_local_search_respects_budget_limits_and_single_exam_swap_edge_case():
         compute_exact_penalty(problem, exams, [0, 1, 0, 1], eval_p.penalty_decay_base)
     )
 
-    ls_one = solvers.LsParams()
+    ls_one = solvers.LocalSearch()
     ls_one.prob_1_move = 1.0
     ls_one.max_improvements = 1
     ls_one.patience = 200
@@ -1073,7 +1073,7 @@ def test_local_search_respects_budget_limits_and_single_exam_swap_edge_case():
         [solvers.Exam("ONLY", 3, [solvers.ExamSection("S0", ["x"], ["R0"])], [0, DAY])],
         [solvers.Room("R0", 10)],
     )
-    ls_swap = solvers.LsParams()
+    ls_swap = solvers.LocalSearch()
     ls_swap.prob_1_move = 0.0
     ls_swap.patience = 10
     res_single = solvers.improve_slots(single, [0], ls_swap, eval_p, base_seed=1)
@@ -1091,7 +1091,7 @@ def test_local_search_respects_time_budget_and_callback_cancellation(
     initial = solvers.solve_slots_aco(problem, hp.aco, hp.eval, base_seed=17)
     assert initial.found
 
-    ls_long = solvers.LsParams()
+    ls_long = solvers.LocalSearch()
     ls_long.max_improvements = 100_000
     ls_long.patience = 100_000
 
@@ -1174,7 +1174,7 @@ def test_penalty_decay_base_steers_local_search_direction():
         ),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
-    ls = solvers.LsParams()
+    ls = solvers.LocalSearch()
     ls.prob_1_move = 1.0
     ls.max_improvements = 10
     ls.patience = 100
@@ -1211,7 +1211,7 @@ def test_zero_conflict_exams_with_disjoint_windows_score_zero_penalty():
     assert_valid_schedule(problem, exams, aco_res.schedule)
 
     ls_res = solvers.improve_slots(
-        problem, aco_res.schedule, solvers.LsParams(), eval_p, base_seed=7
+        problem, aco_res.schedule, solvers.LocalSearch(), eval_p, base_seed=7
     )
     assert ls_res.found
     assert ls_res.penalty == 0.0
@@ -1226,7 +1226,7 @@ def test_local_search_patience_zero_performs_no_improvements():
         ),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
-    ls = solvers.LsParams()
+    ls = solvers.LocalSearch()
     ls.prob_1_move = 1.0
     ls.max_improvements = 10
     ls.patience = 0
@@ -1250,7 +1250,7 @@ def test_improve_slots_tabu_rejects_invalid_schedule():
         ),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
-    tabu_params = solvers.TabuParams(num_iterations=2)
+    tabu_params = solvers.TabuSearch(num_iterations=2)
     evaluation_params = solvers.EvaluationParams()
 
     for bad_schedule in ([], [0], [0, 0], [0, 2]):
@@ -1265,7 +1265,7 @@ def test_improve_slots_tabu_zero_iterations_returns_initial_schedule():
     problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
 
     result = solvers.improve_slots_tabu(
-        problem, [0], solvers.TabuParams(num_iterations=0), solvers.EvaluationParams()
+        problem, [0], solvers.TabuSearch(num_iterations=0), solvers.EvaluationParams()
     )
 
     assert result.found
@@ -1278,11 +1278,11 @@ def test_improve_slots_tabu_improves_suboptimal_schedule(large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
     construction = solvers.construct_slots(
-        problem, solvers.ConstructionParams(), helper_params.eval, base_seed=11
+        problem, solvers.DsaturConstruction(), helper_params.eval, base_seed=11
     )
     assert construction.found
 
-    tabu_params = solvers.TabuParams(num_iterations=40, candidate_list_size=32)
+    tabu_params = solvers.TabuSearch(num_iterations=40, candidate_list_size=32)
     improved = solvers.improve_slots_tabu(
         problem, construction.schedule, tabu_params, helper_params.eval, base_seed=11
     )
@@ -1320,7 +1320,7 @@ def test_improve_slots_tabu_escapes_strict_local_minimum():
     evaluation_params = solvers.EvaluationParams()
     initial_schedule = [0, 1, 3]
 
-    greedy_params = solvers.LsParams(
+    greedy_params = solvers.LocalSearch(
         prob_1_move=1.0, prob_kempe=0.0, max_improvements=20, patience=100
     )
     greedy_result = solvers.improve_slots(
@@ -1328,7 +1328,7 @@ def test_improve_slots_tabu_escapes_strict_local_minimum():
     )
     assert greedy_result.schedule == initial_schedule
 
-    tabu_params = solvers.TabuParams(
+    tabu_params = solvers.TabuSearch(
         num_iterations=5,
         min_tenure=2,
         max_tenure=2,
@@ -1374,7 +1374,7 @@ def test_improve_slots_tabu_overrides_tabu_via_aspiration_criterion():
     problem = solvers.ProblemData(exams, rooms)
     evaluation_params = solvers.EvaluationParams()
 
-    tabu_params = solvers.TabuParams(
+    tabu_params = solvers.TabuSearch(
         num_iterations=5,
         min_tenure=20,
         max_tenure=20,
@@ -1411,7 +1411,7 @@ def test_improve_slots_tabu_two_swap_and_kempe_neighborhoods():
     problem_swap = solvers.ProblemData(exams_swap, rooms)
     evaluation_params = solvers.EvaluationParams()
 
-    swap_only = solvers.TabuParams(
+    swap_only = solvers.TabuSearch(
         num_iterations=10,
         min_tenure=2,
         max_tenure=3,
@@ -1442,7 +1442,7 @@ def test_improve_slots_tabu_two_swap_and_kempe_neighborhoods():
         ),
     ]
     problem_kempe = solvers.ProblemData(exams_kempe, [solvers.Room("R0", 20)])
-    kempe_only = solvers.TabuParams(
+    kempe_only = solvers.TabuSearch(
         num_iterations=10,
         min_tenure=2,
         max_tenure=3,
@@ -1472,7 +1472,7 @@ def test_random_1_move_and_kempe_sampling_exclude_current_slot():
     ]
     move_problem = solvers.ProblemData(move_exams, [solvers.Room("R0", 10)])
     evaluation_params = solvers.EvaluationParams()
-    ls_params = solvers.LsParams(
+    ls_params = solvers.LocalSearch(
         prob_1_move=1.0, prob_kempe=0.0, max_improvements=1, patience=1
     )
 
@@ -1507,7 +1507,7 @@ def test_random_1_move_and_kempe_sampling_exclude_current_slot():
         ),
     ]
     kempe_problem = solvers.ProblemData(kempe_exams, kempe_rooms)
-    kempe_params = solvers.LsParams(
+    kempe_params = solvers.LocalSearch(
         prob_1_move=0.0, prob_kempe=1.0, max_improvements=1, patience=1
     )
 
@@ -1527,11 +1527,11 @@ def test_improve_slots_tabu_kempe_only_maintains_exact_penalty_and_determinism_o
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
     construction = solvers.construct_slots(
-        problem, solvers.ConstructionParams(), helper_params.eval, base_seed=23
+        problem, solvers.DsaturConstruction(), helper_params.eval, base_seed=23
     )
     assert construction.found
 
-    tabu_params = solvers.TabuParams(
+    tabu_params = solvers.TabuSearch(
         num_iterations=25, candidate_list_size=32, prob_1_move=0.0, prob_kempe=1.0
     )
     first = solvers.improve_slots_tabu(
@@ -1575,7 +1575,7 @@ def test_local_search_does_not_mark_stopped_early_on_final_allowed_improvement()
     finished = solvers.improve_slots(
         single_pair,
         [0, 1],
-        solvers.LsParams(prob_1_move=1.0, max_improvements=1, patience=100),
+        solvers.LocalSearch(prob_1_move=1.0, max_improvements=1, patience=100),
         evaluation_params,
         budget=solvers.SearchBudget(time_limit=0.005),
         base_seed=1,
@@ -1610,7 +1610,7 @@ def test_local_search_does_not_mark_stopped_early_on_final_allowed_improvement()
     truncated = solvers.improve_slots(
         two_pairs,
         [0, 1, 0, 1],
-        solvers.LsParams(prob_1_move=1.0, max_improvements=2, patience=100),
+        solvers.LocalSearch(prob_1_move=1.0, max_improvements=2, patience=100),
         evaluation_params,
         budget=solvers.SearchBudget(time_limit=0.005),
         base_seed=1,
@@ -1629,7 +1629,7 @@ def test_aco_checks_budget_inside_ant_retry_loops(num_workers):
         ],
         [solvers.Room("R0", 10)],
     )
-    aco_params = solvers.AcoParams(
+    aco_params = solvers.AntColonyOptimization(
         num_iterations=10, num_ants=8, max_retries=50_000, num_workers=num_workers
     )
     result = solvers.solve_slots_aco(
@@ -1652,7 +1652,7 @@ def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
 
     constructed = solvers.construct_slots(
         problem,
-        solvers.ConstructionParams(max_retries=None),
+        solvers.DsaturConstruction(max_retries=None),
         helper_params.eval,
         budget=budget,
         base_seed=17,
@@ -1669,7 +1669,7 @@ def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
     )
     unbounded_infeasible = solvers.construct_slots(
         infeasible,
-        solvers.ConstructionParams(max_retries=None),
+        solvers.DsaturConstruction(max_retries=None),
         helper_params.eval,
         budget=solvers.SearchBudget(time_limit=0.005),
         base_seed=17,
@@ -1679,7 +1679,7 @@ def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
 
     aco_res = solvers.solve_slots_aco(
         problem,
-        solvers.AcoParams(num_iterations=None, num_ants=6, num_workers=1),
+        solvers.AntColonyOptimization(num_iterations=None, num_ants=6, num_workers=1),
         helper_params.eval,
         budget=budget,
         base_seed=17,
@@ -1691,7 +1691,7 @@ def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
     ls_res = solvers.improve_slots(
         problem,
         constructed.schedule,
-        solvers.LsParams(max_improvements=None, patience=None),
+        solvers.LocalSearch(max_improvements=None, patience=None),
         helper_params.eval,
         budget=budget,
         base_seed=17,
@@ -1703,7 +1703,7 @@ def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
     tabu_res = solvers.improve_slots_tabu(
         problem,
         constructed.schedule,
-        solvers.TabuParams(num_iterations=None, candidate_list_size=16),
+        solvers.TabuSearch(num_iterations=None, candidate_list_size=16),
         helper_params.eval,
         budget=budget,
         base_seed=17,
@@ -1721,7 +1721,7 @@ def test_time_bounded_none_caps_across_all_slot_solvers(large_problem_data):
     tabu_callback = solvers.improve_slots_tabu(
         problem,
         constructed.schedule,
-        solvers.TabuParams(num_iterations=None, candidate_list_size=8),
+        solvers.TabuSearch(num_iterations=None, candidate_list_size=8),
         helper_params.eval,
         base_seed=17,
         callback=cancel_tabu,
@@ -1748,7 +1748,7 @@ def test_trajectory_improvers_throttle_progress_callbacks():
     solvers.improve_slots_tabu(
         optimal_problem,
         [0, 1],
-        solvers.TabuParams(num_iterations=300, candidate_list_size=4),
+        solvers.TabuSearch(num_iterations=300, candidate_list_size=4),
         evaluation_params,
         base_seed=7,
         callback=lambda iteration, _elapsed, _penalty: tabu_callbacks.append(iteration),
@@ -1759,7 +1759,7 @@ def test_trajectory_improvers_throttle_progress_callbacks():
     solvers.improve_slots(
         optimal_problem,
         [0, 1],
-        solvers.LsParams(max_improvements=10, patience=2500),
+        solvers.LocalSearch(max_improvements=10, patience=2500),
         evaluation_params,
         base_seed=7,
         callback=lambda iteration, _elapsed, _penalty: ls_callbacks.append(iteration),
@@ -1772,7 +1772,7 @@ def test_construct_slots_greedy_fast_path_is_deterministic_on_large_problem(
 ):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
-    params = solvers.ConstructionParams(candidate_list_size=1, max_retries=10)
+    params = solvers.DsaturConstruction(candidate_list_size=1, max_retries=10)
 
     first = solvers.construct_slots(problem, params, helper_params.eval, base_seed=31)
     second = solvers.construct_slots(problem, params, helper_params.eval, base_seed=31)
@@ -1795,7 +1795,7 @@ def test_aco_reports_last_incumbent_to_callback_under_tight_budget(large_problem
 
     result = solvers.solve_slots_aco(
         problem,
-        solvers.AcoParams(num_iterations=400, num_ants=48, num_workers=1),
+        solvers.AntColonyOptimization(num_iterations=400, num_ants=48, num_workers=1),
         helper_params.eval,
         budget=solvers.SearchBudget(time_limit=0.025),
         base_seed=42,
@@ -1818,7 +1818,7 @@ def test_tabu_handles_int_max_tenure_without_overflow():
     ]
     problem = solvers.ProblemData(exams, rooms)
     int_max = (2**31) - 1
-    tabu_params = solvers.TabuParams(
+    tabu_params = solvers.TabuSearch(
         num_iterations=5,
         min_tenure=int_max,
         max_tenure=int_max,
@@ -1840,13 +1840,13 @@ def test_tabu_full_kempe_chain_tabu_determinism(large_problem_data):
     problem = solvers.ProblemData(exams, rooms)
     initial = solvers.construct_slots(
         problem,
-        solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
+        solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
         helper_params.eval,
         base_seed=19,
     )
     assert initial.found
 
-    params = solvers.TabuParams(
+    params = solvers.TabuSearch(
         num_iterations=60,
         min_tenure=5,
         max_tenure=10,
@@ -1887,7 +1887,7 @@ def test_tabu_all_tabu_fallback_and_periodic_penalty_recompute():
     result = solvers.improve_slots_tabu(
         problem,
         [1, 2],
-        solvers.TabuParams(
+        solvers.TabuSearch(
             num_iterations=4200,
             min_tenure=10,
             max_tenure=10,
@@ -1933,7 +1933,7 @@ def test_aco_score_available_slots_handles_extreme_beta_and_zero_beta_without_na
     for seed in range(20):
         result = solvers.solve_slots_aco(
             problem,
-            solvers.AcoParams(
+            solvers.AntColonyOptimization(
                 num_iterations=1, num_ants=1, alpha=1.0, beta=1e308, num_workers=1
             ),
             evaluation_params,
@@ -1946,7 +1946,7 @@ def test_aco_score_available_slots_handles_extreme_beta_and_zero_beta_without_na
 
     zero_beta_result = solvers.solve_slots_aco(
         problem,
-        solvers.AcoParams(
+        solvers.AntColonyOptimization(
             num_iterations=3, num_ants=4, alpha=1.0, beta=0.0, num_workers=1
         ),
         evaluation_params,

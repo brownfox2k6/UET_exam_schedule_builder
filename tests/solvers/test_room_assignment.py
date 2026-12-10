@@ -161,7 +161,7 @@ def test_room_allocation_preserves_a_nonzero_timetable_penalty():
         for i in range(2)
     ]
     problem = make_problem(exams, [10])
-    ls_params = solvers.LsParams()
+    ls_params = solvers.LocalSearch()
     ls_params.max_improvements = 0
     evaluation_params = solvers.EvaluationParams()
     room_params = solvers.RoomAssignmentParams()

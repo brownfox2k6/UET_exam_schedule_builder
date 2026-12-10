@@ -1,8 +1,6 @@
 #pragma once
 
-#include <cmath>
-
-#include "utils/exception.hpp"
+#include "utils/param_validation.hpp"
 
 namespace cetp::rooms {
 
@@ -12,20 +10,16 @@ public:
   [[nodiscard]] auto num_workers() const noexcept -> int { return num_workers_; }
 
   void set_slot_time_limit(double seconds) {
-    if (!std::isfinite(seconds) || seconds <= 0.0) {
-      throw invalid_argument(
-          "RoomAssignment.slot_time_limit must be finite and positive (got: {})", seconds
-      );
-    }
+    require_finite_positive(seconds, "RoomAssignment.slot_time_limit");
     slot_time_limit_ = seconds;
   }
 
   void set_num_workers(int workers) {
-    if (workers <= 0) {
-      throw invalid_argument("RoomAssignment.num_workers must be positive (got: {})", workers);
-    }
+    require_positive(workers, "RoomAssignment.num_workers");
     num_workers_ = workers;
   }
+
+  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
   // NOLINTBEGIN(*-magic-numbers)

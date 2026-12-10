@@ -3,7 +3,6 @@
 #include <optional>
 
 #include "slots/core/move_probabilities.hpp"
-#include "utils/exception.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::tabu_search {
@@ -26,34 +25,12 @@ public:
     num_iterations_ = num_iterations;
   }
 
-  void set_min_tenure(int min_tenure) {
-    if (min_tenure < 0 || min_tenure > max_tenure_) {
-      throw invalid_argument(
-          "Tabu.min_tenure must be non-negative and <= max_tenure (got: {}, max_tenure: {})",
-          min_tenure,
-          max_tenure_
-      );
-    }
-    min_tenure_ = min_tenure;
-  }
+  void set_min_tenure(int min_tenure) { set_tenure_bounds(min_tenure, max_tenure_); }
 
-  void set_max_tenure(int max_tenure) {
-    if (max_tenure < min_tenure_) {
-      throw invalid_argument(
-          "Tabu.max_tenure must be >= min_tenure (got: {}, min_tenure: {})", max_tenure, min_tenure_
-      );
-    }
-    max_tenure_ = max_tenure;
-  }
+  void set_max_tenure(int max_tenure) { set_tenure_bounds(min_tenure_, max_tenure); }
 
   void set_tenure_bounds(int min_tenure, int max_tenure) {
-    if (min_tenure < 0 || min_tenure > max_tenure) {
-      throw invalid_argument(
-          "Tabu tenure bounds must satisfy 0 <= min_tenure <= max_tenure (got: {}, {})",
-          min_tenure,
-          max_tenure
-      );
-    }
+    require_non_negative_bounds(min_tenure, max_tenure, TENURE_BOUNDS_SPEC);
     min_tenure_ = min_tenure;
     max_tenure_ = max_tenure;
   }
@@ -63,7 +40,16 @@ public:
     candidate_list_size_ = candidate_list_size;
   }
 
+  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
+
 private:
+  static constexpr BoundsSpec TENURE_BOUNDS_SPEC{
+      .owner_label = "Tabu",
+      .lower_name = "min_tenure",
+      .upper_name = "max_tenure",
+      .strict_upper = false,
+  };
+
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> num_iterations_ =
       500;                        // Number of Tabu Search iterations (nullopt = budget-only)

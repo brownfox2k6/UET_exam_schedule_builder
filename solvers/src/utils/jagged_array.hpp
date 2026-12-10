@@ -64,6 +64,8 @@ public:
     return Span<const T>{values_}.subspan(start, end - start);
   }
 
+  friend auto operator==(const JaggedArray&, const JaggedArray&) -> bool = default;
+
 private:
   Vector<T> values_;
   Vector<int> offsets_{0};

@@ -34,16 +34,16 @@ SLOT_IMPROVERS = [
     pytest.param(
         SlotImproverSpec(
             improve_function=solvers.improve_slots,
-            fast_params=lambda: solvers.LsParams(
+            fast_params=lambda: solvers.LocalSearch(
                 prob_1_move=0.5, prob_kempe=0.2, max_improvements=40, patience=150
             ),
-            stochastic_params=lambda: solvers.LsParams(
+            stochastic_params=lambda: solvers.LocalSearch(
                 prob_1_move=0.5, prob_kempe=0.2, max_improvements=60, patience=200
             ),
-            long_params=lambda: solvers.LsParams(
+            long_params=lambda: solvers.LocalSearch(
                 max_improvements=100_000, patience=100_000
             ),
-            unbounded_params=lambda: solvers.LsParams(
+            unbounded_params=lambda: solvers.LocalSearch(
                 prob_1_move=0.5,
                 prob_kempe=0.2,
                 max_improvements=None,
@@ -57,16 +57,16 @@ SLOT_IMPROVERS = [
     pytest.param(
         SlotImproverSpec(
             improve_function=solvers.improve_slots_tabu,
-            fast_params=lambda: solvers.TabuParams(
+            fast_params=lambda: solvers.TabuSearch(
                 num_iterations=25, candidate_list_size=24
             ),
-            stochastic_params=lambda: solvers.TabuParams(
+            stochastic_params=lambda: solvers.TabuSearch(
                 num_iterations=30, candidate_list_size=24
             ),
-            long_params=lambda: solvers.TabuParams(
+            long_params=lambda: solvers.TabuSearch(
                 num_iterations=100_000, candidate_list_size=32
             ),
-            unbounded_params=lambda: solvers.TabuParams(
+            unbounded_params=lambda: solvers.TabuSearch(
                 num_iterations=None, candidate_list_size=24
             ),
             expected_fast_iterations=25,
@@ -77,25 +77,25 @@ SLOT_IMPROVERS = [
     pytest.param(
         SlotImproverSpec(
             improve_function=solvers.improve_slots_sa,
-            fast_params=lambda: solvers.SaParams(
+            fast_params=lambda: solvers.SimulatedAnnealing(
                 num_iterations=1500,
                 initial_temp=50.0,
                 cooling_rate=0.995,
                 min_temp=0.01,
             ),
-            stochastic_params=lambda: solvers.SaParams(
+            stochastic_params=lambda: solvers.SimulatedAnnealing(
                 num_iterations=1500,
                 initial_temp=50.0,
                 cooling_rate=0.995,
                 min_temp=0.01,
             ),
-            long_params=lambda: solvers.SaParams(
+            long_params=lambda: solvers.SimulatedAnnealing(
                 num_iterations=10_000_000,
                 initial_temp=50.0,
                 cooling_rate=0.9999,
                 min_temp=0.01,
             ),
-            unbounded_params=lambda: solvers.SaParams(
+            unbounded_params=lambda: solvers.SimulatedAnnealing(
                 num_iterations=None,
                 initial_temp=50.0,
                 cooling_rate=0.9995,
@@ -109,16 +109,16 @@ SLOT_IMPROVERS = [
     pytest.param(
         SlotImproverSpec(
             improve_function=solvers.improve_slots_lahc,
-            fast_params=lambda: solvers.LahcParams(
+            fast_params=lambda: solvers.LateAcceptance(
                 num_iterations=1500, history_length=50
             ),
-            stochastic_params=lambda: solvers.LahcParams(
+            stochastic_params=lambda: solvers.LateAcceptance(
                 num_iterations=1500, history_length=50
             ),
-            long_params=lambda: solvers.LahcParams(
+            long_params=lambda: solvers.LateAcceptance(
                 num_iterations=10_000_000, history_length=50
             ),
-            unbounded_params=lambda: solvers.LahcParams(
+            unbounded_params=lambda: solvers.LateAcceptance(
                 num_iterations=None, history_length=50
             ),
             expected_fast_iterations=1500,
@@ -129,16 +129,16 @@ SLOT_IMPROVERS = [
     pytest.param(
         SlotImproverSpec(
             improve_function=solvers.improve_slots_gd,
-            fast_params=lambda: solvers.GdParams(
+            fast_params=lambda: solvers.GreatDeluge(
                 num_iterations=1500, initial_level_factor=1.1
             ),
-            stochastic_params=lambda: solvers.GdParams(
+            stochastic_params=lambda: solvers.GreatDeluge(
                 num_iterations=1500, initial_level_factor=1.1
             ),
-            long_params=lambda: solvers.GdParams(
+            long_params=lambda: solvers.GreatDeluge(
                 num_iterations=10_000_000, initial_level_factor=1.1
             ),
-            unbounded_params=lambda: solvers.GdParams(
+            unbounded_params=lambda: solvers.GreatDeluge(
                 num_iterations=None, initial_level_factor=1.1
             ),
             expected_fast_iterations=1500,
@@ -153,7 +153,7 @@ def _build_initial_schedule(exams, rooms, evaluation_params, seed: int = 55):
     problem = solvers.ProblemData(exams, rooms)
     initial = solvers.construct_slots(
         problem,
-        solvers.ConstructionParams(candidate_list_size=5, max_retries=20),
+        solvers.DsaturConstruction(candidate_list_size=5, max_retries=20),
         evaluation_params,
         base_seed=seed,
     )
@@ -501,12 +501,12 @@ def test_slot_improver_handles_64bit_boundary_seeds(spec, base_seed):
     [
         pytest.param(
             solvers.construct_slots,
-            lambda: solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
+            lambda: solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
             id="construct",
         ),
         pytest.param(
             solvers.solve_slots_aco,
-            lambda: solvers.AcoParams(num_iterations=3, num_ants=10),
+            lambda: solvers.AntColonyOptimization(num_iterations=3, num_ants=10),
             id="aco",
         ),
     ],
@@ -681,7 +681,7 @@ def test_slot_constructors_reject_non_callable_callback_immediately():
     with pytest.raises(TypeError, match="callable"):
         solvers.construct_slots(
             problem,
-            solvers.ConstructionParams(max_retries=None),
+            solvers.DsaturConstruction(max_retries=None),
             solvers.EvaluationParams(),
             callback=123,
         )
@@ -689,7 +689,7 @@ def test_slot_constructors_reject_non_callable_callback_immediately():
     with pytest.raises(TypeError, match="callable"):
         solvers.solve_slots_aco(
             problem,
-            solvers.AcoParams(num_iterations=None),
+            solvers.AntColonyOptimization(num_iterations=None),
             solvers.EvaluationParams(),
             callback=123,
         )

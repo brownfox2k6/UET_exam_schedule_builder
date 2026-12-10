@@ -22,6 +22,9 @@ public:
     max_retries_ = max_retries;
   }
 
+  friend auto operator==(const ConstructionParams&, const ConstructionParams&) noexcept
+      -> bool = default;
+
 private:
   // NOLINTBEGIN(*-magic-numbers)
   int candidate_list_size_ = 1;

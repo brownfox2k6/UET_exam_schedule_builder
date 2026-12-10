@@ -1,10 +1,8 @@
 #pragma once
 
-#include <cmath>
 #include <optional>
 
 #include "slots/core/move_probabilities.hpp"
-#include "utils/exception.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::great_deluge {
@@ -28,13 +26,11 @@ public:
   }
 
   void set_initial_level_factor(double initial_level_factor) {
-    if (!std::isfinite(initial_level_factor) || initial_level_factor < 1.0) {
-      throw invalid_argument(
-          "GD.initial_level_factor must be finite and >= 1.0 (got: {})", initial_level_factor
-      );
-    }
+    require_finite_at_least(initial_level_factor, 1.0, "GD.initial_level_factor");
     initial_level_factor_ = initial_level_factor;
   }
+
+  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
   // NOLINTBEGIN(*-magic-numbers)

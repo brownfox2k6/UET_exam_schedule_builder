@@ -1,11 +1,11 @@
 #pragma once
 
 #include <chrono>
-#include <cmath>
 #include <optional>
 #include <string_view>
 
 #include "utils/exception.hpp"
+#include "utils/param_validation.hpp"
 
 namespace cetp::slots {
 
@@ -19,13 +19,11 @@ public:
   [[nodiscard]] auto time_limit() const noexcept -> std::optional<double> { return time_limit_; }
 
   void set_time_limit(std::optional<double> time_limit) {
-    if (time_limit.has_value() && (!std::isfinite(*time_limit) || *time_limit <= 0.0)) {
-      throw invalid_argument(
-          "SearchBudget.time_limit must be finite and positive (got: {})", *time_limit
-      );
-    }
+    require_optional_finite_positive(time_limit, "SearchBudget.time_limit");
     time_limit_ = time_limit;
   }
+
+  friend auto operator==(const SearchBudget&, const SearchBudget&) noexcept -> bool = default;
 
 private:
   std::optional<double> time_limit_;

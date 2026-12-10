@@ -37,10 +37,10 @@ def test_sa_escapes_strict_local_minimum_where_local_search_gets_stuck():
     initial_schedule = [1, 2]
 
     for ls_params in (
-        solvers.LsParams(
+        solvers.LocalSearch(
             prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=1000
         ),
-        solvers.LsParams(
+        solvers.LocalSearch(
             prob_1_move=0.5, prob_kempe=0.25, max_improvements=100, patience=1000
         ),
     ):
@@ -54,7 +54,7 @@ def test_sa_escapes_strict_local_minimum_where_local_search_gets_stuck():
     frozen = solvers.improve_slots_sa(
         problem,
         initial_schedule,
-        solvers.SaParams(
+        solvers.SimulatedAnnealing(
             num_iterations=500,
             initial_temp=1e-6,
             cooling_rate=0.99,
@@ -73,7 +73,7 @@ def test_sa_escapes_strict_local_minimum_where_local_search_gets_stuck():
     warm = solvers.improve_slots_sa(
         problem,
         initial_schedule,
-        solvers.SaParams(
+        solvers.SimulatedAnnealing(
             num_iterations=500,
             initial_temp=20.0,
             cooling_rate=0.99,
@@ -109,7 +109,7 @@ def test_sa_respects_cooling_rate_and_min_temp_floor():
     quenched = solvers.improve_slots_sa(
         problem,
         initial_schedule,
-        solvers.SaParams(
+        solvers.SimulatedAnnealing(
             num_iterations=1000,
             initial_temp=20.0,
             cooling_rate=1e-3,
@@ -127,7 +127,7 @@ def test_sa_respects_cooling_rate_and_min_temp_floor():
     floored = solvers.improve_slots_sa(
         problem,
         initial_schedule,
-        solvers.SaParams(
+        solvers.SimulatedAnnealing(
             num_iterations=1000,
             initial_temp=20.0,
             cooling_rate=1e-3,
@@ -146,7 +146,7 @@ def test_sa_respects_cooling_rate_and_min_temp_floor():
     gradual = solvers.improve_slots_sa(
         problem,
         initial_schedule,
-        solvers.SaParams(
+        solvers.SimulatedAnnealing(
             num_iterations=1000,
             initial_temp=20.0,
             cooling_rate=0.995,
@@ -170,7 +170,7 @@ def test_sa_zero_iterations_returns_initial_schedule_without_searching():
     result = solvers.improve_slots_sa(
         problem,
         [1, 2],
-        solvers.SaParams(num_iterations=0),
+        solvers.SimulatedAnnealing(num_iterations=0),
         evaluation_params,
         base_seed=42,
     )
@@ -191,7 +191,7 @@ def test_sa_dual_budget_respects_time_limit():
     dual_budget = solvers.improve_slots_sa(
         problem,
         [1, 2, 1, 2],
-        solvers.SaParams(
+        solvers.SimulatedAnnealing(
             num_iterations=10_000_000,
             initial_temp=20.0,
             cooling_rate=0.999999,
@@ -218,7 +218,7 @@ def test_sa_auto_cooling_rate_none_escapes_local_minimum():
     result = solvers.improve_slots_sa(
         problem,
         [1, 2, 1, 2],
-        solvers.SaParams(
+        solvers.SimulatedAnnealing(
             num_iterations=1000,
             initial_temp=20.0,
             cooling_rate=None,
@@ -246,7 +246,7 @@ def test_simulated_annealing_respects_explicit_cooling_rate_with_time_limit_and_
     result = solvers.improve_slots_sa(
         problem,
         [1, 2, 1, 2],
-        solvers.SaParams(
+        solvers.SimulatedAnnealing(
             num_iterations=None,
             initial_temp=20.0,
             cooling_rate=1e-3,
@@ -267,7 +267,7 @@ def test_simulated_annealing_respects_explicit_cooling_rate_with_time_limit_and_
     zero_iterations = solvers.improve_slots_sa(
         problem,
         [1, 2, 1, 2],
-        solvers.SaParams(
+        solvers.SimulatedAnnealing(
             num_iterations=0,
             prob_1_move=1.0,
             prob_kempe=0.0,
@@ -333,7 +333,7 @@ def test_simulated_annealing_explicit_slow_cooling_not_quenched_by_time_limit():
     result = solvers.improve_slots_sa(
         problem,
         initial_schedule,
-        solvers.SaParams(
+        solvers.SimulatedAnnealing(
             num_iterations=5000,
             initial_temp=20.0,
             cooling_rate=0.99999,
@@ -366,7 +366,7 @@ def test_sa_derived_cooling_rate_does_not_underflow_on_extreme_temp_ratio():
     result = solvers.improve_slots_sa(
         problem,
         [1, 2],
-        solvers.SaParams(
+        solvers.SimulatedAnnealing(
             num_iterations=400,
             initial_temp=1e200,
             cooling_rate=None,

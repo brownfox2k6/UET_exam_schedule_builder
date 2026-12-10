@@ -29,6 +29,8 @@ public:
     patience_ = patience;
   }
 
+  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
+
 private:
   // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> max_improvements_ = 10;  // Max successful downhill moves (nullopt = unbounded)

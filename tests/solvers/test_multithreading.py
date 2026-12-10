@@ -64,7 +64,7 @@ def _measure_cpu_ratio(fn):
 )
 def test_aco_executes_across_multiple_cpu_threads(shared_problem_and_schedule):
     problem, _ = shared_problem_and_schedule
-    aco_params = solvers.AcoParams()
+    aco_params = solvers.AntColonyOptimization()
     aco_params.num_iterations = 120
     aco_params.num_ants = 48
     aco_params.num_workers = min(4, _CPU_COUNT)
@@ -151,7 +151,7 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
             ],
             [solvers.Room("R0", 10)],
         )
-        construction_params = solvers.ConstructionParams(max_retries=50_000)
+        construction_params = solvers.DsaturConstruction(max_retries=50_000)
         slot_result, ticks = measure_background_ticks_during(
             lambda: solvers.construct_slots(
                 infeasible, construction_params, evaluation_params, base_seed=42
@@ -159,7 +159,7 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         )
         assert not slot_result.found
     elif binding_name == "solve_slots_aco":
-        aco_params = solvers.AcoParams()
+        aco_params = solvers.AntColonyOptimization()
         aco_params.num_iterations = 80
         aco_params.num_ants = 32
         slot_result, ticks = measure_background_ticks_during(
@@ -169,7 +169,7 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         )
         assert slot_result.found
     elif binding_name == "improve_slots":
-        ls_params = solvers.LsParams()
+        ls_params = solvers.LocalSearch()
         ls_params.max_improvements = 50_000
         ls_params.patience = 100_000
         slot_result, ticks = measure_background_ticks_during(
@@ -179,7 +179,7 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         )
         assert slot_result.found
     elif binding_name == "improve_slots_tabu":
-        tabu_params = solvers.TabuParams(num_iterations=1_000, candidate_list_size=64)
+        tabu_params = solvers.TabuSearch(num_iterations=1_000, candidate_list_size=64)
         slot_result, ticks = measure_background_ticks_during(
             lambda: solvers.improve_slots_tabu(
                 problem, schedule, tabu_params, evaluation_params, base_seed=42
@@ -204,10 +204,10 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         total_penalty, ticks = measure_background_ticks_during(evaluate_many)
         assert total_penalty > 0.0
     else:
-        aco_params = solvers.AcoParams()
+        aco_params = solvers.AntColonyOptimization()
         aco_params.num_iterations = 40
         aco_params.num_ants = 24
-        ls_params = solvers.LsParams()
+        ls_params = solvers.LocalSearch()
         ls_params.max_improvements = 200
         ls_params.patience = 500
         room_params = solvers.RoomAssignmentParams()
@@ -242,11 +242,11 @@ def test_concurrent_python_threads_share_problem_data_deterministically(
     evaluation_params = solvers.EvaluationParams()
     seeds = [11, 22, 33, 44]
 
-    aco_params = solvers.AcoParams()
+    aco_params = solvers.AntColonyOptimization()
     aco_params.num_iterations = 4
     aco_params.num_ants = 8
 
-    ls_params = solvers.LsParams()
+    ls_params = solvers.LocalSearch()
     ls_params.max_improvements = 50
     ls_params.patience = 200
 
@@ -292,17 +292,17 @@ def test_concurrent_python_threads_share_problem_data_deterministically(
     [
         pytest.param(
             solvers.improve_slots_sa,
-            solvers.SaParams(num_iterations=30),
+            solvers.SimulatedAnnealing(num_iterations=30),
             id="simulated-annealing",
         ),
         pytest.param(
             solvers.improve_slots_lahc,
-            solvers.LahcParams(num_iterations=30),
+            solvers.LateAcceptance(num_iterations=30),
             id="late-acceptance",
         ),
         pytest.param(
             solvers.improve_slots_gd,
-            solvers.GdParams(num_iterations=30),
+            solvers.GreatDeluge(num_iterations=30),
             id="great-deluge",
         ),
     ],
@@ -330,16 +330,16 @@ def test_concurrent_metaheuristics_share_problem_data_deterministically(
     [
         pytest.param(
             solvers.construct_slots,
-            lambda: solvers.ConstructionParams(candidate_list_size=3, max_retries=20),
+            lambda: solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
             solvers.improve_slots_tabu,
-            lambda: solvers.TabuParams(num_iterations=15, candidate_list_size=24),
+            lambda: solvers.TabuSearch(num_iterations=15, candidate_list_size=24),
             id="construct_tabu",
         ),
         pytest.param(
             solvers.solve_slots_aco,
-            lambda: solvers.AcoParams(num_iterations=4, num_ants=8),
+            lambda: solvers.AntColonyOptimization(num_iterations=4, num_ants=8),
             solvers.improve_slots,
-            lambda: solvers.LsParams(max_improvements=50, patience=200),
+            lambda: solvers.LocalSearch(max_improvements=50, patience=200),
             id="aco_ls",
         ),
     ],
@@ -404,8 +404,8 @@ def test_aco_num_workers_is_deterministic_across_thread_counts(
     problem, _ = shared_problem_and_schedule
     evaluation_params = solvers.EvaluationParams()
 
-    single_worker = solvers.AcoParams(num_iterations=5, num_ants=12, num_workers=1)
-    multi_worker = solvers.AcoParams(
+    single_worker = solvers.AntColonyOptimization(num_iterations=5, num_ants=12, num_workers=1)
+    multi_worker = solvers.AntColonyOptimization(
         num_iterations=5, num_ants=12, num_workers=min(4, _CPU_COUNT)
     )
 

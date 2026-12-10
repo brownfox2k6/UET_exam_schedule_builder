@@ -1,6 +1,7 @@
 """Domain objects, solver parameters, and ProblemData preprocessing contracts."""
 
 import copy
+import json
 
 import solvers
 from tests.solvers.helpers import DAY
@@ -42,9 +43,9 @@ def test_room_initialization_and_properties():
 
 def test_solver_param_defaults_kwargs_and_copying():
     evaluation_params = solvers.EvaluationParams()
-    construction_params = solvers.ConstructionParams()
-    aco_params = solvers.AcoParams()
-    ls_params = solvers.LsParams()
+    construction_params = solvers.DsaturConstruction()
+    aco_params = solvers.AntColonyOptimization()
+    ls_params = solvers.LocalSearch()
     room_params = solvers.RoomAssignmentParams()
     budget = solvers.SearchBudget()
 
@@ -74,7 +75,7 @@ def test_solver_param_defaults_kwargs_and_copying():
     assert budget.time_limit is None
     assert not hasattr(solvers, "Hyperparams")
     assert set(solvers.__all__) >= {
-        "ConstructionParams",
+        "DsaturConstruction",
         "ProgressCallback",
         "SlotConstructor",
         "SlotImprover",
@@ -90,7 +91,7 @@ def test_solver_param_defaults_kwargs_and_copying():
     assert timed_budget.time_limit is None
 
     # Kwargs initialization and copy isolation.
-    aco_custom = solvers.AcoParams(
+    aco_custom = solvers.AntColonyOptimization(
         num_iterations=12, tau_min=2.0, tau_max=3.0, num_workers=2
     )
     aco_copy = copy.copy(aco_custom)
@@ -103,21 +104,21 @@ def test_solver_param_defaults_kwargs_and_copying():
         aco_copy.num_workers,
     ) == (12, 2.0, 3.0, 2)
 
-    assert solvers.ConstructionParams(max_retries=None).max_retries is None
-    assert solvers.AcoParams(num_iterations=None).num_iterations is None
+    assert solvers.DsaturConstruction(max_retries=None).max_retries is None
+    assert solvers.AntColonyOptimization(num_iterations=None).num_iterations is None
     assert (
-        solvers.LsParams(max_improvements=None, patience=None).max_improvements is None
+        solvers.LocalSearch(max_improvements=None, patience=None).max_improvements is None
     )
-    assert solvers.LsParams(max_improvements=None, patience=None).patience is None
-    assert solvers.TabuParams(num_iterations=None).num_iterations is None
-    assert solvers.SaParams(num_iterations=None).num_iterations is None
-    assert solvers.SaParams(num_iterations=0).num_iterations == 0
-    assert solvers.LahcParams(num_iterations=None).num_iterations is None
-    assert solvers.LahcParams(num_iterations=0).num_iterations == 0
-    assert solvers.GdParams(num_iterations=None).num_iterations is None
-    assert solvers.GdParams(num_iterations=0).num_iterations == 0
+    assert solvers.LocalSearch(max_improvements=None, patience=None).patience is None
+    assert solvers.TabuSearch(num_iterations=None).num_iterations is None
+    assert solvers.SimulatedAnnealing(num_iterations=None).num_iterations is None
+    assert solvers.SimulatedAnnealing(num_iterations=0).num_iterations == 0
+    assert solvers.LateAcceptance(num_iterations=None).num_iterations is None
+    assert solvers.LateAcceptance(num_iterations=0).num_iterations == 0
+    assert solvers.GreatDeluge(num_iterations=None).num_iterations is None
+    assert solvers.GreatDeluge(num_iterations=0).num_iterations == 0
 
-    ls_custom = solvers.LsParams(
+    ls_custom = solvers.LocalSearch(
         prob_1_move=0.2, prob_kempe=0.8, max_improvements=5, patience=20
     )
     ls_copy = copy.deepcopy(ls_custom)
@@ -134,7 +135,7 @@ def test_solver_param_defaults_kwargs_and_copying():
         20,
     )
 
-    custom_construction = solvers.ConstructionParams(
+    custom_construction = solvers.DsaturConstruction(
         candidate_list_size=3, max_retries=7
     )
     copied_construction = copy.copy(custom_construction)
@@ -157,7 +158,7 @@ def test_solver_param_defaults_kwargs_and_copying():
 
 
 def test_tabu_params_defaults_kwargs_and_copying():
-    tabu_params = solvers.TabuParams()
+    tabu_params = solvers.TabuSearch()
     assert (
         tabu_params.num_iterations,
         tabu_params.min_tenure,
@@ -166,12 +167,12 @@ def test_tabu_params_defaults_kwargs_and_copying():
         tabu_params.prob_1_move,
         tabu_params.prob_kempe,
     ) == (500, 7, 15, 64, 0.7, 0.15)
-    assert "TabuParams" in solvers.__all__
+    assert "TabuSearch" in solvers.__all__
     assert "solve_slots_tabu" not in solvers.__all__
     assert not hasattr(solvers, "solve_slots_tabu")
     assert not hasattr(tabu_params, "max_retries")
 
-    tabu_custom = solvers.TabuParams(
+    tabu_custom = solvers.TabuSearch(
         num_iterations=50,
         min_tenure=2,
         max_tenure=4,
@@ -196,7 +197,7 @@ def test_tabu_params_defaults_kwargs_and_copying():
 
 
 def test_sa_params_defaults_kwargs_and_copying():
-    sa_params = solvers.SaParams()
+    sa_params = solvers.SimulatedAnnealing()
     assert (
         sa_params.num_iterations,
         sa_params.initial_temp,
@@ -205,17 +206,17 @@ def test_sa_params_defaults_kwargs_and_copying():
         sa_params.prob_1_move,
         sa_params.prob_kempe,
     ) == (10_000, 100.0, 0.999, 1e-3, 0.7, 0.15)
-    assert {"SaParams", "improve_slots_sa"}.issubset(solvers.__all__)
+    assert {"SimulatedAnnealing", "improve_slots_sa"}.issubset(solvers.__all__)
 
     # Order-independent temperature kwargs and boundary initial_temp == min_temp.
-    low_temp = solvers.SaParams(initial_temp=0.0005, min_temp=0.0001)
+    low_temp = solvers.SimulatedAnnealing(initial_temp=0.0005, min_temp=0.0001)
     assert (low_temp.initial_temp, low_temp.min_temp) == (0.0005, 0.0001)
-    high_temp = solvers.SaParams(initial_temp=500.0, min_temp=200.0)
+    high_temp = solvers.SimulatedAnnealing(initial_temp=500.0, min_temp=200.0)
     assert (high_temp.initial_temp, high_temp.min_temp) == (500.0, 200.0)
-    equal_temp = solvers.SaParams(initial_temp=10.0, min_temp=10.0)
+    equal_temp = solvers.SimulatedAnnealing(initial_temp=10.0, min_temp=10.0)
     assert (equal_temp.initial_temp, equal_temp.min_temp) == (10.0, 10.0)
 
-    sa_custom = solvers.SaParams(
+    sa_custom = solvers.SimulatedAnnealing(
         num_iterations=250,
         initial_temp=25.0,
         cooling_rate=0.95,
@@ -240,16 +241,16 @@ def test_sa_params_defaults_kwargs_and_copying():
 
 
 def test_lahc_params_defaults_kwargs_and_copying():
-    lahc_params = solvers.LahcParams()
+    lahc_params = solvers.LateAcceptance()
     assert (
         lahc_params.num_iterations,
         lahc_params.history_length,
         lahc_params.prob_1_move,
         lahc_params.prob_kempe,
     ) == (10_000, 50, 0.7, 0.15)
-    assert {"LahcParams", "improve_slots_lahc"}.issubset(solvers.__all__)
+    assert {"LateAcceptance", "improve_slots_lahc"}.issubset(solvers.__all__)
 
-    lahc_custom = solvers.LahcParams(
+    lahc_custom = solvers.LateAcceptance(
         num_iterations=250,
         history_length=25,
         prob_1_move=0.6,
@@ -270,19 +271,19 @@ def test_lahc_params_defaults_kwargs_and_copying():
 
 
 def test_gd_params_defaults_kwargs_and_copying():
-    gd_params = solvers.GdParams()
+    gd_params = solvers.GreatDeluge()
     assert (
         gd_params.num_iterations,
         gd_params.initial_level_factor,
         gd_params.prob_1_move,
         gd_params.prob_kempe,
     ) == (10_000, 1.05, 0.7, 0.15)
-    assert {"GdParams", "improve_slots_gd"}.issubset(solvers.__all__)
+    assert {"GreatDeluge", "improve_slots_gd"}.issubset(solvers.__all__)
 
-    boundary = solvers.GdParams(initial_level_factor=1.0)
+    boundary = solvers.GreatDeluge(initial_level_factor=1.0)
     assert boundary.initial_level_factor == 1.0
 
-    gd_custom = solvers.GdParams(
+    gd_custom = solvers.GreatDeluge(
         num_iterations=250,
         initial_level_factor=1.25,
         prob_1_move=0.6,
@@ -391,8 +392,192 @@ def test_sparse_and_negative_timestamps_build_sorted_union_slots():
 
 
 def test_sa_auto_cooling_rate_none_defaults_and_copying():
-    auto_cooling_sa_params = solvers.SaParams(cooling_rate=None)
+    auto_cooling_sa_params = solvers.SimulatedAnnealing(cooling_rate=None)
     assert auto_cooling_sa_params.cooling_rate is None
     sa_copy = copy.copy(auto_cooling_sa_params)
     auto_cooling_sa_params.cooling_rate = 0.95
     assert sa_copy.cooling_rate is None
+
+
+def test_renamed_stage1_config_classes_have_no_legacy_aliases():
+    legacy_names = (
+        "ConstructionParams",
+        "AcoParams",
+        "LsParams",
+        "TabuParams",
+        "SaParams",
+        "GdParams",
+        "LahcParams",
+    )
+    for name in legacy_names:
+        assert name not in solvers.__all__
+        assert not hasattr(solvers, name)
+
+    expected_names = {
+        "DsaturConstruction",
+        "AntColonyOptimization",
+        "LocalSearch",
+        "TabuSearch",
+        "SimulatedAnnealing",
+        "GreatDeluge",
+        "LateAcceptance",
+        "EvaluationParams",
+        "RoomAssignmentParams",
+        "SearchBudget",
+    }
+    assert expected_names.issubset(solvers.__all__)
+
+
+def test_config_classes_support_repr_eq_and_json_to_dict():
+    pairs = [
+        (
+            solvers.EvaluationParams(),
+            solvers.EvaluationParams(penalty_decay_base=3.0),
+            "EvaluationParams",
+        ),
+        (
+            solvers.SearchBudget(),
+            solvers.SearchBudget(time_limit=1.5),
+            "SearchBudget",
+        ),
+        (
+            solvers.DsaturConstruction(),
+            solvers.DsaturConstruction(candidate_list_size=3, max_retries=None),
+            "DsaturConstruction",
+        ),
+        (
+            solvers.AntColonyOptimization(),
+            solvers.AntColonyOptimization(num_iterations=25, tau_min=0.05, tau_max=2.0),
+            "AntColonyOptimization",
+        ),
+        (
+            solvers.LocalSearch(),
+            solvers.LocalSearch(prob_1_move=0.6, prob_kempe=0.2, max_improvements=5),
+            "LocalSearch",
+        ),
+        (
+            solvers.TabuSearch(),
+            solvers.TabuSearch(num_iterations=100, min_tenure=3, max_tenure=9),
+            "TabuSearch",
+        ),
+        (
+            solvers.SimulatedAnnealing(),
+            solvers.SimulatedAnnealing(initial_temp=50.0, min_temp=0.1, cooling_rate=None),
+            "SimulatedAnnealing",
+        ),
+        (
+            solvers.LateAcceptance(),
+            solvers.LateAcceptance(num_iterations=200, history_length=20),
+            "LateAcceptance",
+        ),
+        (
+            solvers.GreatDeluge(),
+            solvers.GreatDeluge(num_iterations=200, initial_level_factor=1.2),
+            "GreatDeluge",
+        ),
+        (
+            solvers.RoomAssignmentParams(),
+            solvers.RoomAssignmentParams(slot_time_limit=2.5, num_workers=2),
+            "RoomAssignmentParams",
+        ),
+    ]
+
+    for default_config, custom_config, class_name in pairs:
+        assert default_config == copy.copy(default_config)
+        assert custom_config == copy.deepcopy(custom_config)
+        assert default_config != custom_config
+        assert default_config != "not-a-config"
+
+        rendered = repr(custom_config)
+        assert rendered.startswith(f"{class_name}(")
+        assert rendered.endswith(")")
+
+        as_dict = custom_config.to_dict()
+        assert isinstance(as_dict, dict)
+        assert json.loads(json.dumps(as_dict, allow_nan=False)) == as_dict
+
+    assert solvers.DsaturConstruction() != solvers.SearchBudget()
+
+
+def test_result_types_support_repr_eq_and_json_to_dict():
+    point = solvers.ProgressPoint(elapsed_seconds=0.25, penalty=12.5)
+    same_point = solvers.ProgressPoint(elapsed_seconds=0.25, penalty=12.5)
+    other_point = solvers.ProgressPoint(elapsed_seconds=0.5, penalty=8.0)
+
+    assert point == same_point
+    assert point != other_point
+    assert point != "not-a-point"
+    assert repr(point) == "ProgressPoint(elapsed_seconds=0.25, penalty=12.5)"
+    assert point.to_dict() == {"elapsed_seconds": 0.25, "penalty": 12.5}
+    assert json.loads(json.dumps(point.to_dict(), allow_nan=False)) == point.to_dict()
+
+    default_point = solvers.ProgressPoint()
+    assert default_point.to_dict() == {"elapsed_seconds": 0.0, "penalty": None}
+    assert json.loads(json.dumps(default_point.to_dict(), allow_nan=False)) == (
+        default_point.to_dict()
+    )
+
+    empty_result = solvers.SlotResult()
+    assert empty_result == solvers.SlotResult()
+    assert empty_result.to_dict()["found"] is False
+    assert empty_result.to_dict()["penalty"] is None
+    assert json.loads(json.dumps(empty_result.to_dict(), allow_nan=False)) == (
+        empty_result.to_dict()
+    )
+
+    found_result = solvers.SlotResult(
+        schedule=[0, 1],
+        penalty=4.5,
+        elapsed_seconds=0.1,
+        iterations=10,
+        stopped_early=True,
+        history=[point],
+    )
+    assert found_result != empty_result
+    assert found_result == solvers.SlotResult(
+        schedule=[0, 1],
+        penalty=4.5,
+        elapsed_seconds=0.1,
+        iterations=10,
+        stopped_early=True,
+        history=[same_point],
+    )
+    assert repr(found_result).startswith("SlotResult(")
+    found_dict = found_result.to_dict()
+    assert found_dict == {
+        "found": True,
+        "schedule": [0, 1],
+        "penalty": 4.5,
+        "elapsed_seconds": 0.1,
+        "iterations": 10,
+        "stopped_early": True,
+        "history": [{"elapsed_seconds": 0.25, "penalty": 12.5}],
+    }
+    assert json.loads(json.dumps(found_dict, allow_nan=False)) == found_dict
+
+    section = solvers.ExamSection("S0", ["a", "b"], ["R0"])
+    exam = solvers.Exam("E0", 3, [section], [0])
+    problem = solvers.ProblemData([exam], [solvers.Room("R0", 10, "Main")])
+    assignment = solvers.assign_rooms(problem, [0])
+
+    infeasible_problem = solvers.ProblemData(
+        [solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a", "b"], ["R0"])], [0])],
+        [solvers.Room("R0", 1, "Main")],
+    )
+    infeasible_assignment = solvers.assign_rooms(infeasible_problem, [0])
+
+    assert assignment == assignment
+    assert assignment != infeasible_assignment
+    assert assignment != found_result
+    assert repr(assignment).startswith("RoomAssignment(")
+    assignment_dict = assignment.to_dict()
+    assert assignment_dict["found"] is True
+    assert assignment_dict["status"] in ("OPTIMAL", "FEASIBLE")
+    assert assignment_dict["room_count"] == 1
+    assert assignment_dict["rooms_by_section"] == [[0]]
+    assert json.loads(json.dumps(assignment_dict, allow_nan=False)) == assignment_dict
+
+    infeasible_dict = infeasible_assignment.to_dict()
+    assert infeasible_dict["found"] is False
+    assert infeasible_dict["status"] == "INFEASIBLE"
+    assert json.loads(json.dumps(infeasible_dict, allow_nan=False)) == infeasible_dict

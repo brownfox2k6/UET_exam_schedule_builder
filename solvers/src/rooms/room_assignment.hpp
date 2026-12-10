@@ -39,6 +39,8 @@ struct RoomAssignment {
     }
     return rooms_by_section[section];
   }
+
+  friend auto operator==(const RoomAssignment&, const RoomAssignment&) -> bool = default;
 };  // struct RoomAssignment
 
 }  // namespace cetp::rooms

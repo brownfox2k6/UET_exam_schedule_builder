@@ -54,6 +54,9 @@ struct MoveProbabilities {
     prob_1_move = new_prob_1_move;
     prob_kempe = new_prob_kempe;
   }
+
+  friend auto operator==(const MoveProbabilities&, const MoveProbabilities&) noexcept
+      -> bool = default;
 };
 
 inline constexpr double DEFAULT_TRAJECTORY_PROB_1_MOVE = 0.7;
@@ -87,6 +90,9 @@ public:
   void set_move_probs(double prob_1_move, double prob_kempe) {
     move_probabilities_.set_both(prob_1_move, prob_kempe, owner_label_);
   }
+
+  friend auto operator==(const TrajectoryMoveParams&, const TrajectoryMoveParams&) noexcept
+      -> bool = default;
 
 protected:
   constexpr TrajectoryMoveParams(std::string_view owner_label, MoveProbabilities defaults) noexcept

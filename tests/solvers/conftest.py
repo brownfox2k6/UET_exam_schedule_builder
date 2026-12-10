@@ -9,13 +9,13 @@ import solvers
 
 @pytest.fixture
 def large_problem_data():
-    aco = solvers.AcoParams()
+    aco = solvers.AntColonyOptimization()
     aco.num_ants = 200
     aco.num_iterations = 15
     hp = SimpleNamespace(
         eval=solvers.EvaluationParams(),
         aco=aco,
-        ls=solvers.LsParams(),
+        ls=solvers.LocalSearch(),
         room_assignment=solvers.RoomAssignmentParams(),
     )
 
