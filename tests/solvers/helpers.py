@@ -4,6 +4,7 @@ import subprocess
 import sys
 import textwrap
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
@@ -173,7 +174,7 @@ def measure_background_ticks_during(
         assert started.wait(timeout=2.0)
         # Wait until the counter thread is actively executing Python bytecode before timing.
         while ticks == 0:
-            pass
+            time.sleep(0.001)
         ticks_before = ticks
         result = operation()
         ticks_after = ticks
