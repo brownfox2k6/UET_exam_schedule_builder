@@ -216,11 +216,9 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         timetable, ticks = measure_background_ticks_during(
             lambda: solvers.solve_timetable(
                 problem,
-                solvers.construct_slots,
                 aco_params,
                 evaluation_params,
-                improver=solvers.improve_slots,
-                improver_params=ls_params,
+                improver=ls_params,
                 room_params=room_params,
                 base_seed=42,
             )
@@ -326,29 +324,23 @@ def test_concurrent_metaheuristics_share_problem_data_deterministically(
 
 
 @pytest.mark.parametrize(
-    ("slot_constructor", "make_slot_params", "improver", "make_improver_params"),
+    ("make_constructor", "make_improver"),
     [
         pytest.param(
-            solvers.construct_slots,
             lambda: solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
-            solvers.improve_slots,
             lambda: solvers.TabuSearch(num_iterations=15, candidate_list_size=24),
             id="construct_tabu",
         ),
         pytest.param(
-            solvers.construct_slots,
             lambda: solvers.AntColonyOptimization(num_iterations=4, num_ants=8),
-            solvers.improve_slots,
             lambda: solvers.LocalSearch(max_improvements=50, patience=200),
             id="aco_ls",
         ),
     ],
 )
 def test_concurrent_solve_timetable_pipelines_are_deterministic(
-    slot_constructor,
-    make_slot_params,
-    improver,
-    make_improver_params,
+    make_constructor,
+    make_improver,
     shared_problem_and_schedule,
 ):
     problem, _ = shared_problem_and_schedule
@@ -356,18 +348,16 @@ def test_concurrent_solve_timetable_pipelines_are_deterministic(
     room_params = solvers.RoomAssignmentParams()
     room_params.num_workers = 2
     seeds = [11, 22, 33, 44]
-    slot_params = make_slot_params()
-    improver_params = make_improver_params()
+    constructor = make_constructor()
+    improver = make_improver()
 
     def run_pipeline(seed: int):
         events: list[tuple[int, float]] = []
         timetable = solvers.solve_timetable(
             problem,
-            slot_constructor,
-            slot_params,
+            constructor,
             evaluation_params,
             improver=improver,
-            improver_params=improver_params,
             room_params=room_params,
             base_seed=seed,
             callback=lambda iteration, _elapsed, best: events.append((iteration, best)),

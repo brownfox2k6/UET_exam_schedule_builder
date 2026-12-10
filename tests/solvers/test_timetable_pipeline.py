@@ -1,11 +1,13 @@
-"""End-to-end Python solve_timetable pipeline and cross-stage integration contracts."""
+"""Python solve_slots / solve_timetable pipeline and cross-stage contracts."""
 
+import time
 from math import inf
 from typing import Any, cast
 
 import pytest
 
 import solvers
+from solvers import pipeline
 from tests.solvers.helpers import (
     DAY,
     TIMESTAMPS,
@@ -23,11 +25,9 @@ from tests.solvers.helpers import (
 def _run_aco_pipeline(problem, params, *, budget=None, base_seed=42, callback=None):
     return solvers.solve_timetable(
         problem,
-        solvers.construct_slots,
         params.aco,
         params.eval,
-        improver=solvers.improve_slots,
-        improver_params=params.ls,
+        improver=params.ls,
         room_params=params.room_assignment,
         budget=budget,
         base_seed=base_seed,
@@ -124,7 +124,6 @@ def test_pipeline_zero_callback_result_cancels_like_native_callback():
     )
     timetable = solvers.solve_timetable(
         problem,
-        solvers.construct_slots,
         solvers.AntColonyOptimization(num_iterations=5, num_ants=1),
         solvers.EvaluationParams(),
         callback=cast(solvers.ProgressCallback, lambda *_: 0),
@@ -173,33 +172,35 @@ def test_pipeline_cancellation_during_local_search_stops_early_and_assigns_rooms
 
 
 @pytest.mark.parametrize(
-    ("constructor_kind", "improver_kind", "slot_limit", "improver_iterations"),
+    ("constructor", "improver", "slot_limit", "improver_iterations"),
     [
-        ("aco", "local_search", 2, 100_000),
-        ("construct", "tabu", 1, 100_000),
+        pytest.param(
+            solvers.AntColonyOptimization(num_iterations=3, num_ants=10),
+            solvers.LocalSearch(max_improvements=100_000, patience=100_000),
+            2,
+            100_000,
+            id="aco_local_search",
+        ),
+        pytest.param(
+            solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
+            solvers.TabuSearch(num_iterations=100_000, candidate_list_size=24),
+            1,
+            100_000,
+            id="dsatur_tabu",
+        ),
     ],
 )
 def test_pipeline_respects_separate_improver_budget(
-    constructor_kind, improver_kind, slot_limit, improver_iterations, large_problem_data
+    constructor, improver, slot_limit, improver_iterations, large_problem_data
 ):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
-    slot_constructor, slot_params, improver, improver_params = _make_stage_components(
-        constructor_kind, improver_kind
-    )
-    if improver_kind == "local_search":
-        improver_params.max_improvements = improver_iterations
-        improver_params.patience = improver_iterations
-    else:
-        improver_params.num_iterations = improver_iterations
 
     timetable = solvers.solve_timetable(
         problem,
-        slot_constructor,
-        slot_params,
+        constructor,
         helper_params.eval,
         improver=improver,
-        improver_params=improver_params,
         room_params=helper_params.room_assignment,
         improver_budget=solvers.SearchBudget(time_limit=1e-4),
         base_seed=42,
@@ -454,11 +455,9 @@ def test_pipeline_merges_primary_and_local_search_telemetry(large_problem_data):
 
     merged = solvers.solve_timetable(
         problem,
-        solvers.construct_slots,
         hp.aco,
         hp.eval,
-        improver=solvers.improve_slots,
-        improver_params=hp.ls,
+        improver=hp.ls,
         room_params=hp.room_assignment,
         base_seed=77,
         callback=track,
@@ -505,7 +504,6 @@ def test_pipeline_snapshots_slot_params_inside_callback():
 
     result = solvers.solve_timetable(
         problem,
-        solvers.construct_slots,
         aco,
         solvers.EvaluationParams(),
         callback=mutate_slot_params,
@@ -611,7 +609,6 @@ def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(large_proble
 
     infeasible_timetable = solvers.solve_timetable(
         problem,
-        solvers.construct_slots,
         params.aco,
         params.eval,
         room_params=params.room_assignment,
@@ -631,7 +628,6 @@ def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(large_proble
     tiny_rooms = solvers.RoomAssignmentParams(slot_time_limit=1e-300)
     timeout_timetable = solvers.solve_timetable(
         ok_problem,
-        solvers.construct_slots,
         params.aco,
         params.eval,
         room_params=tiny_rooms,
@@ -732,31 +728,7 @@ def test_construct_then_tabu_improve_and_assign_rooms_pipeline(large_problem_dat
     )
 
 
-def _make_stage_components(
-    constructor_kind: str, improver_kind: str
-) -> tuple[solvers.SlotConstructor[Any], Any, solvers.SlotImprover[Any], Any]:
-    slot_constructor: solvers.SlotConstructor[Any]
-    slot_params: Any
-    if constructor_kind == "construct":
-        slot_constructor = solvers.construct_slots
-        slot_params = solvers.DsaturConstruction(candidate_list_size=3, max_retries=20)
-    else:
-        slot_constructor = solvers.construct_slots
-        slot_params = solvers.AntColonyOptimization(num_iterations=3, num_ants=10)
-
-    improver: solvers.SlotImprover[Any]
-    improver_params: Any
-    if improver_kind == "local_search":
-        improver = solvers.improve_slots
-        improver_params = solvers.LocalSearch(max_improvements=40, patience=120)
-    else:
-        improver = solvers.improve_slots
-        improver_params = solvers.TabuSearch(num_iterations=15, candidate_list_size=24)
-
-    return slot_constructor, slot_params, improver, improver_params
-
-
-def test_constructor_bindings_accept_default_parameters():
+def test_constructor_bindings_and_pipeline_accept_default_parameters():
     exams = [
         make_exam(0, 4, ["R0", "R1"], [0, DAY]),
         make_exam(1, 4, ["R0", "R1"], [0, DAY]),
@@ -786,37 +758,111 @@ def test_constructor_bindings_accept_default_parameters():
     )
     assert tabu_default.found
 
-    timetable_default = solvers.solve_timetable(
-        problem,
-        solvers.construct_slots,
-        improver=solvers.improve_slots,
-        improver_params=solvers.TabuSearch(),
-    )
+    slots_default = solvers.solve_slots(problem)
+    assert slots_default.found
+    assert slots_default.schedule == constructed_default.schedule
+    assert slots_default.penalty == constructed_default.penalty
+
+    timetable_default = solvers.solve_timetable(problem, improver=solvers.TabuSearch())
     assert timetable_default.slots.found
     assert timetable_default.rooms is not None
     assert timetable_default.rooms.status == Status.OPTIMAL
 
 
-@pytest.mark.parametrize("constructor_kind", ["construct", "aco"])
-@pytest.mark.parametrize("improver_kind", ["local_search", "tabu"])
-def test_solve_timetable_composes_all_constructors_and_improvers(
-    constructor_kind, improver_kind, large_problem_data
+def test_solve_slots_skips_room_assignment_and_dispatches_configs(
+    monkeypatch, large_problem_data
 ):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
-    slot_constructor, slot_params, improver, improver_params = _make_stage_components(
-        constructor_kind, improver_kind
-    )
-    seed = 77
 
-    stage_1a = slot_constructor(
-        problem, slot_params, helper_params.eval, base_seed=seed
+    def fail_assign_rooms(*_args, **_kwargs):
+        raise AssertionError("solve_slots must not invoke assign_rooms")
+
+    monkeypatch.setattr(pipeline, "assign_rooms", fail_assign_rooms)
+
+    stage_1a = solvers.construct_slots(
+        problem,
+        solvers.AntColonyOptimization(num_iterations=3, num_ants=10),
+        helper_params.eval,
+        base_seed=77,
     )
-    assert stage_1a.found
-    stage_1b = improver(
+    stage_1b = solvers.improve_slots(
         problem,
         stage_1a.schedule,
-        improver_params,
+        solvers.SimulatedAnnealing(num_iterations=200),
+        helper_params.eval,
+        base_seed=77,
+    )
+
+    result = solvers.solve_slots(
+        problem,
+        solvers.AntColonyOptimization(num_iterations=3, num_ants=10),
+        helper_params.eval,
+        improver=solvers.SimulatedAnnealing(num_iterations=200),
+        base_seed=77,
+    )
+    assert isinstance(result, solvers.SlotResult)
+    assert result.found
+    assert result.schedule == stage_1b.schedule
+    assert result.penalty == stage_1b.penalty
+    assert result.iterations == stage_1a.iterations + stage_1b.iterations
+
+
+@pytest.mark.parametrize(
+    "make_constructor",
+    [
+        pytest.param(
+            lambda: solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
+            id="dsatur",
+        ),
+        pytest.param(
+            lambda: solvers.AntColonyOptimization(num_iterations=3, num_ants=10),
+            id="ant_colony",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "make_improver",
+    [
+        pytest.param(
+            lambda: solvers.LocalSearch(max_improvements=40, patience=120),
+            id="local_search",
+        ),
+        pytest.param(
+            lambda: solvers.TabuSearch(num_iterations=15, candidate_list_size=24),
+            id="tabu_search",
+        ),
+        pytest.param(
+            lambda: solvers.SimulatedAnnealing(num_iterations=100),
+            id="simulated_annealing",
+        ),
+        pytest.param(
+            lambda: solvers.LateAcceptance(num_iterations=100, history_length=20),
+            id="late_acceptance",
+        ),
+        pytest.param(
+            lambda: solvers.GreatDeluge(num_iterations=100, initial_level_factor=1.1),
+            id="great_deluge",
+        ),
+    ],
+)
+def test_solve_timetable_composes_all_constructors_and_improvers(
+    make_constructor, make_improver, large_problem_data
+):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    constructor = make_constructor()
+    improver = make_improver()
+    seed = 77
+
+    stage_1a = solvers.construct_slots(
+        problem, constructor, helper_params.eval, base_seed=seed
+    )
+    assert stage_1a.found
+    stage_1b = solvers.improve_slots(
+        problem,
+        stage_1a.schedule,
+        improver,
         helper_params.eval,
         base_seed=seed,
     )
@@ -828,11 +874,9 @@ def test_solve_timetable_composes_all_constructors_and_improvers(
     events = []
     timetable = solvers.solve_timetable(
         problem,
-        slot_constructor,
-        slot_params,
+        constructor,
         helper_params.eval,
         improver=improver,
-        improver_params=improver_params,
         room_params=helper_params.room_assignment,
         base_seed=seed,
         callback=lambda iteration, elapsed, penalty: events.append(
@@ -896,13 +940,24 @@ def test_solve_timetable_composes_all_constructors_and_improvers(
     )
 
 
-@pytest.mark.parametrize("improver_kind", ["local_search", "tabu"])
+@pytest.mark.parametrize(
+    "make_improver",
+    [
+        pytest.param(
+            lambda: solvers.LocalSearch(max_improvements=40, patience=120),
+            id="local_search",
+        ),
+        pytest.param(
+            lambda: solvers.TabuSearch(num_iterations=15, candidate_list_size=24),
+            id="tabu_search",
+        ),
+    ],
+)
 def test_pipeline_stage_1a_cancellation_skips_improver_and_assigns_rooms(
-    improver_kind, large_problem_data
+    make_improver, large_problem_data
 ):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
-    _, _, improver, improver_params = _make_stage_components("construct", improver_kind)
     seen_iterations = []
 
     def cancel_after_first(iteration, _elapsed, _penalty):
@@ -911,11 +966,9 @@ def test_pipeline_stage_1a_cancellation_skips_improver_and_assigns_rooms(
 
     timetable = solvers.solve_timetable(
         problem,
-        solvers.construct_slots,
         solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
         helper_params.eval,
-        improver=improver,
-        improver_params=improver_params,
+        improver=make_improver(),
         room_params=helper_params.room_assignment,
         base_seed=42,
         callback=cancel_after_first,
@@ -942,11 +995,9 @@ def test_pipeline_cancellation_during_tabu_improver_assigns_rooms(large_problem_
 
     timetable = solvers.solve_timetable(
         problem,
-        solvers.construct_slots,
         solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
         helper_params.eval,
-        improver=solvers.improve_slots,
-        improver_params=tabu_params,
+        improver=tabu_params,
         room_params=helper_params.room_assignment,
         base_seed=42,
         callback=cancel_inside_tabu,
@@ -974,11 +1025,9 @@ def test_pipeline_snapshots_improver_params_before_stage_1b(large_problem_data):
 
     timetable = solvers.solve_timetable(
         problem,
-        solvers.construct_slots,
         solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
         helper_params.eval,
-        improver=solvers.improve_slots,
-        improver_params=tabu_params,
+        improver=tabu_params,
         room_params=helper_params.room_assignment,
         base_seed=42,
         callback=mutate_improver_params,
@@ -988,110 +1037,65 @@ def test_pipeline_snapshots_improver_params_before_stage_1b(large_problem_data):
     assert timetable.slots.iterations == 1 + 5
 
 
-def test_solve_timetable_rejects_improver_options_without_improver():
+def test_pipeline_validates_stage_configs_and_improver_budget():
     exam = make_exam(0, 4, ["R0"], [0])
     problem = make_problem([exam], [10])
 
-    with pytest.raises(ValueError, match="require an improver callable"):
-        solvers.solve_timetable(
+    with pytest.raises(ValueError, match="improver_budget requires an improver config"):
+        solvers.solve_slots(
             problem,
-            solvers.construct_slots,
-            improver_params=solvers.TabuSearch(),
-        )
-
-    with pytest.raises(ValueError, match="require an improver callable"):
-        solvers.solve_timetable(
-            problem,
-            solvers.construct_slots,
             improver_budget=solvers.SearchBudget(time_limit=1.0),
         )
 
-
-def test_solve_timetable_with_custom_python_constructor_and_improver():
-    exams = [
-        make_exam(0, 4, ["R0"], [0, DAY]),
-        make_exam(1, 4, ["R0"], [0, DAY]),
-    ]
-    problem = make_problem(exams, [10])
-    call_log: list[tuple[object, ...]] = []
-
-    def custom_constructor(
-        target_problem,
-        params="default-constructor",
-        evaluation_params=None,
-        *,
-        budget=None,
-        base_seed=42,
-        callback=None,
-    ):
-        call_log.append(("constructor", params, base_seed))
-        if callback is not None:
-            callback(1, 0.05, 10.0)
-        return solvers.SlotResult(
-            schedule=[0, 1],
-            penalty=10.0,
-            elapsed_seconds=0.10,
-            iterations=1,
-            stopped_early=False,
-            history=[solvers.ProgressPoint(elapsed_seconds=0.05, penalty=10.0)],
+    with pytest.raises(ValueError, match="improver_budget requires an improver config"):
+        solvers.solve_timetable(
+            problem,
+            improver_budget=solvers.SearchBudget(time_limit=1.0),
         )
 
-    def custom_improver(
-        target_problem,
-        schedule,
-        params="default-improver",
-        evaluation_params=None,
-        *,
-        budget=None,
-        base_seed=42,
-        callback=None,
-    ):
-        call_log.append(("improver", list(schedule), params, base_seed))
-        if callback is not None:
-            callback(1, 0.02, 10.0)
-            callback(2, 0.04, 4.0)
-        return solvers.SlotResult(
-            schedule=[0, 1],
-            penalty=4.0,
-            elapsed_seconds=0.05,
-            iterations=2,
-            stopped_early=False,
-            history=[
-                solvers.ProgressPoint(elapsed_seconds=0.02, penalty=10.0),
-                solvers.ProgressPoint(elapsed_seconds=0.04, penalty=4.0),
-            ],
-        )
+    with pytest.raises(TypeError, match="constructor must be a Stage-1a config"):
+        solvers.solve_slots(problem, cast(Any, solvers.TabuSearch()))
 
-    events = []
-    timetable = solvers.solve_timetable(
+    with pytest.raises(TypeError, match="improver must be a Stage-1b config"):
+        solvers.solve_slots(problem, improver=cast(Any, solvers.DsaturConstruction()))
+
+
+def test_solve_slots_respects_independent_stage_budgets(large_problem_data):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+
+    def exhaust_stage_1a_budget(iteration, _elapsed, _penalty):
+        if iteration == 1:
+            time.sleep(0.06)
+
+    # Stage-1a exhausts its 50ms budget after iteration 1 while generous improver_budget
+    # still lets Stage-1b run all 5 iterations independently.
+    stage_1a_capped = solvers.solve_slots(
         problem,
-        custom_constructor,
-        "custom-slot-params",
-        improver=custom_improver,
-        improver_params="custom-improver-params",
-        base_seed=99,
-        callback=lambda iteration, elapsed, penalty: events.append(
-            (iteration, elapsed, penalty)
-        ),
+        solvers.AntColonyOptimization(num_iterations=10_000, num_ants=4),
+        helper_params.eval,
+        improver=solvers.TabuSearch(num_iterations=5, candidate_list_size=16),
+        budget=solvers.SearchBudget(time_limit=0.05),
+        improver_budget=solvers.SearchBudget(time_limit=5.0),
+        base_seed=42,
+        callback=exhaust_stage_1a_budget,
     )
+    assert stage_1a_capped.found
+    assert stage_1a_capped.stopped_early
+    assert stage_1a_capped.iterations == 1 + 5
+    assert_valid_schedule(problem, exams, stage_1a_capped.schedule)
 
-    assert call_log == [
-        ("constructor", "custom-slot-params", 99),
-        ("improver", [0, 1], "custom-improver-params", 99),
-    ]
-    assert timetable.slots.iterations == 3
-    assert timetable.slots.elapsed_seconds == pytest.approx(0.15)
-    history_points = [
-        (point.elapsed_seconds, point.penalty) for point in timetable.slots.history
-    ]
-    assert history_points == [
-        (pytest.approx(0.05), 10.0),
-        (pytest.approx(0.14), 4.0),
-    ]
-    assert events == [
-        (1, pytest.approx(0.05), 10.0),
-        (2, pytest.approx(0.12), 10.0),
-        (3, pytest.approx(0.14), 4.0),
-    ]
-    assert timetable.rooms is not None
-    assert timetable.rooms.status == Status.OPTIMAL
+    # Generous Stage-1a budget completes ACO while tight improver_budget caps Stage-1b.
+    stage_1b_capped = solvers.solve_slots(
+        problem,
+        solvers.AntColonyOptimization(num_iterations=2, num_ants=6),
+        helper_params.eval,
+        improver=solvers.TabuSearch(num_iterations=100_000, candidate_list_size=24),
+        budget=solvers.SearchBudget(time_limit=5.0),
+        improver_budget=solvers.SearchBudget(time_limit=1e-4),
+        base_seed=42,
+    )
+    assert stage_1b_capped.found
+    assert stage_1b_capped.stopped_early
+    assert 2 <= stage_1b_capped.iterations < 2 + 100_000
+    assert_valid_schedule(problem, exams, stage_1b_capped.schedule)

@@ -12,7 +12,6 @@ from tests.solvers.helpers import DAY, assert_valid_schedule, compute_exact_pena
 
 @dataclass(frozen=True)
 class SlotSolverSpec:
-    solve_fn: object
     fast_params: object
     multi_iteration_params: object
     long_params: object
@@ -35,7 +34,6 @@ def _make_aco_params(num_iterations=15, num_ants=20, **overrides):
 SLOT_SOLVERS = [
     pytest.param(
         SlotSolverSpec(
-            solve_fn=solvers.construct_slots,
             fast_params=lambda: solvers.AntColonyOptimization(num_iterations=4, num_ants=12),
             multi_iteration_params=lambda: solvers.AntColonyOptimization(
                 num_iterations=6, num_ants=15
@@ -51,7 +49,6 @@ SLOT_SOLVERS = [
     ),
     pytest.param(
         SlotSolverSpec(
-            solve_fn=solvers.construct_slots,
             fast_params=lambda: solvers.DsaturConstruction(
                 candidate_list_size=1, max_retries=10
             ),
@@ -82,7 +79,7 @@ def test_slot_solver_valid_schedule_and_exact_penalty(spec, large_problem_data):
     exams, _, rooms, hp = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
 
-    result = spec.solve_fn(problem, spec.fast_params(), hp.eval, base_seed=777)
+    result = solvers.construct_slots(problem, spec.fast_params(), hp.eval, base_seed=777)
     assert result.found
     assert result.iterations >= 1
     assert result.elapsed_seconds >= 0.0
@@ -100,8 +97,8 @@ def test_slot_solver_determinism_without_time_limit(spec, large_problem_data):
     problem = solvers.ProblemData(exams, rooms)
     params = spec.fast_params()
 
-    result_a = spec.solve_fn(problem, params, hp.eval, base_seed=12345)
-    result_b = spec.solve_fn(problem, params, hp.eval, base_seed=12345)
+    result_a = solvers.construct_slots(problem, params, hp.eval, base_seed=12345)
+    result_b = solvers.construct_slots(problem, params, hp.eval, base_seed=12345)
 
     assert result_a.found and result_b.found
     assert result_a.penalty == result_b.penalty
@@ -117,8 +114,8 @@ def test_slot_solver_stochasticity_with_different_seeds(spec, large_problem_data
     problem = solvers.ProblemData(exams, rooms)
     params = spec.multi_iteration_params()
 
-    result_a = spec.solve_fn(problem, params, hp.eval, base_seed=111)
-    result_b = spec.solve_fn(problem, params, hp.eval, base_seed=222)
+    result_a = solvers.construct_slots(problem, params, hp.eval, base_seed=111)
+    result_b = solvers.construct_slots(problem, params, hp.eval, base_seed=222)
 
     assert result_a.found and result_b.found
     assert (result_a.penalty, result_a.schedule) != (
@@ -137,7 +134,7 @@ def test_slot_solver_history_is_monotone_and_matches_result(spec, large_problem_
     def python_callback(iteration, elapsed, best_cost):
         callback_events.append((iteration, elapsed, best_cost))
 
-    result = spec.solve_fn(
+    result = solvers.construct_slots(
         problem, params, hp.eval, base_seed=999, callback=python_callback
     )
 
@@ -177,7 +174,7 @@ def test_slot_solver_respects_time_budget(spec, large_problem_data):
     params = spec.long_params()
     budget = solvers.SearchBudget(time_limit=1e-4)
 
-    result = spec.solve_fn(
+    result = solvers.construct_slots(
         problem, params, evaluation_params, budget=budget, base_seed=42
     )
     assert result.stopped_early
@@ -196,7 +193,7 @@ def test_slot_solver_callback_cancellation_and_none_return(spec, large_problem_d
         seen_continue.append(iteration)
         return None
 
-    full = spec.solve_fn(
+    full = solvers.construct_slots(
         problem, params, hp.eval, base_seed=7, callback=continue_callback
     )
     assert not full.stopped_early
@@ -221,7 +218,7 @@ def test_slot_solver_callback_cancellation_and_none_return(spec, large_problem_d
             seen_cancel.append(iteration)
             return iteration < 2
 
-        cancelled = spec.solve_fn(
+        cancelled = solvers.construct_slots(
             infeasible,
             solvers.DsaturConstruction(max_retries=5),
             hp.eval,
@@ -240,7 +237,7 @@ def test_slot_solver_callback_cancellation_and_none_return(spec, large_problem_d
         seen_cancel.append(iteration)
         return iteration < 2
 
-    cancelled = spec.solve_fn(
+    cancelled = solvers.construct_slots(
         problem, params, hp.eval, base_seed=7, callback=cancel_callback
     )
     assert cancelled.stopped_early
@@ -261,9 +258,9 @@ def test_slot_solver_callback_exception_propagates_and_remains_reusable(spec):
         raise RuntimeError("callback failed")
 
     with pytest.raises(RuntimeError, match="callback failed"):
-        spec.solve_fn(problem, params, evaluation_params, callback=failing_callback)
+        solvers.construct_slots(problem, params, evaluation_params, callback=failing_callback)
 
-    recovered = spec.solve_fn(problem, params, evaluation_params)
+    recovered = solvers.construct_slots(problem, params, evaluation_params)
     assert recovered.found
     assert recovered.schedule == [0]
 
@@ -302,7 +299,7 @@ def test_slot_solver_reports_not_found_on_infeasible_problems(spec, case):
     params = spec.infeasible_params()
     progress = []
 
-    result = spec.solve_fn(
+    result = solvers.construct_slots(
         problem,
         params,
         solvers.EvaluationParams(),
@@ -342,8 +339,8 @@ def test_slot_solver_handles_64bit_boundary_seeds(spec, base_seed):
     params = spec.fast_params()
     evaluation_params = solvers.EvaluationParams()
 
-    first = spec.solve_fn(problem, params, evaluation_params, base_seed=base_seed)
-    second = spec.solve_fn(problem, params, evaluation_params, base_seed=base_seed)
+    first = solvers.construct_slots(problem, params, evaluation_params, base_seed=base_seed)
+    second = solvers.construct_slots(problem, params, evaluation_params, base_seed=base_seed)
     assert (
         first.found
         and first.schedule == second.schedule

@@ -21,7 +21,6 @@ from tests.solvers.helpers import (
 class SlotImproverSpec:
     """Declarative test specification registered in `SLOT_IMPROVERS`."""
 
-    improve_function: solvers.SlotImprover[Any]
     fast_params: Callable[[], Any]
     stochastic_params: Callable[[], Any]
     long_params: Callable[[], Any]
@@ -33,7 +32,6 @@ class SlotImproverSpec:
 SLOT_IMPROVERS = [
     pytest.param(
         SlotImproverSpec(
-            improve_function=solvers.improve_slots,
             fast_params=lambda: solvers.LocalSearch(
                 prob_1_move=0.5, prob_kempe=0.2, max_improvements=40, patience=150
             ),
@@ -56,7 +54,6 @@ SLOT_IMPROVERS = [
     ),
     pytest.param(
         SlotImproverSpec(
-            improve_function=solvers.improve_slots,
             fast_params=lambda: solvers.TabuSearch(
                 num_iterations=25, candidate_list_size=24
             ),
@@ -76,7 +73,6 @@ SLOT_IMPROVERS = [
     ),
     pytest.param(
         SlotImproverSpec(
-            improve_function=solvers.improve_slots,
             fast_params=lambda: solvers.SimulatedAnnealing(
                 num_iterations=1500,
                 initial_temp=50.0,
@@ -108,7 +104,6 @@ SLOT_IMPROVERS = [
     ),
     pytest.param(
         SlotImproverSpec(
-            improve_function=solvers.improve_slots,
             fast_params=lambda: solvers.LateAcceptance(
                 num_iterations=1500, history_length=50
             ),
@@ -128,7 +123,6 @@ SLOT_IMPROVERS = [
     ),
     pytest.param(
         SlotImproverSpec(
-            improve_function=solvers.improve_slots,
             fast_params=lambda: solvers.GreatDeluge(
                 num_iterations=1500, initial_level_factor=1.1
             ),
@@ -177,7 +171,7 @@ def test_slot_improver_rejects_invalid_schedules(spec):
     )
     for bad_schedule in ([], [0], [-1, 0], [0, 5], [0, 1], [0, 0]):
         with pytest.raises(ValueError):
-            spec.improve_function(
+            solvers.improve_slots(
                 conflict_problem, bad_schedule, params, evaluation_params
             )
 
@@ -189,7 +183,7 @@ def test_slot_improver_rejects_invalid_schedules(spec):
         [solvers.Room("R0", 10)],
     )
     with pytest.raises(ValueError):
-        spec.improve_function(seat_capacity_problem, [0, 0], params, evaluation_params)
+        solvers.improve_slots(seat_capacity_problem, [0, 0], params, evaluation_params)
 
     room_count_problem = solvers.ProblemData(
         [
@@ -199,7 +193,7 @@ def test_slot_improver_rejects_invalid_schedules(spec):
         [solvers.Room("R0", 10)],
     )
     with pytest.raises(ValueError):
-        spec.improve_function(room_count_problem, [0, 0], params, evaluation_params)
+        solvers.improve_slots(room_count_problem, [0, 0], params, evaluation_params)
 
 
 @pytest.mark.parametrize("spec", SLOT_IMPROVERS)
@@ -207,7 +201,7 @@ def test_slot_improver_valid_schedule_and_exact_penalty(spec, large_problem_data
     exams, _, rooms, helper_params = large_problem_data
     problem, initial = _build_initial_schedule(exams, rooms, helper_params.eval)
 
-    result = spec.improve_function(
+    result = solvers.improve_slots(
         problem, initial.schedule, spec.fast_params(), helper_params.eval, base_seed=777
     )
     assert result.found
@@ -234,7 +228,7 @@ def test_slot_improver_accepts_default_parameters(spec):
         exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)]
     )
 
-    result = spec.improve_function(problem, [0, 1])
+    result = solvers.improve_slots(problem, [0, 1], type(spec.fast_params())())
     assert result.found
     assert result.elapsed_seconds >= 0.0
     assert_valid_schedule(problem, exams, result.schedule)
@@ -250,10 +244,10 @@ def test_slot_improver_determinism_without_time_limit(spec, large_problem_data):
     problem, initial = _build_initial_schedule(exams, rooms, helper_params.eval)
     params = spec.fast_params()
 
-    first = spec.improve_function(
+    first = solvers.improve_slots(
         problem, initial.schedule, params, helper_params.eval, base_seed=12345
     )
-    second = spec.improve_function(
+    second = solvers.improve_slots(
         problem, initial.schedule, params, helper_params.eval, base_seed=12345
     )
 
@@ -272,10 +266,10 @@ def test_slot_improver_stochasticity_with_different_seeds(spec, large_problem_da
     problem, initial = _build_initial_schedule(exams, rooms, helper_params.eval)
     params = spec.stochastic_params()
 
-    first = spec.improve_function(
+    first = solvers.improve_slots(
         problem, initial.schedule, params, helper_params.eval, base_seed=111
     )
-    second = spec.improve_function(
+    second = solvers.improve_slots(
         problem, initial.schedule, params, helper_params.eval, base_seed=222
     )
 
@@ -292,7 +286,7 @@ def test_slot_improver_history_is_monotone_and_matches_result(spec, large_proble
     def record_progress(iteration, elapsed, best_penalty):
         callback_events.append((iteration, elapsed, best_penalty))
 
-    result = spec.improve_function(
+    result = solvers.improve_slots(
         problem,
         initial.schedule,
         spec.fast_params(),
@@ -337,7 +331,7 @@ def test_slot_improver_callback_continuation_cancellation_and_exception(
     exams, _, rooms, helper_params = large_problem_data
     problem, initial = _build_initial_schedule(exams, rooms, helper_params.eval)
 
-    baseline = spec.improve_function(
+    baseline = solvers.improve_slots(
         problem, initial.schedule, spec.fast_params(), helper_params.eval, base_seed=7
     )
     seen_continue = []
@@ -346,7 +340,7 @@ def test_slot_improver_callback_continuation_cancellation_and_exception(
         seen_continue.append(iteration)
         return None
 
-    with_none_return = spec.improve_function(
+    with_none_return = solvers.improve_slots(
         problem,
         initial.schedule,
         spec.fast_params(),
@@ -367,7 +361,7 @@ def test_slot_improver_callback_continuation_cancellation_and_exception(
         seen_cancel.append(iteration)
         return False
 
-    cancelled = spec.improve_function(
+    cancelled = solvers.improve_slots(
         problem,
         initial.schedule,
         spec.unbounded_params(),
@@ -390,7 +384,7 @@ def test_slot_improver_callback_continuation_cancellation_and_exception(
         raise RuntimeError("improver callback failed")
 
     with pytest.raises(RuntimeError, match="improver callback failed"):
-        spec.improve_function(
+        solvers.improve_slots(
             problem,
             initial.schedule,
             spec.unbounded_params(),
@@ -399,7 +393,7 @@ def test_slot_improver_callback_continuation_cancellation_and_exception(
             callback=failing_callback,
         )
 
-    recovered = spec.improve_function(
+    recovered = solvers.improve_slots(
         problem, initial.schedule, spec.fast_params(), helper_params.eval, base_seed=7
     )
     assert recovered.found
@@ -413,7 +407,7 @@ def test_slot_improver_respects_time_budget_and_unbounded_guard(
     exams, _, rooms, helper_params = large_problem_data
     problem, initial = _build_initial_schedule(exams, rooms, helper_params.eval)
 
-    bounded_long = spec.improve_function(
+    bounded_long = solvers.improve_slots(
         problem,
         initial.schedule,
         spec.long_params(),
@@ -431,7 +425,7 @@ def test_slot_improver_respects_time_budget_and_unbounded_guard(
         )
     )
 
-    bounded_unbounded = spec.improve_function(
+    bounded_unbounded = solvers.improve_slots(
         problem,
         initial.schedule,
         spec.unbounded_params(),
@@ -452,7 +446,7 @@ def test_slot_improver_respects_time_budget_and_unbounded_guard(
     )
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
-        spec.improve_function(
+        solvers.improve_slots(
             problem, initial.schedule, spec.unbounded_params(), helper_params.eval
         )
 
@@ -479,10 +473,10 @@ def test_slot_improver_handles_64bit_boundary_seeds(spec, base_seed):
     problem = solvers.ProblemData(exams, rooms)
     evaluation_params = solvers.EvaluationParams()
 
-    first = spec.improve_function(
+    first = solvers.improve_slots(
         problem, [0, 1, 2], spec.fast_params(), evaluation_params, base_seed=base_seed
     )
-    second = spec.improve_function(
+    second = solvers.improve_slots(
         problem, [0, 1, 2], spec.fast_params(), evaluation_params, base_seed=base_seed
     )
     assert first.found and first.schedule == second.schedule
@@ -497,39 +491,37 @@ def test_slot_improver_handles_64bit_boundary_seeds(spec, base_seed):
 
 @pytest.mark.parametrize("spec", SLOT_IMPROVERS)
 @pytest.mark.parametrize(
-    ("slot_constructor", "make_slot_params"),
+    "make_constructor",
     [
         pytest.param(
-            solvers.construct_slots,
             lambda: solvers.DsaturConstruction(candidate_list_size=3, max_retries=20),
             id="construct",
         ),
         pytest.param(
-            solvers.construct_slots,
             lambda: solvers.AntColonyOptimization(num_iterations=3, num_ants=10),
             id="aco",
         ),
     ],
 )
 def test_slot_improver_composes_with_solve_timetable(
-    spec, slot_constructor, make_slot_params, large_problem_data
+    spec, make_constructor, large_problem_data
 ):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
-    slot_params = make_slot_params()
+    constructor = make_constructor()
 
-    stage_1a = slot_constructor(problem, slot_params, helper_params.eval, base_seed=42)
-    stage_1b = spec.improve_function(
+    stage_1a = solvers.construct_slots(
+        problem, constructor, helper_params.eval, base_seed=42
+    )
+    stage_1b = solvers.improve_slots(
         problem, stage_1a.schedule, spec.fast_params(), helper_params.eval, base_seed=42
     )
 
     timetable = solvers.solve_timetable(
         problem,
-        slot_constructor,
-        slot_params,
+        constructor,
         helper_params.eval,
-        improver=spec.improve_function,
-        improver_params=spec.fast_params(),
+        improver=spec.fast_params(),
         room_params=helper_params.room_assignment,
         base_seed=42,
     )
@@ -575,11 +567,9 @@ def test_slot_improver_composes_with_solve_timetable(
 
     cancelled_stage_1a = solvers.solve_timetable(
         problem,
-        slot_constructor,
-        slot_params,
+        constructor,
         helper_params.eval,
-        improver=spec.improve_function,
-        improver_params=spec.fast_params(),
+        improver=spec.fast_params(),
         room_params=helper_params.room_assignment,
         base_seed=42,
         callback=cancel_stage_1a,
@@ -599,11 +589,9 @@ def test_slot_improver_composes_with_solve_timetable(
 
     cancelled_stage_1b = solvers.solve_timetable(
         problem,
-        slot_constructor,
-        slot_params,
+        constructor,
         helper_params.eval,
-        improver=spec.improve_function,
-        improver_params=spec.unbounded_params(),
+        improver=spec.unbounded_params(),
         room_params=helper_params.room_assignment,
         base_seed=42,
         callback=cancel_stage_1b,
@@ -617,11 +605,9 @@ def test_slot_improver_composes_with_solve_timetable(
 
     budget_limited = solvers.solve_timetable(
         problem,
-        slot_constructor,
-        slot_params,
+        constructor,
         helper_params.eval,
-        improver=spec.improve_function,
-        improver_params=spec.unbounded_params(),
+        improver=spec.unbounded_params(),
         room_params=helper_params.room_assignment,
         improver_budget=solvers.SearchBudget(time_limit=1e-4),
         base_seed=42,
@@ -639,7 +625,7 @@ def test_slot_improver_releases_gil(spec, large_problem_data):
     budget = solvers.SearchBudget(time_limit=0.05)
 
     result, ticks = measure_background_ticks_during(
-        lambda: spec.improve_function(
+        lambda: solvers.improve_slots(
             problem,
             initial.schedule,
             spec.unbounded_params(),
@@ -664,7 +650,7 @@ def test_slot_improver_rejects_non_callable_callback_immediately(spec):
     )
 
     with pytest.raises(TypeError, match="callable"):
-        spec.improve_function(
+        solvers.improve_slots(
             problem,
             [0, 1],
             spec.unbounded_params(),

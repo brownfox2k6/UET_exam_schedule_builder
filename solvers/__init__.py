@@ -35,9 +35,10 @@ except ImportError as exc:
 
 from .pipeline import (
     ProgressCallback,
-    SlotConstructor,
-    SlotImprover,
+    SlotConstructorConfig,
+    SlotImproverConfig,
     TimetableResult,
+    solve_slots,
     solve_timetable,
 )
 
@@ -59,8 +60,8 @@ __all__ = [
     "RoomAssignmentStatus",
     "SearchBudget",
     "SimulatedAnnealing",
-    "SlotConstructor",
-    "SlotImprover",
+    "SlotConstructorConfig",
+    "SlotImproverConfig",
     "SlotResult",
     "TabuSearch",
     "TimetableResult",
@@ -68,6 +69,7 @@ __all__ = [
     "construct_slots",
     "evaluate_schedule",
     "improve_slots",
+    "solve_slots",
     "solve_timetable",
     "validate_schedule",
 ]

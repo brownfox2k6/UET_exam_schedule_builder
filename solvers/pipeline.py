@@ -3,59 +3,43 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol, TypeVar
+from typing import get_args
 
 from .cetp_solvers import (
+    AntColonyOptimization,
+    DsaturConstruction,
     EvaluationParams,
+    GreatDeluge,
+    LateAcceptance,
+    LocalSearch,
     ProblemData,
     ProgressPoint,
     RoomAssignment,
     RoomAssignmentParams,
     SearchBudget,
+    SimulatedAnnealing,
     SlotResult,
+    TabuSearch,
     assign_rooms,
+    construct_slots,
+    improve_slots,
 )
 
 DEFAULT_BASE_SEED = 42
 
-SlotParamsT = TypeVar("SlotParamsT", contravariant=True)
-ImproverParamsT = TypeVar("ImproverParamsT", contravariant=True)
 ProgressCallback = Callable[[int, float, float], bool | None]
+SlotConstructorConfig = DsaturConstruction | AntColonyOptimization
+SlotImproverConfig = (
+    LocalSearch | TabuSearch | SimulatedAnnealing | LateAcceptance | GreatDeluge
+)
 
-
-class SlotConstructor(Protocol[SlotParamsT]):
-    """Callable interface satisfied by every Stage-1a slot constructor binding."""
-
-    def __call__(
-        self,
-        problem: ProblemData,
-        params: SlotParamsT = ...,
-        /,
-        evaluation_params: EvaluationParams = ...,
-        *,
-        budget: SearchBudget = ...,
-        base_seed: int = ...,
-        callback: ProgressCallback | None = ...,
-    ) -> SlotResult: ...
-
-
-class SlotImprover(Protocol[ImproverParamsT]):
-    """Callable interface satisfied by every Stage-1b slot improver binding."""
-
-    def __call__(
-        self,
-        problem: ProblemData,
-        schedule: Sequence[int],
-        params: ImproverParamsT = ...,
-        /,
-        evaluation_params: EvaluationParams = ...,
-        *,
-        budget: SearchBudget = ...,
-        base_seed: int = ...,
-        callback: ProgressCallback | None = ...,
-    ) -> SlotResult: ...
+def _format_config_type_names(config_union: object) -> str:
+    names = [cls.__name__ for cls in get_args(config_union)]
+    if len(names) == 2:
+        return f"{names[0]} or {names[1]}"
+    return ", ".join(names[:-1]) + f", or {names[-1]}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,40 +76,44 @@ def _merge_slot_results(primary: SlotResult, improved: SlotResult) -> SlotResult
     )
 
 
-def solve_timetable(
+def solve_slots(
     problem: ProblemData,
-    slot_constructor: SlotConstructor[SlotParamsT],
-    slot_params: SlotParamsT | None = None,
+    constructor: SlotConstructorConfig | None = None,
     evaluation_params: EvaluationParams | None = None,
     *,
-    improver: SlotImprover[ImproverParamsT] | None = None,
-    improver_params: ImproverParamsT | None = None,
-    room_params: RoomAssignmentParams | None = None,
+    improver: SlotImproverConfig | None = None,
     budget: SearchBudget | None = None,
     improver_budget: SearchBudget | None = None,
     base_seed: int = DEFAULT_BASE_SEED,
     callback: ProgressCallback | None = None,
-) -> TimetableResult:
-    """Compose a Time Slot constructor, optional slot improver, and Room Assignment."""
-    if improver is None and (
-        improver_params is not None or improver_budget is not None
+) -> SlotResult:
+    """Run Stage-1a slot construction and optional Stage-1b improvement."""
+    if constructor is not None and not isinstance(
+        constructor, get_args(SlotConstructorConfig)
     ):
-        raise ValueError(
-            "improver_params and improver_budget require an improver callable"
+        raise TypeError(
+            "constructor must be a Stage-1a config "
+            f"({_format_config_type_names(SlotConstructorConfig)}), "
+            f"got {type(constructor).__name__}"
         )
+    if improver is not None and not isinstance(improver, get_args(SlotImproverConfig)):
+        raise TypeError(
+            "improver must be a Stage-1b config "
+            f"({_format_config_type_names(SlotImproverConfig)}), "
+            f"got {type(improver).__name__}"
+        )
+    if improver is None and improver_budget is not None:
+        raise ValueError("improver_budget requires an improver config")
 
-    slot_snapshot = copy.copy(slot_params) if slot_params is not None else None
-    eval_snapshot = (
+    constructor_snapshot = (
+        copy.copy(constructor) if constructor is not None else DsaturConstruction()
+    )
+    evaluation_snapshot = (
         copy.copy(evaluation_params)
         if evaluation_params is not None
         else EvaluationParams()
     )
-    improver_snapshot = (
-        copy.copy(improver_params) if improver_params is not None else None
-    )
-    room_snapshot = (
-        copy.copy(room_params) if room_params is not None else RoomAssignmentParams()
-    )
+    improver_snapshot = copy.copy(improver) if improver is not None else None
     slot_budget = copy.copy(budget) if budget is not None else SearchBudget()
     stage_improver_budget = (
         copy.copy(improver_budget) if improver_budget is not None else SearchBudget()
@@ -157,33 +145,59 @@ def solve_timetable(
         return forward
 
     stage_1a_callback = make_stage_callback(0, 0.0)
-    slot_args = (problem,) if slot_snapshot is None else (problem, slot_snapshot)
-    slot_result = slot_constructor(
-        *slot_args,
-        evaluation_params=eval_snapshot,
+    slot_result = construct_slots(
+        problem,
+        constructor_snapshot,
+        evaluation_snapshot,
         budget=slot_budget,
         base_seed=base_seed,
         callback=stage_1a_callback,
     )
 
-    if slot_result.found and improver is not None and not cancelled:
+    if slot_result.found and improver_snapshot is not None and not cancelled:
         stage_1b_callback = make_stage_callback(
             slot_result.iterations, slot_result.elapsed_seconds
         )
-        improver_args = (
-            (problem, slot_result.schedule)
-            if improver_snapshot is None
-            else (problem, slot_result.schedule, improver_snapshot)
-        )
-        improved = improver(
-            *improver_args,
-            evaluation_params=eval_snapshot,
+        improved = improve_slots(
+            problem,
+            slot_result.schedule,
+            improver_snapshot,
+            evaluation_snapshot,
             budget=stage_improver_budget,
             base_seed=base_seed,
             callback=stage_1b_callback,
         )
         slot_result = _merge_slot_results(slot_result, improved)
 
+    return slot_result
+
+
+def solve_timetable(
+    problem: ProblemData,
+    constructor: SlotConstructorConfig | None = None,
+    evaluation_params: EvaluationParams | None = None,
+    *,
+    improver: SlotImproverConfig | None = None,
+    room_params: RoomAssignmentParams | None = None,
+    budget: SearchBudget | None = None,
+    improver_budget: SearchBudget | None = None,
+    base_seed: int = DEFAULT_BASE_SEED,
+    callback: ProgressCallback | None = None,
+) -> TimetableResult:
+    """Compose Stage-1 slot search with Stage-2 Room Assignment."""
+    room_snapshot = (
+        copy.copy(room_params) if room_params is not None else RoomAssignmentParams()
+    )
+    slot_result = solve_slots(
+        problem,
+        constructor,
+        evaluation_params,
+        improver=improver,
+        budget=budget,
+        improver_budget=improver_budget,
+        base_seed=base_seed,
+        callback=callback,
+    )
     rooms = (
         assign_rooms(problem, slot_result.schedule, room_snapshot, base_seed=base_seed)
         if slot_result.found

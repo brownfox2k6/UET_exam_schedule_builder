@@ -77,13 +77,16 @@ def test_solver_param_defaults_kwargs_and_copying():
     assert set(solvers.__all__) >= {
         "DsaturConstruction",
         "ProgressCallback",
-        "SlotConstructor",
-        "SlotImprover",
+        "SlotConstructorConfig",
+        "SlotImproverConfig",
         "TimetableResult",
         "construct_slots",
         "evaluate_schedule",
+        "solve_slots",
         "solve_timetable",
     }
+    assert not hasattr(solvers, "SlotConstructor")
+    assert not hasattr(solvers, "SlotImprover")
 
     timed_budget = solvers.SearchBudget(1.5)
     assert timed_budget.time_limit == 1.5
