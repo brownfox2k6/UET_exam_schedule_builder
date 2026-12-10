@@ -19,7 +19,7 @@ if(NOT NANOBIND_CMAKE_DIR_RESULT EQUAL 0 OR NOT IS_DIRECTORY "${NANOBIND_CMAKE_D
     "nanobind is not installed for the Python interpreter selected by CMake:\n"
     "  ${Python_EXECUTABLE}\n"
     "Install the project's Python build dependencies before configuring, for example:\n"
-    "  ${Python_EXECUTABLE} -m pip install -r requirements.txt\n"
+    "  ${Python_EXECUTABLE} -m pip install --group dev\n"
     "${NANOBIND_CMAKE_DIR_ERROR}"
   )
 endif()

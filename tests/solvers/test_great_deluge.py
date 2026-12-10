@@ -35,12 +35,8 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
     initial_schedule = [1, 2]
 
     for ls_params in (
-        solvers.LocalSearch(
-            prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=1000
-        ),
-        solvers.LocalSearch(
-            prob_1_move=0.5, prob_kempe=0.25, max_improvements=100, patience=1000
-        ),
+        solvers.LocalSearch(prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=1000),
+        solvers.LocalSearch(prob_1_move=0.5, prob_kempe=0.25, max_improvements=100, patience=1000),
     ):
         stuck = solvers.improve_slots(
             problem, initial_schedule, ls_params, evaluation_params, base_seed=42
@@ -189,9 +185,7 @@ def test_gd_unit_initial_level_factor_determinism(large_problem_data):
     assert first.penalty <= initial.penalty + 1e-12
     assert_valid_schedule(problem, exams, first.schedule)
     assert first.penalty == pytest.approx(
-        compute_exact_penalty(
-            problem, exams, first.schedule, helper_params.eval.penalty_decay_base
-        )
+        compute_exact_penalty(problem, exams, first.schedule, helper_params.eval.penalty_decay_base)
     )
 
 
@@ -199,9 +193,7 @@ def test_great_deluge_handles_zero_initial_penalty():
     rooms = [solvers.Room("R0", 20)]
     exams = [
         solvers.Exam("E0", 5, [solvers.ExamSection("S0", ["u0"], ["R0"])], [0, DAY]),
-        solvers.Exam(
-            "E1", 5, [solvers.ExamSection("S1", ["u1"], ["R0"])], [DAY, 2 * DAY]
-        ),
+        solvers.Exam("E1", 5, [solvers.ExamSection("S1", ["u1"], ["R0"])], [DAY, 2 * DAY]),
     ]
     problem = solvers.ProblemData(exams, rooms)
     result = solvers.improve_slots(

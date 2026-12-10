@@ -7,7 +7,6 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TypeVar
 
 import pytest
 
@@ -26,10 +25,7 @@ def room_code(index: int) -> str:
 
 
 def make_rooms(capacities):
-    return [
-        solvers.Room(room_code(i), seats, "campus")
-        for i, seats in enumerate(capacities)
-    ]
+    return [solvers.Room(room_code(i), seats, "campus") for i, seats in enumerate(capacities)]
 
 
 def make_exam(index, count, feasible_rooms, feasible_timestamps=TIMESTAMPS):
@@ -80,9 +76,7 @@ def compute_exact_penalty(problem, exams, schedule, decay_base):
                 continue
             ts_j = problem.slot_timestamps[schedule[j]]
             days = abs(ts_i - ts_j) / SECONDS_PER_DAY
-            total += (
-                shared * (exams[i].credits + exams[j].credits) * (decay_base ** (-days))
-            )
+            total += shared * (exams[i].credits + exams[j].credits) * (decay_base ** (-days))
     return total
 
 
@@ -97,15 +91,9 @@ def assert_empty_assignment(assignment, status):
         assignment.rooms_for_section(0)
 
 
-def assert_allocation(
-    assignment, schedule, exams, capacities, locations=None, room_codes=None
-):
+def assert_allocation(assignment, schedule, exams, capacities, locations=None, room_codes=None):
     assert assignment.found
-    codes = (
-        room_codes
-        if room_codes is not None
-        else [room_code(i) for i in range(len(capacities))]
-    )
+    codes = room_codes if room_codes is not None else [room_code(i) for i in range(len(capacities))]
     occupied = set()
     room_count = 0
     unused = 0
@@ -151,10 +139,7 @@ def assert_native_rejects(source: str):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-ResultT = TypeVar("ResultT")
-
-
-def measure_background_ticks_during(
+def measure_background_ticks_during[ResultT](
     operation: Callable[[], ResultT],
 ) -> tuple[ResultT, int]:
     """Run a pure-Python counter thread while `operation` executes to prove the GIL is released."""

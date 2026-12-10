@@ -1,0 +1,47 @@
+[dependency-groups]
+dev = [
+  "nanobind",
+  "nanobind-stubgen",
+  "pytest",
+  "ruff",
+  "mypy",
+]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+extend-exclude = [
+  "old_project",
+  "solvers/cetp_solvers.pyi",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["B905"]
+
+[tool.mypy]
+python_version = "3.13"
+files = ["."]
+exclude = [
+  "^old_project/",
+  "^solvers/build",
+]
+check_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_unreachable = true
+no_implicit_optional = true
+
+[[tool.mypy.overrides]]
+module = ["solvers", "solvers.*", "benchmarks", "benchmarks.*"]
+disallow_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = "solvers.cetp_solvers"
+disable_error_code = ["override"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-q"]

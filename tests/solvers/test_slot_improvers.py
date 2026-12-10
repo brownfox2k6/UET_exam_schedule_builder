@@ -38,9 +38,7 @@ SLOT_IMPROVERS = [
             stochastic_params=lambda: solvers.LocalSearch(
                 prob_1_move=0.5, prob_kempe=0.2, max_improvements=60, patience=200
             ),
-            long_params=lambda: solvers.LocalSearch(
-                max_improvements=100_000, patience=100_000
-            ),
+            long_params=lambda: solvers.LocalSearch(max_improvements=100_000, patience=100_000),
             unbounded_params=lambda: solvers.LocalSearch(
                 prob_1_move=0.5,
                 prob_kempe=0.2,
@@ -54,15 +52,9 @@ SLOT_IMPROVERS = [
     ),
     pytest.param(
         SlotImproverSpec(
-            fast_params=lambda: solvers.TabuSearch(
-                num_iterations=25, candidate_list_size=24
-            ),
-            stochastic_params=lambda: solvers.TabuSearch(
-                num_iterations=30, candidate_list_size=24
-            ),
-            long_params=lambda: solvers.TabuSearch(
-                num_iterations=100_000, candidate_list_size=32
-            ),
+            fast_params=lambda: solvers.TabuSearch(num_iterations=25, candidate_list_size=24),
+            stochastic_params=lambda: solvers.TabuSearch(num_iterations=30, candidate_list_size=24),
+            long_params=lambda: solvers.TabuSearch(num_iterations=100_000, candidate_list_size=32),
             unbounded_params=lambda: solvers.TabuSearch(
                 num_iterations=None, candidate_list_size=24
             ),
@@ -104,18 +96,14 @@ SLOT_IMPROVERS = [
     ),
     pytest.param(
         SlotImproverSpec(
-            fast_params=lambda: solvers.LateAcceptance(
-                num_iterations=1500, history_length=50
-            ),
+            fast_params=lambda: solvers.LateAcceptance(num_iterations=1500, history_length=50),
             stochastic_params=lambda: solvers.LateAcceptance(
                 num_iterations=1500, history_length=50
             ),
             long_params=lambda: solvers.LateAcceptance(
                 num_iterations=10_000_000, history_length=50
             ),
-            unbounded_params=lambda: solvers.LateAcceptance(
-                num_iterations=None, history_length=50
-            ),
+            unbounded_params=lambda: solvers.LateAcceptance(num_iterations=None, history_length=50),
             expected_fast_iterations=1500,
             expected_long_max_iterations=10_000_000,
         ),
@@ -123,9 +111,7 @@ SLOT_IMPROVERS = [
     ),
     pytest.param(
         SlotImproverSpec(
-            fast_params=lambda: solvers.GreatDeluge(
-                num_iterations=1500, initial_level_factor=1.1
-            ),
+            fast_params=lambda: solvers.GreatDeluge(num_iterations=1500, initial_level_factor=1.1),
             stochastic_params=lambda: solvers.GreatDeluge(
                 num_iterations=1500, initial_level_factor=1.1
             ),
@@ -162,18 +148,14 @@ def test_slot_improver_rejects_invalid_schedules(spec):
 
     conflict_problem = solvers.ProblemData(
         [
-            solvers.Exam(
-                "E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, DAY]
-            ),
+            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, DAY]),
             solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]),
         ],
         [solvers.Room("R0", 20)],
     )
     for bad_schedule in ([], [0], [-1, 0], [0, 5], [0, 1], [0, 0]):
         with pytest.raises(ValueError):
-            solvers.improve_slots(
-                conflict_problem, bad_schedule, params, evaluation_params
-            )
+            solvers.improve_slots(conflict_problem, bad_schedule, params, evaluation_params)
 
     seat_capacity_problem = solvers.ProblemData(
         [
@@ -224,9 +206,7 @@ def test_slot_improver_accepts_default_parameters(spec):
         make_exam(0, 4, ["R0", "R1"], [0, DAY]),
         make_exam(1, 4, ["R0", "R1"], [0, DAY]),
     ]
-    problem = solvers.ProblemData(
-        exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)]
-    )
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)])
 
     result = solvers.improve_slots(problem, [0, 1], type(spec.fast_params())())
     assert result.found
@@ -255,9 +235,7 @@ def test_slot_improver_determinism_without_time_limit(spec, large_problem_data):
     assert first.schedule == second.schedule
     assert first.penalty == second.penalty
     assert first.iterations == second.iterations
-    assert [point.penalty for point in first.history] == [
-        point.penalty for point in second.history
-    ]
+    assert [point.penalty for point in first.history] == [point.penalty for point in second.history]
 
 
 @pytest.mark.parametrize("spec", SLOT_IMPROVERS)
@@ -302,10 +280,7 @@ def test_slot_improver_history_is_monotone_and_matches_result(spec, large_proble
     assert history_times[0] >= 0.0
     assert history_times == sorted(history_times)
     assert history_times[-1] <= result.elapsed_seconds
-    assert all(
-        earlier > later
-        for earlier, later in zip(history_penalties, history_penalties[1:])
-    )
+    assert all(earlier > later for earlier, later in zip(history_penalties, history_penalties[1:]))
     assert history_penalties[0] == pytest.approx(initial.penalty)
     assert history_penalties[-1] == result.penalty
 
@@ -314,8 +289,7 @@ def test_slot_improver_history_is_monotone_and_matches_result(spec, large_proble
     assert 1 <= callback_iterations[0]
     assert callback_iterations[-1] <= result.iterations
     assert all(
-        earlier < later
-        for earlier, later in zip(callback_iterations, callback_iterations[1:])
+        earlier < later for earlier, later in zip(callback_iterations, callback_iterations[1:])
     )
     assert callback_times[0] >= 0.0
     assert callback_times == tuple(sorted(callback_times))
@@ -325,9 +299,7 @@ def test_slot_improver_history_is_monotone_and_matches_result(spec, large_proble
 
 
 @pytest.mark.parametrize("spec", SLOT_IMPROVERS)
-def test_slot_improver_callback_continuation_cancellation_and_exception(
-    spec, large_problem_data
-):
+def test_slot_improver_callback_continuation_cancellation_and_exception(spec, large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem, initial = _build_initial_schedule(exams, rooms, helper_params.eval)
 
@@ -401,9 +373,7 @@ def test_slot_improver_callback_continuation_cancellation_and_exception(
 
 
 @pytest.mark.parametrize("spec", SLOT_IMPROVERS)
-def test_slot_improver_respects_time_budget_and_unbounded_guard(
-    spec, large_problem_data
-):
+def test_slot_improver_respects_time_budget_and_unbounded_guard(spec, large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem, initial = _build_initial_schedule(exams, rooms, helper_params.eval)
 
@@ -463,12 +433,8 @@ def test_slot_improver_handles_64bit_boundary_seeds(spec, base_seed):
             [solvers.ExamSection("S0", ["s01", "s02"], codes)],
             [0, DAY, 3 * DAY],
         ),
-        solvers.Exam(
-            "E1", 3, [solvers.ExamSection("S1", ["s01"], codes)], [0, DAY, 3 * DAY]
-        ),
-        solvers.Exam(
-            "E2", 3, [solvers.ExamSection("S2", ["s02"], codes)], [0, DAY, 3 * DAY]
-        ),
+        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["s01"], codes)], [0, DAY, 3 * DAY]),
+        solvers.Exam("E2", 3, [solvers.ExamSection("S2", ["s02"], codes)], [0, DAY, 3 * DAY]),
     ]
     problem = solvers.ProblemData(exams, rooms)
     evaluation_params = solvers.EvaluationParams()
@@ -483,9 +449,7 @@ def test_slot_improver_handles_64bit_boundary_seeds(spec, base_seed):
     assert first.penalty == second.penalty
     assert_valid_schedule(problem, exams, first.schedule)
     assert first.penalty == pytest.approx(
-        compute_exact_penalty(
-            problem, exams, first.schedule, evaluation_params.penalty_decay_base
-        )
+        compute_exact_penalty(problem, exams, first.schedule, evaluation_params.penalty_decay_base)
     )
 
 
@@ -503,16 +467,12 @@ def test_slot_improver_handles_64bit_boundary_seeds(spec, base_seed):
         ),
     ],
 )
-def test_slot_improver_composes_with_solve_timetable(
-    spec, make_constructor, large_problem_data
-):
+def test_slot_improver_composes_with_solve_timetable(spec, make_constructor, large_problem_data):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
     constructor = make_constructor()
 
-    stage_1a = solvers.construct_slots(
-        problem, constructor, helper_params.eval, base_seed=42
-    )
+    stage_1a = solvers.construct_slots(problem, constructor, helper_params.eval, base_seed=42)
     stage_1b = solvers.improve_slots(
         problem, stage_1a.schedule, spec.fast_params(), helper_params.eval, base_seed=42
     )
@@ -543,10 +503,7 @@ def test_slot_improver_composes_with_solve_timetable(
     assert history_times
     assert history_times[0] >= 0.0
     assert history_times == sorted(history_times)
-    assert all(
-        earlier > later
-        for earlier, later in zip(history_penalties, history_penalties[1:])
-    )
+    assert all(earlier > later for earlier, later in zip(history_penalties, history_penalties[1:]))
     assert timetable.rooms is not None
     assert timetable.rooms.found
     assert timetable.rooms.elapsed_seconds >= 0.0
@@ -645,9 +602,7 @@ def test_slot_improver_rejects_non_callable_callback_immediately(spec):
         make_exam(0, 4, ["R0", "R1"], [0, DAY]),
         make_exam(1, 4, ["R0", "R1"], [0, DAY]),
     ]
-    problem = solvers.ProblemData(
-        exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)]
-    )
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)])
 
     with pytest.raises(TypeError, match="callable"):
         solvers.improve_slots(

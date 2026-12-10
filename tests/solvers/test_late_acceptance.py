@@ -6,9 +6,7 @@ import solvers
 from tests.solvers.helpers import DAY, assert_valid_schedule, compute_exact_penalty
 
 
-def _build_funnel_local_minimum_problem() -> (
-    tuple[list[solvers.Exam], solvers.ProblemData]
-):
+def _build_funnel_local_minimum_problem() -> tuple[list[solvers.Exam], solvers.ProblemData]:
     pair_one_students = [f"s_{index}" for index in range(10)]
     pair_two_students = [f"u_{index}" for index in range(10)]
     exams = [
@@ -54,12 +52,8 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
     local_minimum_schedule = [2, 3, 5, 0]
 
     for ls_params in (
-        solvers.LocalSearch(
-            prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=1000
-        ),
-        solvers.LocalSearch(
-            prob_1_move=0.5, prob_kempe=0.25, max_improvements=100, patience=1000
-        ),
+        solvers.LocalSearch(prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=1000),
+        solvers.LocalSearch(prob_1_move=0.5, prob_kempe=0.25, max_improvements=100, patience=1000),
     ):
         greedy = solvers.improve_slots(
             problem, initial_schedule, ls_params, evaluation_params, base_seed=42
@@ -150,9 +144,7 @@ def test_lahc_history_length_one_accepts_neutral_plateau_moves():
     strict_downhill = solvers.improve_slots(
         problem,
         initial_schedule,
-        solvers.LocalSearch(
-            prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=500
-        ),
+        solvers.LocalSearch(prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=500),
         evaluation_params,
         base_seed=42,
     )
@@ -198,9 +190,7 @@ def test_late_acceptance_handles_zero_initial_penalty():
     rooms = [solvers.Room("R0", 20)]
     exams = [
         solvers.Exam("E0", 5, [solvers.ExamSection("S0", ["u0"], ["R0"])], [0, DAY]),
-        solvers.Exam(
-            "E1", 5, [solvers.ExamSection("S1", ["u1"], ["R0"])], [DAY, 2 * DAY]
-        ),
+        solvers.Exam("E1", 5, [solvers.ExamSection("S1", ["u1"], ["R0"])], [DAY, 2 * DAY]),
     ]
     problem = solvers.ProblemData(exams, rooms)
     result = solvers.improve_slots(

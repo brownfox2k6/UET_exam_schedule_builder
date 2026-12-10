@@ -37,12 +37,8 @@ def test_sa_escapes_strict_local_minimum_where_local_search_gets_stuck():
     initial_schedule = [1, 2]
 
     for ls_params in (
-        solvers.LocalSearch(
-            prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=1000
-        ),
-        solvers.LocalSearch(
-            prob_1_move=0.5, prob_kempe=0.25, max_improvements=100, patience=1000
-        ),
+        solvers.LocalSearch(prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=1000),
+        solvers.LocalSearch(prob_1_move=0.5, prob_kempe=0.25, max_improvements=100, patience=1000),
     ):
         stuck = solvers.improve_slots(
             problem, initial_schedule, ls_params, evaluation_params, base_seed=42
@@ -89,9 +85,7 @@ def test_sa_escapes_strict_local_minimum_where_local_search_gets_stuck():
     assert warm.schedule == [3, 0]
     assert warm.penalty == pytest.approx(3.75)
     assert_valid_schedule(problem, exams, warm.schedule)
-    assert warm.penalty == pytest.approx(
-        compute_exact_penalty(problem, exams, warm.schedule, 2.0)
-    )
+    assert warm.penalty == pytest.approx(compute_exact_penalty(problem, exams, warm.schedule, 2.0))
 
 
 def test_sa_respects_cooling_rate_and_min_temp_floor():
@@ -242,7 +236,7 @@ def test_simulated_annealing_respects_explicit_cooling_rate_with_time_limit_and_
     problem = solvers.ProblemData(exams, rooms)
     evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
 
-    # num_iterations=None + time_limit with explicit rapid quench freezes before escaping both pairs.
+    # num_iterations=None + time_limit with rapid quench freezes before escaping both pairs.
     result = solvers.improve_slots(
         problem,
         [1, 2, 1, 2],

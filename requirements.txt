@@ -1,3 +1,0 @@
-nanobind
-nanobind-stubgen
-pytest

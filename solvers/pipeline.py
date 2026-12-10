@@ -31,9 +31,8 @@ DEFAULT_BASE_SEED = 42
 
 ProgressCallback = Callable[[int, float, float], bool | None]
 SlotConstructorConfig = DsaturConstruction | AntColonyOptimization
-SlotImproverConfig = (
-    LocalSearch | TabuSearch | SimulatedAnnealing | LateAcceptance | GreatDeluge
-)
+SlotImproverConfig = LocalSearch | TabuSearch | SimulatedAnnealing | LateAcceptance | GreatDeluge
+
 
 def _format_config_type_names(config_union: object) -> str:
     names = [cls.__name__ for cls in get_args(config_union)]
@@ -88,9 +87,7 @@ def solve_slots(
     callback: ProgressCallback | None = None,
 ) -> SlotResult:
     """Run Stage-1a slot construction and optional Stage-1b improvement."""
-    if constructor is not None and not isinstance(
-        constructor, get_args(SlotConstructorConfig)
-    ):
+    if constructor is not None and not isinstance(constructor, get_args(SlotConstructorConfig)):
         raise TypeError(
             "constructor must be a Stage-1a config "
             f"({_format_config_type_names(SlotConstructorConfig)}), "
@@ -109,9 +106,7 @@ def solve_slots(
         copy.copy(constructor) if constructor is not None else DsaturConstruction()
     )
     evaluation_snapshot = (
-        copy.copy(evaluation_params)
-        if evaluation_params is not None
-        else EvaluationParams()
+        copy.copy(evaluation_params) if evaluation_params is not None else EvaluationParams()
     )
     improver_snapshot = copy.copy(improver) if improver is not None else None
     slot_budget = copy.copy(budget) if budget is not None else SearchBudget()
@@ -121,16 +116,12 @@ def solve_slots(
 
     cancelled = False
 
-    def make_stage_callback(
-        iteration_offset: int, time_offset: float
-    ) -> ProgressCallback | None:
+    def make_stage_callback(iteration_offset: int, time_offset: float) -> ProgressCallback | None:
         user_callback = callback
         if user_callback is None:
             return None
 
-        def forward(
-            iteration: int, elapsed_seconds: float, best_penalty: float
-        ) -> bool:
+        def forward(iteration: int, elapsed_seconds: float, best_penalty: float) -> bool:
             nonlocal cancelled
             keep_going = user_callback(
                 iteration_offset + iteration,
@@ -155,9 +146,7 @@ def solve_slots(
     )
 
     if slot_result.found and improver_snapshot is not None and not cancelled:
-        stage_1b_callback = make_stage_callback(
-            slot_result.iterations, slot_result.elapsed_seconds
-        )
+        stage_1b_callback = make_stage_callback(slot_result.iterations, slot_result.elapsed_seconds)
         improved = improve_slots(
             problem,
             slot_result.schedule,
@@ -185,9 +174,7 @@ def solve_timetable(
     callback: ProgressCallback | None = None,
 ) -> TimetableResult:
     """Compose Stage-1 slot search with Stage-2 Room Assignment."""
-    room_snapshot = (
-        copy.copy(room_params) if room_params is not None else RoomAssignmentParams()
-    )
+    room_snapshot = copy.copy(room_params) if room_params is not None else RoomAssignmentParams()
     slot_result = solve_slots(
         problem,
         constructor,

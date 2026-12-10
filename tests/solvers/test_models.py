@@ -2,15 +2,14 @@
 
 import copy
 import json
+from typing import Any, Protocol
 
 import solvers
 from tests.solvers.helpers import DAY
 
 
 def test_exam_and_section_initialization_and_sorting():
-    section1 = solvers.ExamSection(
-        "CS101_1", ["24000002", "24000001"], ["R002", "R001"]
-    )
+    section1 = solvers.ExamSection("CS101_1", ["24000002", "24000001"], ["R002", "R001"])
     section2 = solvers.ExamSection("CS101_2", ["24000003"], ["R002"])
 
     assert section1.code == "CS101_1"
@@ -109,9 +108,7 @@ def test_solver_param_defaults_kwargs_and_copying():
 
     assert solvers.DsaturConstruction(max_retries=None).max_retries is None
     assert solvers.AntColonyOptimization(num_iterations=None).num_iterations is None
-    assert (
-        solvers.LocalSearch(max_improvements=None, patience=None).max_improvements is None
-    )
+    assert solvers.LocalSearch(max_improvements=None, patience=None).max_improvements is None
     assert solvers.LocalSearch(max_improvements=None, patience=None).patience is None
     assert solvers.TabuSearch(num_iterations=None).num_iterations is None
     assert solvers.SimulatedAnnealing(num_iterations=None).num_iterations is None
@@ -138,9 +135,7 @@ def test_solver_param_defaults_kwargs_and_copying():
         20,
     )
 
-    custom_construction = solvers.DsaturConstruction(
-        candidate_list_size=3, max_retries=7
-    )
+    custom_construction = solvers.DsaturConstruction(candidate_list_size=3, max_retries=7)
     copied_construction = copy.copy(custom_construction)
     custom_construction.candidate_list_size = 1
     assert (
@@ -151,9 +146,7 @@ def test_solver_param_defaults_kwargs_and_copying():
     eval_copy = copy.copy(solvers.EvaluationParams(penalty_decay_base=3.5))
     assert eval_copy.penalty_decay_base == 3.5
 
-    room_copy = copy.copy(
-        solvers.RoomAssignmentParams(slot_time_limit=1.25, num_workers=2)
-    )
+    room_copy = copy.copy(solvers.RoomAssignmentParams(slot_time_limit=1.25, num_workers=2))
     assert (room_copy.slot_time_limit, room_copy.num_workers) == (1.25, 2)
 
     budget_copy = copy.copy(solvers.SearchBudget(time_limit=2.5))
@@ -322,9 +315,7 @@ def test_returned_collections_are_defensive_copies():
     assert len(exam.sections) == 1
     assert exam.feasible_timestamps == [0, DAY]
 
-    problem = solvers.ProblemData(
-        [exam], [solvers.Room("R0", 10), solvers.Room("R1", 10)]
-    )
+    problem = solvers.ProblemData([exam], [solvers.Room("R0", 10), solvers.Room("R1", 10)])
     problem.exam_codes.clear()
     problem.section_codes.clear()
     problem.room_codes.clear()
@@ -372,9 +363,7 @@ def test_problem_groups_restricted_feasible_rooms_into_distinct_pools():
         solvers.Room("R2", 40, "C1"),
     ]
     exams = [
-        solvers.Exam(
-            "E0", 2, [solvers.ExamSection("S0", ["a"], ["R0", "R1", "R2"])], [0]
-        ),
+        solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["a"], ["R0", "R1", "R2"])], [0]),
         solvers.Exam("E1", 2, [solvers.ExamSection("S1", ["b"], ["R0", "R1"])], [0]),
         solvers.Exam("E2", 2, [solvers.ExamSection("S2", ["c"], ["R1", "R0"])], [0]),
         solvers.Exam("E3", 2, [solvers.ExamSection("S3", ["d"], ["R2"])], [0]),
@@ -385,12 +374,8 @@ def test_problem_groups_restricted_feasible_rooms_into_distinct_pools():
 
 
 def test_sparse_and_negative_timestamps_build_sorted_union_slots():
-    e0 = solvers.Exam(
-        "E0", 2, [solvers.ExamSection("S0", ["shared"], ["R0"])], [2 * DAY, -DAY]
-    )
-    e1 = solvers.Exam(
-        "E1", 4, [solvers.ExamSection("S1", ["shared"], ["R0"])], [2 * DAY, 0]
-    )
+    e0 = solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["shared"], ["R0"])], [2 * DAY, -DAY])
+    e1 = solvers.Exam("E1", 4, [solvers.ExamSection("S1", ["shared"], ["R0"])], [2 * DAY, 0])
     problem = solvers.ProblemData([e0, e1], [solvers.Room("R0", 10)])
 
     assert problem.slot_timestamps == [-DAY, 0, 2 * DAY]
@@ -435,7 +420,10 @@ def test_renamed_stage1_config_classes_have_no_legacy_aliases():
 
 
 def test_config_classes_support_repr_eq_and_json_to_dict():
-    pairs = [
+    class _SerializableConfig(Protocol):
+        def to_dict(self) -> dict[str, Any]: ...
+
+    pairs: list[tuple[_SerializableConfig, _SerializableConfig, str]] = [
         (
             solvers.EvaluationParams(),
             solvers.EvaluationParams(penalty_decay_base=3.0),

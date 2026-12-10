@@ -26,14 +26,10 @@ def _build_problem(num_exams: int = 80, num_slots: int = 16, num_rooms: int = 20
     student_pool = num_exams * 3
     exams = []
     for exam_index in range(num_exams):
-        students = [
-            f"S{(exam_index * 3 + offset) % student_pool:04d}" for offset in range(20)
-        ]
+        students = [f"S{(exam_index * 3 + offset) % student_pool:04d}" for offset in range(20)]
         section = solvers.ExamSection(f"E{exam_index:03d}_S0", students, room_codes)
         exams.append(
-            solvers.Exam(
-                f"E{exam_index:03d}", 1 + (exam_index % 4), [section], timestamps
-            )
+            solvers.Exam(f"E{exam_index:03d}", 1 + (exam_index % 4), [section], timestamps)
         )
 
     return solvers.ProblemData(exams, rooms)
@@ -43,9 +39,7 @@ def _build_problem(num_exams: int = 80, num_slots: int = 16, num_rooms: int = 20
 def shared_problem_and_schedule():
     problem = _build_problem()
     # Balanced conflict-free schedule (5 exams per slot, clique size <= 7 << 16 slots).
-    schedule = [
-        exam_index % problem.num_slots for exam_index in range(problem.num_exams)
-    ]
+    schedule = [exam_index % problem.num_slots for exam_index in range(problem.num_exams)]
     return problem, schedule
 
 
@@ -71,9 +65,7 @@ def test_aco_executes_across_multiple_cpu_threads(shared_problem_and_schedule):
     evaluation_params = solvers.EvaluationParams()
 
     result, wall, cpu = _measure_cpu_ratio(
-        lambda: solvers.construct_slots(
-            problem, aco_params, evaluation_params, base_seed=42
-        )
+        lambda: solvers.construct_slots(problem, aco_params, evaluation_params, base_seed=42)
     )
 
     assert result.found
@@ -93,9 +85,7 @@ def test_assign_rooms_executes_across_multiple_cpu_threads():
     # identical CP-SAT work, proving OPTIMAL quickly while keeping CPU time well above OS timer
     # granularity (including 15.6ms GetProcessTimes ticks on Windows).
     num_exams, num_slots, num_rooms = 384, 48, 24
-    problem = _build_problem(
-        num_exams=num_exams, num_slots=num_slots, num_rooms=num_rooms
-    )
+    problem = _build_problem(num_exams=num_exams, num_slots=num_slots, num_rooms=num_rooms)
     schedule = [exam_index % num_slots for exam_index in range(num_exams)]
 
     seq_params = solvers.RoomAssignmentParams()
@@ -141,12 +131,8 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
     if binding_name == "construct_slots_dsatur":
         infeasible = solvers.ProblemData(
             [
-                solvers.Exam(
-                    "E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]
-                ),
-                solvers.Exam(
-                    "E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]
-                ),
+                solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
+                solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]),
             ],
             [solvers.Room("R0", 10)],
         )
@@ -185,9 +171,7 @@ def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
         )
         assert slot_result.found
     elif binding_name == "improve_slots_tabu_search":
-        tabu_params = solvers.TabuSearch(
-            num_iterations=1_000_000, candidate_list_size=64
-        )
+        tabu_params = solvers.TabuSearch(num_iterations=1_000_000, candidate_list_size=64)
         slot_result, ticks = measure_background_ticks_during(
             lambda: solvers.improve_slots(
                 problem,
@@ -404,24 +388,16 @@ def test_aco_num_workers_is_deterministic_across_thread_counts(
     problem, _ = shared_problem_and_schedule
     evaluation_params = solvers.EvaluationParams()
 
-    single_worker = solvers.AntColonyOptimization(
-        num_iterations=5, num_ants=12, num_workers=1
-    )
+    single_worker = solvers.AntColonyOptimization(num_iterations=5, num_ants=12, num_workers=1)
     multi_worker = solvers.AntColonyOptimization(
         num_iterations=5, num_ants=12, num_workers=min(4, _CPU_COUNT)
     )
 
-    first = solvers.construct_slots(
-        problem, single_worker, evaluation_params, base_seed=77
-    )
-    second = solvers.construct_slots(
-        problem, multi_worker, evaluation_params, base_seed=77
-    )
+    first = solvers.construct_slots(problem, single_worker, evaluation_params, base_seed=77)
+    second = solvers.construct_slots(problem, multi_worker, evaluation_params, base_seed=77)
 
     assert first.found and second.found
     assert first.schedule == second.schedule
     assert first.penalty == second.penalty
     assert first.iterations == second.iterations
-    assert [point.penalty for point in first.history] == [
-        point.penalty for point in second.history
-    ]
+    assert [point.penalty for point in first.history] == [point.penalty for point in second.history]

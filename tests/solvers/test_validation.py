@@ -13,9 +13,7 @@ from tests.solvers.helpers import (
 # --- Hyperparameter validation ---
 
 
-@pytest.mark.parametrize(
-    "field", ["num_iterations", "num_ants", "max_retries", "num_workers"]
-)
+@pytest.mark.parametrize("field", ["num_iterations", "num_ants", "max_retries", "num_workers"])
 @pytest.mark.parametrize("value", [0, -1])
 def test_aco_rejects_nonpositive_counts_without_mutating(field, value):
     params = solvers.AntColonyOptimization()
@@ -27,11 +25,7 @@ def test_aco_rejects_nonpositive_counts_without_mutating(field, value):
 
 @pytest.mark.parametrize(
     "field,value",
-    [
-        (field, value)
-        for field in ("alpha", "beta")
-        for value in (-1.0, float("nan"), float("inf"))
-    ]
+    [(field, value) for field in ("alpha", "beta") for value in (-1.0, float("nan"), float("inf"))]
     + [("rho", value) for value in (-0.1, 1.1, float("nan"), float("inf"))]
     + [("tau_min", value) for value in (0.0, -1.0, 1.0, float("nan"), float("inf"))]
     + [("tau_max", value) for value in (0.0, 0.01, float("nan"), float("inf"))],
@@ -148,14 +142,8 @@ def test_tabu_set_move_probs_rejects_sum_above_one_without_mutating():
 @pytest.mark.parametrize(
     "field,value",
     [("num_iterations", -1)]
-    + [
-        ("initial_temp", value)
-        for value in (0.0, -1.0, 1e-4, float("nan"), float("inf"))
-    ]
-    + [
-        ("cooling_rate", value)
-        for value in (0.0, -0.1, 1.0, 1.1, float("nan"), float("inf"))
-    ]
+    + [("initial_temp", value) for value in (0.0, -1.0, 1e-4, float("nan"), float("inf"))]
+    + [("cooling_rate", value) for value in (0.0, -0.1, 1.0, 1.1, float("nan"), float("inf"))]
     + [("min_temp", value) for value in (0.0, -1.0, 200.0, float("nan"), float("inf"))]
     + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
     + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],
@@ -219,10 +207,7 @@ def test_lahc_set_move_probs_rejects_sum_above_one_without_mutating():
 @pytest.mark.parametrize(
     "field,value",
     [("num_iterations", -1)]
-    + [
-        ("initial_level_factor", value)
-        for value in (0.99, 0.0, -1.0, float("nan"), float("inf"))
-    ]
+    + [("initial_level_factor", value) for value in (0.99, 0.0, -1.0, float("nan"), float("inf"))]
     + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
     + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],
 )
@@ -246,14 +231,10 @@ def test_gd_set_move_probs_rejects_sum_above_one_without_mutating():
     "factory",
     [
         pytest.param(lambda: solvers.TabuSearch(num_iterations=-1), id="tabu"),
-        pytest.param(
-            lambda: solvers.TabuSearch(candidate_list_size=0), id="tabu-candidate-zero"
-        ),
+        pytest.param(lambda: solvers.TabuSearch(candidate_list_size=0), id="tabu-candidate-zero"),
         pytest.param(lambda: solvers.SimulatedAnnealing(cooling_rate=1.0), id="sa"),
         pytest.param(lambda: solvers.LateAcceptance(history_length=0), id="lahc"),
-        pytest.param(
-            lambda: solvers.GreatDeluge(initial_level_factor=0.5), id="great-deluge"
-        ),
+        pytest.param(lambda: solvers.GreatDeluge(initial_level_factor=0.5), id="great-deluge"),
     ],
 )
 def test_metaheuristic_param_kwargs_constructors_reject_invalid_values(factory):
@@ -277,9 +258,7 @@ def test_unbounded_slot_solvers_require_time_limit_or_callback():
         )
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
-        solvers.improve_slots(
-            problem, [0], solvers.LocalSearch(patience=None), evaluation_params
-        )
+        solvers.improve_slots(problem, [0], solvers.LocalSearch(patience=None), evaluation_params)
 
     with pytest.raises(ValueError, match="time_limit or a cancellation callback"):
         solvers.improve_slots(
@@ -376,9 +355,7 @@ def test_room_properties_are_read_only(field, value):
         ("S", ["a"], ["R0", "R0"], "feasible_rooms"),
     ],
 )
-def test_exam_section_rejects_invalid_constructor_arguments(
-    code, students, feasible_rooms, match
-):
+def test_exam_section_rejects_invalid_constructor_arguments(code, students, feasible_rooms, match):
     with pytest.raises(ValueError, match=match):
         solvers.ExamSection(code, students, feasible_rooms)
 
@@ -404,9 +381,7 @@ def test_exam_section_properties_are_read_only(field, value):
         ("E", 3, [200, 100, 200], "feasible_timestamps"),
     ],
 )
-def test_exam_rejects_invalid_constructor_arguments(
-    code, credits, feasible_timestamps, match
-):
+def test_exam_rejects_invalid_constructor_arguments(code, credits, feasible_timestamps, match):
     section = solvers.ExamSection("S", ["student"], ["R0"])
     with pytest.raises(ValueError, match=match):
         solvers.Exam(code, credits, [section], feasible_timestamps)
@@ -456,7 +431,7 @@ def test_problem_rejects_empty_dimensions_without_crashing(argument):
         exam = solvers.Exam("E", 3, [solvers.ExamSection("S", ["student"], ["R0"])], [0])
         kwargs = dict(exams=[exam], rooms=[solvers.Room("R0", 10)])
         kwargs[{argument!r}] = []
-        with pytest.raises(ValueError, match={f'{argument} must not be empty'!r}):
+        with pytest.raises(ValueError, match={f"{argument} must not be empty"!r}):
             solvers.ProblemData(**kwargs)
         """)
 
@@ -530,7 +505,8 @@ def test_local_search_rejects_ineligible_slots_and_student_conflicts():
         for schedule in ([1, 0], [0, 0]):
             with pytest.raises(ValueError):
                 solvers.improve_slots(problem, schedule, ls_params, evaluation_params)
-        assert solvers.improve_slots(problem, [0, 1], ls_params, evaluation_params).schedule == [0, 1]
+        improved = solvers.improve_slots(problem, [0, 1], ls_params, evaluation_params)
+        assert improved.schedule == [0, 1]
         """)
 
 
@@ -592,9 +568,7 @@ def test_assign_rooms_rejects_an_ineligible_slot():
 
 def test_assign_rooms_rejects_student_conflicts():
     exams = [
-        solvers.Exam(
-            f"E{i}", 3, [solvers.ExamSection(f"S{i}", ["shared"], ["R0"])], TIMESTAMPS
-        )
+        solvers.Exam(f"E{i}", 3, [solvers.ExamSection(f"S{i}", ["shared"], ["R0"])], TIMESTAMPS)
         for i in range(2)
     ]
     with pytest.raises(ValueError, match="conflict"):
@@ -603,9 +577,7 @@ def test_assign_rooms_rejects_student_conflicts():
 
 def test_evaluate_schedule_rejects_invalid_schedules():
     exams = [
-        solvers.Exam(
-            "E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, 86400]
-        ),
+        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0, 86400]),
         solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
