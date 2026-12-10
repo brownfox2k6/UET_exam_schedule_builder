@@ -70,3 +70,9 @@ cmake-build-*/
 # SQLite temporary files
 *.db-shm
 *.db-wal
+
+# mutmut
+mutants/
+
+# pytest-cov
+.coverage
