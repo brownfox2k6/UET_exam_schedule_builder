@@ -5,22 +5,8 @@
 #include <string_view>
 
 #include "utils/exception.hpp"
-#include "utils/vector.hpp"
 
 namespace cetp {
-
-inline void require_nonempty(std::string_view value, std::string_view label) {
-  if (value.empty()) {
-    throw invalid_argument("{} must not be empty", label);
-  }
-}
-
-template <typename T>
-inline void require_nonempty(Vector<T>& values, std::string_view label) {
-  if (values.empty()) {
-    throw invalid_argument("{} must not be empty", label);
-  }
-}
 
 inline void require_positive(int value, std::string_view label) {
   if (value <= 0) {

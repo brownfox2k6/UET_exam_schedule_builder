@@ -8,9 +8,9 @@
 namespace cetp {
 
 /**
- * Represents a section/class of a course exam.
- * Each section owns its student roster and room eligibility. All sections of the same Exam are
- * scheduled in the same time slot.
+ * Student cohort and eligible Rooms belonging to one Exam.
+ * All Exam Sections of the same Exam share the exact same Time Slot,
+ * and each Exam Section must be seated within a single Campus.
  */
 class ExamSection {
 public:
@@ -29,9 +29,9 @@ private:
 };  // class ExamSection
 
 /**
- * Represents an exam entity in the Examination Timetabling Problem.
- * An Exam may consist of multiple sections/classes scheduled in the same time slot. The Exam
- * defines feasible timestamps, while each section defines its own feasible rooms.
+ * Atomic examination unit in the Examination Timetabling Problem.
+ * An Exam groups one or more Exam Sections scheduled in the same eligible Time Slot,
+ * while each Exam Section defines its own eligible Rooms.
  */
 class Exam {
 public:

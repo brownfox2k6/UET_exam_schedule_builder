@@ -53,7 +53,7 @@ auto validate_input(const Vector<Exam>& exams, const Vector<Room>& rooms)
       for (std::string_view room_code : section.feasible_rooms()) {
         if (!room_ids.contains(room_code)) {
           throw invalid_argument(
-              "Exam {}, section '{}': unknown feasible room code '{}'",
+              "Exam '{}', section '{}': unknown feasible room code '{}'",
               exam.code(),
               section.code(),
               room_code
