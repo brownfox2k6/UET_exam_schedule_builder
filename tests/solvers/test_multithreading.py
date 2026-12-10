@@ -52,6 +52,7 @@ def _measure_cpu_ratio(fn):
     return result, wall_elapsed, cpu_elapsed
 
 
+@pytest.mark.performance
 @pytest.mark.skipif(
     _CPU_COUNT < 2 or _SINGLE_THREAD_ENV,
     reason="Requires at least 2 CPUs and OpenMP not forced to 1 thread",
@@ -76,6 +77,7 @@ def test_aco_executes_across_multiple_cpu_threads(shared_problem_and_schedule):
     )
 
 
+@pytest.mark.performance
 @pytest.mark.skipif(
     _CPU_COUNT < 2 or _SINGLE_THREAD_ENV,
     reason="Requires at least 2 CPUs and OpenMP not forced to 1 thread",
@@ -111,119 +113,104 @@ def test_assign_rooms_executes_across_multiple_cpu_threads():
     )
 
 
+def _gil_construct_slots_dsatur(_problem, _schedule):
+    infeasible = solvers.ProblemData(
+        [
+            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
+            solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]),
+        ],
+        [solvers.Room("R0", 10)],
+    )
+    result = solvers.construct_slots(
+        infeasible,
+        solvers.DsaturConstruction(max_retries=100_000_000),
+        solvers.EvaluationParams(),
+        budget=solvers.SearchBudget(time_limit=0.1),
+        base_seed=42,
+    )
+    assert not result.found
+
+
+def _gil_construct_slots_ant_colony(problem, _schedule):
+    result = solvers.construct_slots(
+        problem,
+        solvers.AntColonyOptimization(num_iterations=100_000, num_ants=8, num_workers=1),
+        solvers.EvaluationParams(),
+        budget=solvers.SearchBudget(time_limit=0.1),
+        base_seed=42,
+    )
+    assert result.found
+
+
+def _gil_assign_rooms(problem, schedule):
+    result = solvers.assign_rooms(problem, schedule, solvers.RoomAssignmentParams(num_workers=1))
+    assert result.found
+
+
+def _gil_evaluate_schedule(problem, schedule):
+    evaluation_params = solvers.EvaluationParams()
+    total = 0.0
+    for _ in range(1_000):
+        total += solvers.evaluate_schedule(problem, schedule, evaluation_params)
+    assert total > 0.0
+
+
+def _gil_validate_schedule(problem, schedule):
+    for _ in range(2_000):
+        solvers.validate_schedule(problem, schedule)
+
+
+def _gil_solve_slots(problem, _schedule):
+    result = solvers.solve_slots(
+        problem,
+        solvers.AntColonyOptimization(num_iterations=100_000, num_ants=8, num_workers=1),
+        solvers.EvaluationParams(),
+        improver=solvers.LocalSearch(max_improvements=1_000_000, patience=1_000_000),
+        budget=solvers.SearchBudget(time_limit=0.05),
+        improver_budget=solvers.SearchBudget(time_limit=0.05),
+        base_seed=42,
+    )
+    assert result.found
+
+
+def _gil_solve_timetable(problem, _schedule):
+    timetable = solvers.solve_timetable(
+        problem,
+        solvers.AntColonyOptimization(num_iterations=100_000, num_ants=8, num_workers=1),
+        solvers.EvaluationParams(),
+        improver=solvers.LocalSearch(max_improvements=1_000_000, patience=1_000_000),
+        room_params=solvers.RoomAssignmentParams(slot_time_limit=0.5, num_workers=1),
+        budget=solvers.SearchBudget(time_limit=0.05),
+        improver_budget=solvers.SearchBudget(time_limit=0.05),
+        base_seed=42,
+    )
+    assert timetable.slots.found
+    assert timetable.rooms is not None
+    assert timetable.rooms.found
+
+
 @pytest.mark.parametrize(
-    "binding_name",
+    "binding_operation",
     [
-        "construct_slots_dsatur",
-        "construct_slots_ant_colony",
-        "improve_slots_local_search",
-        "improve_slots_tabu_search",
-        "assign_rooms",
-        "evaluate_schedule",
-        "solve_timetable",
+        pytest.param(_gil_construct_slots_dsatur, id="construct_slots_dsatur"),
+        pytest.param(_gil_construct_slots_ant_colony, id="construct_slots_ant_colony"),
+        pytest.param(_gil_assign_rooms, id="assign_rooms"),
+        pytest.param(_gil_evaluate_schedule, id="evaluate_schedule"),
+        pytest.param(_gil_validate_schedule, id="validate_schedule"),
+        pytest.param(_gil_solve_slots, id="solve_slots"),
+        pytest.param(_gil_solve_timetable, id="solve_timetable"),
     ],
 )
-def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_name):
+def test_solver_bindings_release_gil(shared_problem_and_schedule, binding_operation):
+    # Note: all 5 Stage-1b `improve_slots` overloads are covered in
+    # `test_slot_improvers.py::test_slot_improver_releases_gil`.
     problem, schedule = shared_problem_and_schedule
-    evaluation_params = solvers.EvaluationParams()
-    gil_window = solvers.SearchBudget(time_limit=0.1)
 
-    if binding_name == "construct_slots_dsatur":
-        infeasible = solvers.ProblemData(
-            [
-                solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
-                solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0]),
-            ],
-            [solvers.Room("R0", 10)],
-        )
-        construction_params = solvers.DsaturConstruction(max_retries=100_000_000)
-        slot_result, ticks = measure_background_ticks_during(
-            lambda: solvers.construct_slots(
-                infeasible,
-                construction_params,
-                evaluation_params,
-                budget=gil_window,
-                base_seed=42,
-            )
-        )
-        assert not slot_result.found
-    elif binding_name == "construct_slots_ant_colony":
-        aco_params = solvers.AntColonyOptimization(
-            num_iterations=100_000, num_ants=8, num_workers=1
-        )
-        slot_result, ticks = measure_background_ticks_during(
-            lambda: solvers.construct_slots(
-                problem, aco_params, evaluation_params, budget=gil_window, base_seed=42
-            )
-        )
-        assert slot_result.found
-    elif binding_name == "improve_slots_local_search":
-        ls_params = solvers.LocalSearch(max_improvements=1_000_000, patience=1_000_000)
-        slot_result, ticks = measure_background_ticks_during(
-            lambda: solvers.improve_slots(
-                problem,
-                schedule,
-                ls_params,
-                evaluation_params,
-                budget=gil_window,
-                base_seed=42,
-            )
-        )
-        assert slot_result.found
-    elif binding_name == "improve_slots_tabu_search":
-        tabu_params = solvers.TabuSearch(num_iterations=1_000_000, candidate_list_size=64)
-        slot_result, ticks = measure_background_ticks_during(
-            lambda: solvers.improve_slots(
-                problem,
-                schedule,
-                tabu_params,
-                evaluation_params,
-                budget=gil_window,
-                base_seed=42,
-            )
-        )
-        assert slot_result.found
-    elif binding_name == "assign_rooms":
-        room_params = solvers.RoomAssignmentParams(num_workers=1)
-        room_result, ticks = measure_background_ticks_during(
-            lambda: solvers.assign_rooms(problem, schedule, room_params)
-        )
-        assert room_result.found
-    elif binding_name == "evaluate_schedule":
-
-        def evaluate_many() -> float:
-            total = 0.0
-            for _ in range(1_000):
-                total += solvers.evaluate_schedule(problem, schedule, evaluation_params)
-            return total
-
-        total_penalty, ticks = measure_background_ticks_during(evaluate_many)
-        assert total_penalty > 0.0
-    else:
-        aco_params = solvers.AntColonyOptimization(
-            num_iterations=100_000, num_ants=8, num_workers=1
-        )
-        ls_params = solvers.LocalSearch(max_improvements=1_000_000, patience=1_000_000)
-        room_params = solvers.RoomAssignmentParams(slot_time_limit=0.5, num_workers=1)
-        timetable, ticks = measure_background_ticks_during(
-            lambda: solvers.solve_timetable(
-                problem,
-                aco_params,
-                evaluation_params,
-                improver=ls_params,
-                room_params=room_params,
-                budget=solvers.SearchBudget(time_limit=0.05),
-                improver_budget=solvers.SearchBudget(time_limit=0.05),
-                base_seed=42,
-            )
-        )
-        assert timetable.slots.found
-        assert timetable.rooms is not None
-        assert timetable.rooms.found
+    _, ticks = measure_background_ticks_during(lambda: binding_operation(problem, schedule))
 
     assert ticks >= 100, (
         f"Background Python thread made insufficient progress ({ticks} ticks) during "
-        f"{binding_name}, suggesting the GIL was not released"
+        f"{binding_operation.__name__}, suggesting the GIL was not released"
     )
 
 

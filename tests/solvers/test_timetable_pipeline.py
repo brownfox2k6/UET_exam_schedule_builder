@@ -38,9 +38,9 @@ def _run_aco_pipeline(problem, params, *, budget=None, base_seed=42, callback=No
 
 @pytest.mark.parametrize("whole_timetable", [False, True])
 def test_slot_search_reports_not_found_and_progress_without_a_schedule(
-    whole_timetable, large_problem_data
+    whole_timetable, default_solver_params
 ):
-    _, _, _, params = large_problem_data
+    params = default_solver_params
     sec1 = solvers.ExamSection("MIL001_1", ["24000001", "24000002"], ["EDGE-R001"])
     sec2 = solvers.ExamSection("PE1002_1", ["24000002", "24000003"], ["EDGE-R001"])
     exams = [
@@ -69,9 +69,9 @@ def test_slot_search_reports_not_found_and_progress_without_a_schedule(
 
 
 def test_pipeline_callback_exception_propagates_and_problem_stays_reusable(
-    large_problem_data,
+    default_solver_params,
 ):
-    _, _, _, params = large_problem_data
+    params = default_solver_params
     exam = solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0])
     problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
     params.aco.num_ants = 2
@@ -231,8 +231,8 @@ def test_pipeline_determinism_with_same_seed(large_problem_data):
     )
 
 
-def test_standalone_slot_algorithms_match_full_pipeline(large_problem_data):
-    _, _, _, params = large_problem_data
+def test_standalone_slot_algorithms_match_full_pipeline(default_solver_params):
+    params = default_solver_params
     exams = [make_exam(0, 5, ["R0", "R1"]), make_exam(1, 5, ["R0", "R1"])]
     capacities = [10, 10]
     params.aco.num_ants = 2
@@ -255,9 +255,9 @@ def test_standalone_slot_algorithms_match_full_pipeline(large_problem_data):
 
 
 def test_pipeline_uses_an_immutable_problem_and_returns_independent_results(
-    large_problem_data,
+    default_solver_params,
 ):
-    _, _, _, params = large_problem_data
+    params = default_solver_params
     exams = [make_exam(0, 5, ["R0"]), make_exam(1, 5, ["R1"])]
     rooms = make_rooms([10, 10])
     params.aco.num_ants = 2
@@ -282,8 +282,8 @@ def test_pipeline_uses_an_immutable_problem_and_returns_independent_results(
     assert (assignment.room_count, assignment.unused_capacity) == (2, 10)
 
 
-def test_pipeline_snapshots_hyperparameters_for_every_stage(large_problem_data):
-    _, _, _, params = large_problem_data
+def test_pipeline_snapshots_hyperparameters_for_every_stage(default_solver_params):
+    params = default_solver_params
     exams = [
         solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [TIMESTAMPS[0]]),
         solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [TIMESTAMPS[1]]),
@@ -313,11 +313,11 @@ def test_pipeline_snapshots_hyperparameters_for_every_stage(large_problem_data):
 
 
 def test_pipeline_reports_bin_packing_room_infeasibility_without_repairing_slots(
-    large_problem_data,
+    default_solver_params,
 ):
     # Two 6-student sections in rooms [10, 5] pass Stage-1 capacity (15 seats >= 12, 2 rooms >= 2),
     # yet cannot be packed into separate rooms by OR-Tools because R1 only seats 5 < 6.
-    _, _, _, params = large_problem_data
+    params = default_solver_params
     exams = [
         make_exam(0, 6, ["R0", "R1"], [TIMESTAMPS[0]]),
         make_exam(1, 6, ["R0", "R1"], [TIMESTAMPS[0]]),
@@ -334,8 +334,8 @@ def test_pipeline_reports_bin_packing_room_infeasibility_without_repairing_slots
 
 
 @pytest.mark.parametrize("probability", [0.0, 1.0])
-def test_valid_parameter_boundaries_work_through_the_pipeline(probability, large_problem_data):
-    _, _, _, params = large_problem_data
+def test_valid_parameter_boundaries_work_through_the_pipeline(probability, default_solver_params):
+    params = default_solver_params
     params.aco.num_ants = 2
     params.aco.num_iterations = 1
     params.aco.alpha = 0.0
@@ -355,9 +355,9 @@ def test_valid_parameter_boundaries_work_through_the_pipeline(probability, large
 
 
 def test_multi_section_exam_conflicts_and_sorted_section_room_mapping(
-    large_problem_data,
+    default_solver_params,
 ):
-    _, _, _, params = large_problem_data
+    params = default_solver_params
     sec_big = solvers.ExamSection("E0_S2", [f"big_{i}" for i in range(30)], ["R_BIG"])
     sec_small = solvers.ExamSection("E0_S1", ["shared"] + [f"s_{i}" for i in range(9)], ["R_SMALL"])
     e0 = solvers.Exam("E0", 3, [sec_big, sec_small], [0, DAY])
@@ -387,9 +387,9 @@ def test_multi_section_exam_conflicts_and_sorted_section_room_mapping(
 
 
 def test_sparse_and_negative_timestamps_solve_optimally_through_pipeline(
-    large_problem_data,
+    default_solver_params,
 ):
-    _, _, _, params = large_problem_data
+    params = default_solver_params
     e0 = solvers.Exam("E0", 2, [solvers.ExamSection("S0", ["shared"], ["R0"])], [2 * DAY, -DAY])
     e1 = solvers.Exam("E1", 4, [solvers.ExamSection("S1", ["shared"], ["R0"])], [2 * DAY, 0])
     problem = solvers.ProblemData([e0, e1], [solvers.Room("R0", 10)])
@@ -499,8 +499,8 @@ def test_validate_schedule_accepts_valid_and_rejects_invalid_schedules():
         solvers.validate_schedule(problem, [0, 0])
 
 
-def test_pipeline_handles_not_found_slots_and_room_failures(large_problem_data):
-    _, _, _, params = large_problem_data
+def test_pipeline_handles_not_found_slots_and_room_failures(default_solver_params):
+    params = default_solver_params
     e0 = solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0])
     e1 = solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [0])
     infeasible_problem = solvers.ProblemData([e0, e1], [solvers.Room("R0", 10)])
@@ -521,9 +521,9 @@ def test_pipeline_handles_not_found_slots_and_room_failures(large_problem_data):
 
 
 def test_solve_timetable_propagates_unified_base_seed_to_room_assignment(
-    large_problem_data,
+    default_solver_params,
 ):
-    _, _, _, hp = large_problem_data
+    hp = default_solver_params
     rooms = [solvers.Room(f"R{i:02d}", 40) for i in range(12)]
     room_codes = [room.code for room in rooms]
     exams = [
@@ -558,8 +558,8 @@ def test_solve_timetable_propagates_unified_base_seed_to_room_assignment(
     ]
 
 
-def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(large_problem_data):
-    _, _, _, params = large_problem_data
+def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(default_solver_params):
+    params = default_solver_params
     infeasible_exams = [
         make_exam(0, 6, ["R0", "R1"], [0]),
         make_exam(1, 6, ["R0", "R1"], [0]),
@@ -600,8 +600,10 @@ def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(large_proble
 
 
 @pytest.mark.parametrize("base_seed", [0, 2**64 - 1])
-def test_solve_timetable_is_deterministic_at_64bit_seed_boundaries(base_seed, large_problem_data):
-    _, _, _, hp = large_problem_data
+def test_solve_timetable_is_deterministic_at_64bit_seed_boundaries(
+    base_seed, default_solver_params
+):
+    hp = default_solver_params
     rooms = [solvers.Room(f"R{i:02d}", 30, "TTT" if i < 2 else "KM") for i in range(4)]
     codes = [room.code for room in rooms]
     exams = [
@@ -1016,7 +1018,7 @@ def test_solve_slots_respects_independent_stage_budgets(large_problem_data):
 
     def exhaust_stage_1a_budget(iteration, _elapsed, _penalty):
         if iteration == 1:
-            time.sleep(0.06)
+            time.sleep(0.08)
 
     # Stage-1a exhausts its 50ms budget after iteration 1 while generous improver_budget
     # still lets Stage-1b run all 5 iterations independently.
@@ -1051,10 +1053,7 @@ def test_solve_slots_respects_independent_stage_budgets(large_problem_data):
     assert_valid_schedule(problem, exams, stage_1b_capped.schedule)
 
 
-def test_solve_slots_deducts_shared_stage1_budget_for_stage_1b(monkeypatch, large_problem_data):
-    exams, _, rooms, helper_params = large_problem_data
-    problem = solvers.ProblemData(exams, rooms)
-
+def _spy_stage1_budget(monkeypatch) -> dict[str, Any]:
     captured: dict[str, Any] = {}
     real_construct = pipeline.construct_slots
     real_improve = pipeline.improve_slots
@@ -1070,6 +1069,19 @@ def test_solve_slots_deducts_shared_stage1_budget_for_stage_1b(monkeypatch, larg
 
     monkeypatch.setattr(pipeline, "construct_slots", spy_construct)
     monkeypatch.setattr(pipeline, "improve_slots", spy_improve)
+    return captured
+
+
+def _fail_improve_slots(*_args, **_kwargs):
+    raise AssertionError(
+        "Stage-1b must be skipped when shared budget is exhausted or Stage-1a fails"
+    )
+
+
+def test_solve_slots_deducts_shared_stage1_budget_for_stage_1b(monkeypatch, large_problem_data):
+    exams, _, rooms, helper_params = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    captured = _spy_stage1_budget(monkeypatch)
 
     shared_budget = solvers.SearchBudget(time_limit=1.0)
 
@@ -1096,6 +1108,19 @@ def test_solve_slots_deducts_shared_stage1_budget_for_stage_1b(monkeypatch, larg
     assert stage_1b_budget.time_limit == pytest.approx(1.0 - captured["stage_1a_elapsed"])
     assert 0.0 < stage_1b_budget.time_limit <= 1.0
 
+    # Explicit unbounded SearchBudget(time_limit=None) forwards unbounded budget to Stage-1b.
+    captured.clear()
+    unbounded_result = solvers.solve_slots(
+        problem,
+        solvers.AntColonyOptimization(num_iterations=2, num_ants=4),
+        helper_params.eval,
+        improver=solvers.TabuSearch(num_iterations=5, candidate_list_size=16),
+        budget=solvers.SearchBudget(time_limit=None),
+        base_seed=42,
+    )
+    assert unbounded_result.found
+    assert captured["stage_1b_budget"].time_limit is None
+
     # Tight shared budget caps Stage-1b when improver_budget is omitted.
     tight_result = solvers.solve_slots(
         problem,
@@ -1111,60 +1136,66 @@ def test_solve_slots_deducts_shared_stage1_budget_for_stage_1b(monkeypatch, larg
     assert_valid_schedule(problem, exams, tight_result.schedule)
 
 
+@pytest.mark.parametrize(
+    ("stage_1a_elapsed", "stage_1a_stopped_early"),
+    [
+        pytest.param(0.08, True, id="overrun"),
+        pytest.param(0.05, False, id="exact_tie_not_yet_marked"),
+    ],
+)
 def test_solve_slots_skips_stage_1b_when_shared_budget_is_exhausted(
-    monkeypatch, large_problem_data
+    monkeypatch, stage_1a_elapsed, stage_1a_stopped_early
 ):
-    exams, _, rooms, helper_params = large_problem_data
-    problem = solvers.ProblemData(exams, rooms)
-
-    def fail_improve_slots(*_args, **_kwargs):
-        raise AssertionError("Stage-1b must be skipped when shared budget is exhausted")
-
-    monkeypatch.setattr(pipeline, "improve_slots", fail_improve_slots)
-
-    def exhaust_stage_1a_budget(iteration, _elapsed, _penalty):
-        if iteration == 1:
-            time.sleep(0.06)
-
-    exhausted = solvers.solve_slots(
-        problem,
-        solvers.AntColonyOptimization(num_iterations=10_000, num_ants=4),
-        helper_params.eval,
-        improver=solvers.TabuSearch(num_iterations=10, candidate_list_size=16),
-        budget=solvers.SearchBudget(time_limit=0.05),
-        base_seed=42,
-        callback=exhaust_stage_1a_budget,
-    )
-    assert exhausted.found
-    assert exhausted.stopped_early
-    assert exhausted.iterations == 1
-    assert_valid_schedule(problem, exams, exhausted.schedule)
-
-    # Exact-tie boundary: Stage-1a returns stopped_early=False with elapsed_seconds == time_limit.
-    point = solvers.ProgressPoint(elapsed_seconds=0.05, penalty=3.5)
-    stage_1a_tie = solvers.SlotResult(
+    problem = make_problem([make_exam(0, 4, ["R0"], [0])], [10])
+    point = solvers.ProgressPoint(elapsed_seconds=stage_1a_elapsed, penalty=3.5)
+    stage_1a = solvers.SlotResult(
         schedule=[0],
         penalty=3.5,
-        elapsed_seconds=0.05,
+        elapsed_seconds=stage_1a_elapsed,
         iterations=1,
-        stopped_early=False,
+        stopped_early=stage_1a_stopped_early,
         history=[point],
     )
-    monkeypatch.setattr(pipeline, "construct_slots", lambda *_args, **_kwargs: stage_1a_tie)
+    monkeypatch.setattr(pipeline, "construct_slots", lambda *_args, **_kwargs: stage_1a)
+    monkeypatch.setattr(pipeline, "improve_slots", _fail_improve_slots)
 
-    tie_result = solvers.solve_slots(
-        make_problem([make_exam(0, 4, ["R0"], [0])], [10]),
+    result = solvers.solve_slots(
+        problem,
         solvers.DsaturConstruction(),
         improver=solvers.TabuSearch(num_iterations=10),
         budget=solvers.SearchBudget(time_limit=0.05),
     )
-    assert tie_result.found
-    assert tie_result.stopped_early
-    assert tie_result.schedule == [0]
-    assert tie_result.penalty == 3.5
-    assert tie_result.elapsed_seconds == 0.05
-    assert tie_result.iterations == 1
-    assert tie_result.history == [point]
+    assert result.found
+    assert result.stopped_early
+    assert result.schedule == [0]
+    assert result.penalty == 3.5
+    assert result.elapsed_seconds == stage_1a_elapsed
+    assert result.iterations == 1
+    assert result.history == [point]
+
+
+def test_solve_slots_skips_stage_1b_when_stage_1a_is_infeasible_with_shared_budget(monkeypatch):
+    problem = make_problem([make_exam(0, 4, ["R0"], [0])], [10])
+    infeasible = solvers.SlotResult(
+        schedule=[],
+        penalty=inf,
+        elapsed_seconds=0.08,
+        iterations=2,
+        stopped_early=True,
+        history=[],
+    )
+    monkeypatch.setattr(pipeline, "construct_slots", lambda *_args, **_kwargs: infeasible)
+    monkeypatch.setattr(pipeline, "improve_slots", _fail_improve_slots)
+
+    result = solvers.solve_slots(
+        problem,
+        solvers.DsaturConstruction(),
+        improver=solvers.TabuSearch(num_iterations=10),
+        budget=solvers.SearchBudget(time_limit=0.05),
+    )
+    assert not result.found
+    assert result.stopped_early
+    assert result.schedule == []
 
 
 def test_solve_timetable_shares_stage1_budget_and_runs_rooms_when_stage_1b_skipped(
@@ -1172,22 +1203,7 @@ def test_solve_timetable_shares_stage1_budget_and_runs_rooms_when_stage_1b_skipp
 ):
     exams, _, rooms, helper_params = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
-
-    captured: dict[str, Any] = {}
-    real_construct = pipeline.construct_slots
-    real_improve = pipeline.improve_slots
-
-    def spy_construct(*args, **kwargs):
-        result = real_construct(*args, **kwargs)
-        captured["stage_1a_elapsed"] = result.elapsed_seconds
-        return result
-
-    def spy_improve(*args, **kwargs):
-        captured["stage_1b_budget"] = kwargs["budget"]
-        return real_improve(*args, **kwargs)
-
-    monkeypatch.setattr(pipeline, "construct_slots", spy_construct)
-    monkeypatch.setattr(pipeline, "improve_slots", spy_improve)
+    captured = _spy_stage1_budget(monkeypatch)
 
     shared_timetable = solvers.solve_timetable(
         problem,
@@ -1205,25 +1221,27 @@ def test_solve_timetable_shares_stage1_budget_and_runs_rooms_when_stage_1b_skipp
         1.0 - captured["stage_1a_elapsed"]
     )
 
-    def fail_improve_slots(*_args, **_kwargs):
-        raise AssertionError("Stage-1b must be skipped when shared budget is exhausted")
-
-    monkeypatch.setattr(pipeline, "construct_slots", real_construct)
-    monkeypatch.setattr(pipeline, "improve_slots", fail_improve_slots)
-
-    def exhaust_stage_1a_budget(iteration, _elapsed, _penalty):
-        if iteration == 1:
-            time.sleep(0.06)
+    # Deterministic exhausted Stage-1a result: Stage-1b is skipped without sleeping,
+    # while Stage-2 Room Assignment still runs on the real feasible Stage-1a schedule.
+    stage_1a_exhausted = solvers.SlotResult(
+        schedule=shared_timetable.slots.schedule,
+        penalty=shared_timetable.slots.penalty,
+        elapsed_seconds=0.08,
+        iterations=1,
+        stopped_early=False,
+        history=shared_timetable.slots.history,
+    )
+    monkeypatch.setattr(pipeline, "construct_slots", lambda *_args, **_kwargs: stage_1a_exhausted)
+    monkeypatch.setattr(pipeline, "improve_slots", _fail_improve_slots)
 
     skipped_timetable = solvers.solve_timetable(
         problem,
-        solvers.AntColonyOptimization(num_iterations=10_000, num_ants=4),
+        solvers.DsaturConstruction(),
         helper_params.eval,
         improver=solvers.TabuSearch(num_iterations=10, candidate_list_size=16),
         room_params=helper_params.room_assignment,
         budget=solvers.SearchBudget(time_limit=0.05),
         base_seed=42,
-        callback=exhaust_stage_1a_budget,
     )
     assert skipped_timetable.slots.found
     assert skipped_timetable.slots.stopped_early
@@ -1241,8 +1259,8 @@ def test_solve_timetable_shares_stage1_budget_and_runs_rooms_when_stage_1b_skipp
     )
 
 
-def test_timetable_result_to_dict_serializes_found_and_infeasible_results(large_problem_data):
-    _, _, _, params = large_problem_data
+def test_timetable_result_to_dict_serializes_found_and_infeasible_results(default_solver_params):
+    params = default_solver_params
     params.aco.num_ants = 2
     params.aco.num_iterations = 1
 

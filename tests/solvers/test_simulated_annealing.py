@@ -1,5 +1,7 @@
 """Behavioral TDD tests for the Simulated Annealing slot improver."""
 
+import time
+
 import pytest
 
 import solvers
@@ -276,11 +278,9 @@ def test_simulated_annealing_respects_explicit_cooling_rate_with_time_limit_and_
 
 
 def test_simulated_annealing_explicit_slow_cooling_not_quenched_by_time_limit():
-    import time
-
     # 6 independent local-minimum pairs plus a tiny auxiliary exam that improves early,
     # triggering the callback to advance wall-clock time past 50% of time_limit while leaving
-    # ample wall-clock margin (~100ms) for all 5000 iterations even in Debug builds.
+    # ample wall-clock margin (~240ms) for all 5000 iterations even in Debug builds.
     # With explicit cooling_rate=0.99999, temperature must stay near initial_temp=20.0 so the
     # pairs escape, instead of being prematurely quenched by the time-based schedule.
     num_pairs = 6
@@ -321,7 +321,7 @@ def test_simulated_annealing_explicit_slow_cooling_not_quenched_by_time_limit():
         nonlocal slept
         if not slept:
             slept = True
-            time.sleep(0.1)
+            time.sleep(0.26)
         return True
 
     result = solvers.improve_slots(
@@ -336,12 +336,13 @@ def test_simulated_annealing_explicit_slow_cooling_not_quenched_by_time_limit():
             prob_kempe=0.0,
         ),
         evaluation_params,
-        budget=solvers.SearchBudget(time_limit=0.2),
+        budget=solvers.SearchBudget(time_limit=0.5),
         base_seed=42,
         callback=progress_callback,
     )
     assert slept
     assert result.found
+    assert not result.stopped_early
     assert result.iterations == 5000
     # Each escaped pair drops from 15.0 to 3.75 (22.5 for all 6 pairs + 0.375 aux = 22.875).
     # If time-based quenching overrides explicit cooling_rate after the callback sleep,

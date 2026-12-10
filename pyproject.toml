@@ -45,3 +45,6 @@ disable_error_code = ["override"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["-q"]
+markers = [
+  "performance: multi-core CPU/wall-clock timing tests sensitive to CI host contention",
+]

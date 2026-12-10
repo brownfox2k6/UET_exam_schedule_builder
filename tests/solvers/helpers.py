@@ -4,7 +4,6 @@ import subprocess
 import sys
 import textwrap
 import threading
-import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -143,23 +142,22 @@ def measure_background_ticks_during[ResultT](
     operation: Callable[[], ResultT],
 ) -> tuple[ResultT, int]:
     """Run a pure-Python counter thread while `operation` executes to prove the GIL is released."""
-    started = threading.Event()
+    first_tick = threading.Event()
     stop = threading.Event()
     ticks = 0
 
     def background_counter():
         nonlocal ticks
-        started.set()
         while not stop.is_set():
             ticks += 1
+            if ticks == 1:
+                first_tick.set()
 
     worker = threading.Thread(target=background_counter)
     worker.start()
     try:
-        assert started.wait(timeout=2.0)
-        # Wait until the counter thread is actively executing Python bytecode before timing.
-        while ticks == 0:
-            time.sleep(0.001)
+        # Wait deterministically until the counter thread is actively executing Python bytecode.
+        assert first_tick.wait(timeout=2.0)
         ticks_before = ticks
         result = operation()
         ticks_after = ticks

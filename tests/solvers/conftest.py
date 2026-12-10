@@ -8,16 +8,21 @@ import solvers
 
 
 @pytest.fixture
-def large_problem_data():
+def default_solver_params():
     aco = solvers.AntColonyOptimization()
     aco.num_ants = 200
     aco.num_iterations = 15
-    hp = SimpleNamespace(
+    return SimpleNamespace(
         eval=solvers.EvaluationParams(),
         aco=aco,
         ls=solvers.LocalSearch(),
         room_assignment=solvers.RoomAssignmentParams(),
     )
+
+
+@pytest.fixture
+def large_problem_data(default_solver_params):
+    hp = default_solver_params
 
     num_slots = 20
     num_rooms = 8
