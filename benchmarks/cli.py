@@ -431,13 +431,20 @@ def build_argument_parser() -> argparse.ArgumentParser:
 
 def _format_run_completion(record: BenchmarkRecord) -> str:
     """Format a compact one-line summary for a completed benchmark run."""
-    penalty = float(record.stage_1["penalty"])
     stage_1_elapsed = float(record.stage_1["elapsed_seconds"])
-    summary = f"penalty={penalty:.2f} | stage1={stage_1_elapsed:.2f}s"
+    raw_penalty = record.stage_1.get("penalty")
+    if record.stage_1.get("found") and raw_penalty is not None:
+        summary = f"penalty={float(raw_penalty):.2f} | stage1={stage_1_elapsed:.2f}s"
+    else:
+        summary = f"infeasible | stage1={stage_1_elapsed:.2f}s"
     if record.stage_2 is not None:
         stage_2_elapsed = float(record.stage_2["elapsed_seconds"])
-        room_count = int(record.stage_2["room_count"])
-        summary += f" | stage2={stage_2_elapsed:.2f}s (rooms={room_count})"
+        raw_room_count = record.stage_2.get("room_count")
+        if record.stage_2.get("found") and raw_room_count is not None:
+            summary += f" | stage2={stage_2_elapsed:.2f}s (rooms={int(raw_room_count)})"
+        else:
+            status = record.stage_2.get("status", "UNKNOWN")
+            summary += f" | stage2={stage_2_elapsed:.2f}s ({status})"
     return summary
 
 

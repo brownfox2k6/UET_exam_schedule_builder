@@ -8,12 +8,13 @@ import pytest
 
 from benchmarks.cli import (
     BENCHMARK_PRESETS,
+    _format_run_completion,
     get_benchmark_preset,
     main,
     prepare_resume_state,
     run_cli,
 )
-from benchmarks.runner import BenchmarkRunConfig, load_benchmark_records
+from benchmarks.runner import BenchmarkRecord, BenchmarkRunConfig, load_benchmark_records
 
 
 def test_named_presets_cover_all_required_configurations():
@@ -366,3 +367,45 @@ def test_cli_prints_progress_summary_and_noop_resume_message(
     resumed_stdout = capsys.readouterr().out
     assert "runs=0/2 (skipped=2)" in resumed_stdout
     assert "All 2 planned runs are already complete" in resumed_stdout
+
+
+def test_format_run_completion_handles_infeasible_stage1_and_stage2():
+    infeasible_record = BenchmarkRecord(
+        git_commit=None,
+        timestamp="2026-01-01T00:00:00+00:00",
+        instance_name="UET_242_2",
+        dataset_metadata={},
+        baseline=None,
+        algorithm={"name": "DSATUR"},
+        evaluation_params={},
+        room_params=None,
+        base_seed=42,
+        budget={},
+        stage_1={"found": False, "penalty": None, "elapsed_seconds": 0.12},
+        stage_2=None,
+    )
+    assert _format_run_completion(infeasible_record) == "infeasible | stage1=0.12s"
+
+    infeasible_stage2_record = BenchmarkRecord(
+        git_commit=None,
+        timestamp="2026-01-01T00:00:00+00:00",
+        instance_name="UET_242_2",
+        dataset_metadata={},
+        baseline=None,
+        algorithm={"name": "DSATUR"},
+        evaluation_params={},
+        room_params={},
+        base_seed=42,
+        budget={},
+        stage_1={"found": True, "penalty": 100.5, "elapsed_seconds": 0.25},
+        stage_2={
+            "found": False,
+            "status": "INFEASIBLE",
+            "room_count": None,
+            "elapsed_seconds": 0.5,
+        },
+    )
+    assert (
+        _format_run_completion(infeasible_stage2_record)
+        == "penalty=100.50 | stage1=0.25s | stage2=0.50s (INFEASIBLE)"
+    )
