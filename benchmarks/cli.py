@@ -277,6 +277,21 @@ def _floats_match(left: float | None, right: float | None) -> bool:
     return math.isclose(float(left), float(right), rel_tol=1e-9, abs_tol=1e-9)
 
 
+def _require_matching_float_field(
+    field_name: str,
+    existing_value: float | None,
+    current_value: float | None,
+    *,
+    line_number: int,
+    output_path: Path,
+) -> None:
+    if not _floats_match(existing_value, current_value):
+        raise ValueError(
+            f"Cannot resume {output_path}: record at line {line_number} used "
+            f"{field_name}={existing_value!r}, but current run uses {current_value!r}"
+        )
+
+
 def _verify_resume_compatibility(
     record: BenchmarkRecord,
     run_config: BenchmarkRunConfig,
@@ -316,45 +331,52 @@ def _verify_resume_compatibility(
             f"stage_1a_time_fraction={existing_fraction!r}, but current run uses "
             f"{stage_1a_time_fraction!r}"
         )
-    active_eval = (
+    default_evaluation_params = solvers.EvaluationParams()
+    active_evaluation_params = (
         run_config.evaluation_params
         if run_config.evaluation_params is not None
-        else solvers.EvaluationParams()
+        else default_evaluation_params
     )
-    existing_eval = record.evaluation_params
-    existing_decay_base = existing_eval.get("penalty_decay_base")
-    if existing_decay_base is not None and not _floats_match(
-        existing_decay_base, active_eval.penalty_decay_base
-    ):
-        raise ValueError(
-            f"Cannot resume {output_path}: record at line {line_number} used "
-            f"penalty_decay_base={existing_decay_base!r}, but current run uses "
-            f"{active_eval.penalty_decay_base!r}"
+    existing_evaluation_params = record.evaluation_params
+    existing_decay_base = existing_evaluation_params.get("penalty_decay_base")
+    if existing_decay_base is not None:
+        _require_matching_float_field(
+            "penalty_decay_base",
+            existing_decay_base,
+            active_evaluation_params.penalty_decay_base,
+            line_number=line_number,
+            output_path=output_path,
         )
-    existing_max_days = existing_eval.get("max_penalty_days")
-    if not _floats_match(existing_max_days, active_eval.max_penalty_days):
-        raise ValueError(
-            f"Cannot resume {output_path}: record at line {line_number} used "
-            f"max_penalty_days={existing_max_days!r}, but current run uses "
-            f"{active_eval.max_penalty_days!r}"
-        )
-    existing_load_weight = existing_eval.get("high_load_penalty_weight", 0.0)
-    if not _floats_match(existing_load_weight, active_eval.high_load_penalty_weight):
-        raise ValueError(
-            f"Cannot resume {output_path}: record at line {line_number} used "
-            f"high_load_penalty_weight={existing_load_weight!r}, but current run uses "
-            f"{active_eval.high_load_penalty_weight!r}"
-        )
-    if active_eval.high_load_penalty_weight > 0.0 or (
+    _require_matching_float_field(
+        "max_penalty_days",
+        existing_evaluation_params.get("max_penalty_days"),
+        active_evaluation_params.max_penalty_days,
+        line_number=line_number,
+        output_path=output_path,
+    )
+    existing_load_weight = existing_evaluation_params.get(
+        "high_load_penalty_weight", default_evaluation_params.high_load_penalty_weight
+    )
+    _require_matching_float_field(
+        "high_load_penalty_weight",
+        existing_load_weight,
+        active_evaluation_params.high_load_penalty_weight,
+        line_number=line_number,
+        output_path=output_path,
+    )
+    if active_evaluation_params.high_load_penalty_weight > 0.0 or (
         existing_load_weight is not None and float(existing_load_weight) > 0.0
     ):
-        existing_threshold = existing_eval.get("high_load_threshold", 0.8)
-        if not _floats_match(existing_threshold, active_eval.high_load_threshold):
-            raise ValueError(
-                f"Cannot resume {output_path}: record at line {line_number} used "
-                f"high_load_threshold={existing_threshold!r}, but current run uses "
-                f"{active_eval.high_load_threshold!r}"
-            )
+        existing_threshold = existing_evaluation_params.get(
+            "high_load_threshold", default_evaluation_params.high_load_threshold
+        )
+        _require_matching_float_field(
+            "high_load_threshold",
+            existing_threshold,
+            active_evaluation_params.high_load_threshold,
+            line_number=line_number,
+            output_path=output_path,
+        )
 
 
 def prepare_resume_state(

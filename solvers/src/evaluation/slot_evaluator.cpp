@@ -80,29 +80,27 @@ SlotEvaluator::SlotEvaluator(const ProblemData& problem, const Params& params)
       conflict_weights_(build_conflict_weights(problem)),
       high_load_penalty_weight_(params.high_load_penalty_weight()),
       high_load_threshold_(params.high_load_threshold()),
-      inv_high_load_headroom_(1.0 / (1.0 - params.high_load_threshold())) {}
+      inverse_high_load_headroom_(1.0 / (1.0 - params.high_load_threshold())) {}
 
 auto SlotEvaluator::pool_load_penalty(int pool, SlotLoad load) const noexcept -> double {
   if (high_load_penalty_weight_ <= 0.0) {
     return 0.0;
   }
+  const auto squared_excess = [this](double usage, double limit) noexcept -> double {
+    if (limit <= 0.0) {
+      return 0.0;
+    }
+    const double utilization = usage / limit;
+    if (utilization <= high_load_threshold_) {
+      return 0.0;
+    }
+    const double excess = (utilization - high_load_threshold_) * inverse_high_load_headroom_;
+    return excess * excess;
+  };
   const CapacityLimit limit = problem_->pool_limits[pool];
-  double penalty = 0.0;
-  if (limit.rooms > 0) {
-    const double room_utilization = double(load.min_rooms) / double(limit.rooms);
-    if (room_utilization > high_load_threshold_) {
-      const double excess = (room_utilization - high_load_threshold_) * inv_high_load_headroom_;
-      penalty += excess * excess;
-    }
-  }
-  if (limit.seats > 0) {
-    const double seat_utilization = double(load.students) / double(limit.seats);
-    if (seat_utilization > high_load_threshold_) {
-      const double excess = (seat_utilization - high_load_threshold_) * inv_high_load_headroom_;
-      penalty += excess * excess;
-    }
-  }
-  return high_load_penalty_weight_ * penalty;
+  const double room_excess = squared_excess(double(load.min_rooms), double(limit.rooms));
+  const double seat_excess = squared_excess(double(load.students), double(limit.seats));
+  return high_load_penalty_weight_ * (room_excess + seat_excess);
 }
 
 auto SlotEvaluator::evaluate_schedule(Span<const int> schedule) const -> double {

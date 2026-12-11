@@ -23,6 +23,29 @@ auto compute_pool_max_demands(const ProblemData& problem) -> Vector<SlotLoad> {
   return max_demands;
 }
 
+template <typename Callback>
+auto for_each_swap_pool_delta(const ProblemData& problem, int exam_1, int exam_2, Callback callback)
+    -> bool {
+  const Span<const PoolDemand> demands_1 = problem.exam_pool_demands[exam_1];
+  const Span<const PoolDemand> demands_2 = problem.exam_pool_demands[exam_2];
+  int index_1 = 0;
+  int index_2 = 0;
+
+  while (index_1 < demands_1.size() || index_2 < demands_2.size()) {
+    const int pool_1 =
+        index_1 < demands_1.size() ? demands_1[index_1].pool : problem.num_room_pools;
+    const int pool_2 =
+        index_2 < demands_2.size() ? demands_2[index_2].pool : problem.num_room_pools;
+    const int pool = std::min(pool_1, pool_2);
+    const SlotLoad outgoing_load = pool_1 == pool ? demands_1[index_1++].load : SlotLoad{};
+    const SlotLoad incoming_load = pool_2 == pool ? demands_2[index_2++].load : SlotLoad{};
+    if (!callback(pool, incoming_load - outgoing_load)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 SlotState::SlotState(const evaluation::SlotEvaluator& evaluator)
@@ -156,28 +179,11 @@ auto SlotState::delta_penalty(int exam, int new_slot) const -> double {
 }
 
 auto SlotState::can_swap_capacity(int exam_1, int exam_2) const -> bool {
-  const ProblemData& problem = *problem_;
   const int slot_1 = assigned_slots_[exam_1];
   const int slot_2 = assigned_slots_[exam_2];
-  const Span<const PoolDemand> demands_1 = problem.exam_pool_demands[exam_1];
-  const Span<const PoolDemand> demands_2 = problem.exam_pool_demands[exam_2];
-  int index_1 = 0;
-  int index_2 = 0;
-
-  while (index_1 < demands_1.size() || index_2 < demands_2.size()) {
-    const int pool_1 =
-        index_1 < demands_1.size() ? demands_1[index_1].pool : problem.num_room_pools;
-    const int pool_2 =
-        index_2 < demands_2.size() ? demands_2[index_2].pool : problem.num_room_pools;
-    const int pool = std::min(pool_1, pool_2);
-    const SlotLoad outgoing_load = pool_1 == pool ? demands_1[index_1++].load : SlotLoad{};
-    const SlotLoad incoming_load = pool_2 == pool ? demands_2[index_2++].load : SlotLoad{};
-    const SlotLoad delta = incoming_load - outgoing_load;
-    if (!fits_load_delta(slot_1, pool, delta) || !fits_load_delta(slot_2, pool, -delta)) {
-      return false;
-    }
-  }
-  return true;
+  return for_each_swap_pool_delta(*problem_, exam_1, exam_2, [&](int pool, SlotLoad delta) -> bool {
+    return fits_load_delta(slot_1, pool, delta) && fits_load_delta(slot_2, pool, -delta);
+  });
 }
 
 auto SlotState::can_swap(int exam_1, int exam_2) const -> bool {
@@ -211,45 +217,36 @@ auto SlotState::delta_swap(int exam_1, int exam_2) const -> double {
   if (!evaluator_->has_high_load_penalty() || slot_1 == slot_2) {
     return delta;
   }
-  const Span<const PoolDemand> demands_1 = problem_->exam_pool_demands[exam_1];
-  const Span<const PoolDemand> demands_2 = problem_->exam_pool_demands[exam_2];
-  int index_1 = 0;
-  int index_2 = 0;
-
-  while (index_1 < demands_1.size() || index_2 < demands_2.size()) {
-    const int pool_1 =
-        index_1 < demands_1.size() ? demands_1[index_1].pool : problem_->num_room_pools;
-    const int pool_2 =
-        index_2 < demands_2.size() ? demands_2[index_2].pool : problem_->num_room_pools;
-    const int pool = std::min(pool_1, pool_2);
-    const SlotLoad outgoing_load = pool_1 == pool ? demands_1[index_1++].load : SlotLoad{};
-    const SlotLoad incoming_load = pool_2 == pool ? demands_2[index_2++].load : SlotLoad{};
-    const SlotLoad load_delta = incoming_load - outgoing_load;
-    delta += pool_load_delta(slot_1, pool, load_delta);
-    delta += pool_load_delta(slot_2, pool, -load_delta);
-  }
+  (void)for_each_swap_pool_delta(
+      *problem_, exam_1, exam_2, [&](int pool, SlotLoad load_delta) -> bool {
+        delta += pool_load_delta(slot_1, pool, load_delta);
+        delta += pool_load_delta(slot_2, pool, -load_delta);
+        return true;
+      }
+  );
   return delta;
 }
 
-auto SlotState::delta_symmetric_reassignments(evaluation::SymmetricReassignment reassignment) const
-    -> double {
-  return evaluator_->delta_symmetric_reassignments(assigned_slots_, reassignment);
+auto SlotState::delta_symmetric_reassignments(
+    evaluation::SymmetricReassignment reassignment,
+    PoolLoadExchange load_exchange
+) const -> double {
+  const double proximity_delta =
+      evaluator_->delta_symmetric_reassignments(assigned_slots_, reassignment);
+  const double high_load_delta = delta_pool_load_exchange(load_exchange);
+  return proximity_delta + high_load_delta;
 }
 
-auto SlotState::delta_pool_load_exchange(
-    int source_slot,
-    int target_slot,
-    Span<const int> touched_pools,
-    Span<const SlotLoad> pool_deltas
-) const -> double {
-  if (!evaluator_->has_high_load_penalty() || source_slot == target_slot) {
+auto SlotState::delta_pool_load_exchange(PoolLoadExchange load_exchange) const -> double {
+  if (!evaluator_->has_high_load_penalty()
+      || load_exchange.source_slot == load_exchange.target_slot) {
     return 0.0;
   }
   double delta = 0.0;
-  for (int pool : touched_pools) {
-    const SlotLoad load_delta = pool_deltas[pool];
-    delta += pool_load_delta(target_slot, pool, load_delta);
-    delta += pool_load_delta(source_slot, pool, -load_delta);
+  for (int pool : load_exchange.touched_pools) {
+    const SlotLoad load_delta = load_exchange.pool_deltas[pool];
+    delta += pool_load_delta(load_exchange.target_slot, pool, load_delta);
+    delta += pool_load_delta(load_exchange.source_slot, pool, -load_delta);
   }
   return delta;
 }

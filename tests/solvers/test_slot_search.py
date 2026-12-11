@@ -716,15 +716,15 @@ def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
         ),
     ]
     problem = solvers.ProblemData(exams, rooms)
-    eval_params = solvers.EvaluationParams(
+    evaluation_params = solvers.EvaluationParams(
         high_load_penalty_weight=100.0,
         high_load_threshold=0.6,
     )
 
     # Same slot: room_util = 1.0, seat_util = 1.0 -> normalized excess = 1.0 each -> 100 * (1 + 1).
-    assert solvers.evaluate_schedule(problem, [0, 0], eval_params) == pytest.approx(200.0)
+    assert solvers.evaluate_schedule(problem, [0, 0], evaluation_params) == pytest.approx(200.0)
     # Different slots: room_util = 0.5 <= 0.6, seat_util = 0.5 <= 0.6 -> 0.0.
-    assert solvers.evaluate_schedule(problem, [0, 1], eval_params) == 0.0
+    assert solvers.evaluate_schedule(problem, [0, 1], evaluation_params) == 0.0
 
     # Verify DSATUR, ACO, and all trajectory improvers (1-move, swap, Kempe) stay bit-consistent
     # with evaluate_schedule when high_load_penalty_weight > 0.
@@ -749,28 +749,30 @@ def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
         for i in range(6)
     ]
     larger_problem = solvers.ProblemData(larger_exams, larger_rooms)
-    weighted_eval = solvers.EvaluationParams(
+    weighted_evaluation_params = solvers.EvaluationParams(
         high_load_penalty_weight=50.0,
         high_load_threshold=0.5,
     )
 
-    dsatur_res = solvers.construct_slots(
-        larger_problem, solvers.DsaturConstruction(), weighted_eval, base_seed=42
+    dsatur_result = solvers.construct_slots(
+        larger_problem, solvers.DsaturConstruction(), weighted_evaluation_params, base_seed=42
     )
-    assert dsatur_res.found
-    assert dsatur_res.penalty == pytest.approx(
-        solvers.evaluate_schedule(larger_problem, dsatur_res.schedule, weighted_eval)
+    assert dsatur_result.found
+    assert dsatur_result.penalty == pytest.approx(
+        solvers.evaluate_schedule(
+            larger_problem, dsatur_result.schedule, weighted_evaluation_params
+        )
     )
 
-    aco_res = solvers.construct_slots(
+    aco_result = solvers.construct_slots(
         larger_problem,
         _make_aco_params(num_iterations=3, num_ants=6, max_retries=2),
-        weighted_eval,
+        weighted_evaluation_params,
         base_seed=42,
     )
-    assert aco_res.found
-    assert aco_res.penalty == pytest.approx(
-        solvers.evaluate_schedule(larger_problem, aco_res.schedule, weighted_eval)
+    assert aco_result.found
+    assert aco_result.penalty == pytest.approx(
+        solvers.evaluate_schedule(larger_problem, aco_result.schedule, weighted_evaluation_params)
     )
 
     for improver in (
@@ -779,11 +781,15 @@ def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
         solvers.SimulatedAnnealing(num_iterations=50, prob_1_move=0.4, prob_kempe=0.3),
     ):
         improved = solvers.improve_slots(
-            larger_problem, dsatur_res.schedule, improver, weighted_eval, base_seed=42
+            larger_problem,
+            dsatur_result.schedule,
+            improver,
+            weighted_evaluation_params,
+            base_seed=42,
         )
         assert improved.found
         assert improved.penalty == pytest.approx(
-            solvers.evaluate_schedule(larger_problem, improved.schedule, weighted_eval)
+            solvers.evaluate_schedule(larger_problem, improved.schedule, weighted_evaluation_params)
         )
 
 

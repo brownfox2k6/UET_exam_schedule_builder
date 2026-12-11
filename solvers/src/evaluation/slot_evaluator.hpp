@@ -73,14 +73,12 @@ private:
   Matrix<double> proximity_penalties_;
   JaggedArray<double> conflict_weights_;
 
-  // NOLINTBEGIN(*magic-number*)
   double high_load_penalty_weight_ = 0.0;
-  double high_load_threshold_ = 0.8;
-  double inv_high_load_headroom_ = 5.0;
-  // NOLINTEND(*magic-number*)
+  double high_load_threshold_ = 0.0;
+  double inverse_high_load_headroom_ = 1.0;
 };
 
-/** Validates `schedule` against Stage-1 rules and returns its exact proximity penalty. */
+/** Validates `schedule` against Stage-1 rules and returns its exact Stage-1 penalty. */
 [[nodiscard]] auto evaluate_schedule(
     const ProblemData& problem,
     const Vector<int>& schedule,
