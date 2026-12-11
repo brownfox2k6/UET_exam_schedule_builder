@@ -76,3 +76,6 @@ mutants/
 
 # pytest-cov
 .coverage
+
+# Benchmark experiment results
+results/

@@ -1,5 +1,19 @@
-"""Benchmark dataset adapters, synthetic generators, and baseline evaluators for CETP."""
+"""Benchmark dataset adapters, synthetic generators, and execution engines for CETP."""
 
+from benchmarks.runner import (
+    DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
+    DEFAULT_RESULTS_DIRECTORY,
+    AlgorithmConfig,
+    BenchmarkInstance,
+    BenchmarkRecord,
+    BenchmarkRunConfig,
+    append_benchmark_record,
+    build_standard_algorithms,
+    load_benchmark_records,
+    resolve_git_commit,
+    run_benchmark_run,
+    run_benchmark_suite,
+)
 from benchmarks.synthetic import (
     SYNTHETIC_TIERS,
     SyntheticGeneratorConfig,
@@ -21,8 +35,14 @@ from benchmarks.uet_dataset import (
 )
 
 __all__ = [
+    "DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION",
+    "DEFAULT_RESULTS_DIRECTORY",
     "DEFAULT_UET_DATASET_DIRECTORY",
     "SYNTHETIC_TIERS",
+    "AlgorithmConfig",
+    "BenchmarkInstance",
+    "BenchmarkRecord",
+    "BenchmarkRunConfig",
     "ExamGrouping",
     "OfficialBaseline",
     "SectionRecord",
@@ -32,8 +52,14 @@ __all__ = [
     "SyntheticTier",
     "UetDataset",
     "UetDatasetMetadata",
+    "append_benchmark_record",
+    "build_standard_algorithms",
     "evaluate_official_baseline",
     "generate_synthetic_instance",
     "get_synthetic_tier_config",
+    "load_benchmark_records",
     "load_uet_dataset",
+    "resolve_git_commit",
+    "run_benchmark_run",
+    "run_benchmark_suite",
 ]
