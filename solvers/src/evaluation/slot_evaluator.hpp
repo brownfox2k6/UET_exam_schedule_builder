@@ -36,8 +36,12 @@ public:
   [[nodiscard]] auto conflict_weights(int exam) const -> Span<const double> {
     return conflict_weights_[exam];
   }
+  [[nodiscard]] auto has_high_load_penalty() const noexcept -> bool {
+    return high_load_penalty_weight_ > 0.0;
+  }
+  [[nodiscard]] auto pool_load_penalty(int pool, SlotLoad load) const noexcept -> double;
 
-  /** Computes the exact total proximity penalty for a complete or partial schedule. */
+  /** Computes the exact total Stage-1 penalty (proximity + soft high-load) for a schedule. */
   [[nodiscard]] auto evaluate_schedule(Span<const int> schedule) const -> double;
 
   /** Computes the penalty change of assigning or moving `exam` to `new_slot`. */
@@ -62,11 +66,18 @@ private:
     int ignore_exam = -1;
   };
 
+  [[nodiscard]] auto evaluate_high_load_penalty(Span<const int> schedule) const -> double;
   [[nodiscard]] auto delta_single(Span<const int> schedule, SingleMoveQuery query) const -> double;
 
   const ProblemData* problem_ = nullptr;
   Matrix<double> proximity_penalties_;
   JaggedArray<double> conflict_weights_;
+
+  // NOLINTBEGIN(*magic-number*)
+  double high_load_penalty_weight_ = 0.0;
+  double high_load_threshold_ = 0.8;
+  double inv_high_load_headroom_ = 5.0;
+  // NOLINTEND(*magic-number*)
 };
 
 /** Validates `schedule` against Stage-1 rules and returns its exact proximity penalty. */

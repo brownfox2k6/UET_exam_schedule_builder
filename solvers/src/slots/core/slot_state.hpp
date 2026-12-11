@@ -87,6 +87,14 @@ public:
       evaluation::SymmetricReassignment reassignment
   ) const -> double;
 
+  /** High-load penalty change of exchanging `pool_deltas` from `source_slot` to `target_slot`. */
+  [[nodiscard]] auto delta_pool_load_exchange(
+      int source_slot,
+      int target_slot,
+      Span<const int> touched_pools,
+      Span<const SlotLoad> pool_deltas
+  ) const -> double;
+
   /** Atomically applies one or more feasible exam transitions with their precomputed `delta`. */
   void apply_reassignments(Span<const ExamTransition> transitions, double precomputed_delta);
 
@@ -96,6 +104,7 @@ private:
   void place_exam(int exam, int slot);
   void remove_exam(int exam);
   void record_penalty_delta(double delta);
+  [[nodiscard]] auto pool_load_delta(int slot, int pool, SlotLoad delta) const noexcept -> double;
   [[nodiscard]] auto can_swap_capacity(int exam_1, int exam_2) const -> bool;
 
   const ProblemData* problem_ = nullptr;

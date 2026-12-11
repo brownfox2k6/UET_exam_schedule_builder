@@ -24,6 +24,22 @@ public:
     max_penalty_days_ = max_penalty_days;
   }
 
+  [[nodiscard]] auto high_load_penalty_weight() const noexcept -> double {
+    return high_load_penalty_weight_;
+  }
+
+  void set_high_load_penalty_weight(double high_load_penalty_weight) {
+    require_finite_non_negative(high_load_penalty_weight, "Evaluation.high_load_penalty_weight");
+    high_load_penalty_weight_ = high_load_penalty_weight;
+  }
+
+  [[nodiscard]] auto high_load_threshold() const noexcept -> double { return high_load_threshold_; }
+
+  void set_high_load_threshold(double high_load_threshold) {
+    require_half_open_unit_interval(high_load_threshold, "Evaluation.high_load_threshold");
+    high_load_threshold_ = high_load_threshold;
+  }
+
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
@@ -37,6 +53,13 @@ private:
   // base ^ (-delta_days) - base ^ (-max_penalty_days) for delta_days < max_penalty_days, else 0.
   // When std::nullopt, unbounded exponential decay is used.
   std::optional<double> max_penalty_days_ = std::nullopt;
+
+  // Weight for the convex quadratic soft high-load penalty on each (slot, pool) whose room or seat
+  // utilization exceeds `high_load_threshold_`. Set to 0.0 to disable.
+  double high_load_penalty_weight_ = 0.0;
+
+  // Utilization ratio in [0, 1) above which a (slot, pool) begins incurring soft high-load penalty.
+  double high_load_threshold_ = 0.8;
   // NOLINTEND(*-magic-numbers)
 };
 

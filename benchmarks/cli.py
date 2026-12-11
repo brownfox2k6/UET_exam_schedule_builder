@@ -223,6 +223,20 @@ def _validate_optional_positive_days(max_penalty_days: float | None) -> float | 
     return float(max_penalty_days)
 
 
+def _validate_non_negative_weight(weight: float) -> float:
+    if isinstance(weight, bool) or not math.isfinite(weight) or weight < 0.0:
+        raise ValueError(f"--high-load-weight must be a finite non-negative number, got {weight!r}")
+    return float(weight)
+
+
+def _validate_high_load_threshold(threshold: float) -> float:
+    if isinstance(threshold, bool) or not math.isfinite(threshold) or not (0.0 <= threshold < 1.0):
+        raise ValueError(
+            f"--high-load-threshold must be finite and in [0.0, 1.0), got {threshold!r}"
+        )
+    return float(threshold)
+
+
 def _atomic_write_text(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     file_descriptor, temp_name = tempfile.mkstemp(
@@ -324,6 +338,23 @@ def _verify_resume_compatibility(
             f"max_penalty_days={existing_max_days!r}, but current run uses "
             f"{active_eval.max_penalty_days!r}"
         )
+    existing_load_weight = existing_eval.get("high_load_penalty_weight", 0.0)
+    if not _floats_match(existing_load_weight, active_eval.high_load_penalty_weight):
+        raise ValueError(
+            f"Cannot resume {output_path}: record at line {line_number} used "
+            f"high_load_penalty_weight={existing_load_weight!r}, but current run uses "
+            f"{active_eval.high_load_penalty_weight!r}"
+        )
+    if active_eval.high_load_penalty_weight > 0.0 or (
+        existing_load_weight is not None and float(existing_load_weight) > 0.0
+    ):
+        existing_threshold = existing_eval.get("high_load_threshold", 0.8)
+        if not _floats_match(existing_threshold, active_eval.high_load_threshold):
+            raise ValueError(
+                f"Cannot resume {output_path}: record at line {line_number} used "
+                f"high_load_threshold={existing_threshold!r}, but current run uses "
+                f"{active_eval.high_load_threshold!r}"
+            )
 
 
 def prepare_resume_state(
@@ -453,6 +484,24 @@ def build_argument_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--high-load-weight",
+        type=float,
+        default=0.0,
+        help=(
+            "Weight for the convex quadratic soft high-load penalty on saturated (slot, pool) "
+            "pairs (default: 0.0, disabled)."
+        ),
+    )
+    parser.add_argument(
+        "--high-load-threshold",
+        type=float,
+        default=0.8,
+        help=(
+            "Utilization ratio in [0.0, 1.0) above which a (slot, pool) incurs soft high-load "
+            "penalty when --high-load-weight > 0 (default: 0.8)."
+        ),
+    )
+    parser.add_argument(
         "--skip-stage2",
         action="store_true",
         help="Run Stage-1 slot scheduling only and skip Stage-2 Room Assignment.",
@@ -527,7 +576,13 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
         raise ValueError(f"--output must be a file path, got directory {output_path}")
 
     max_penalty_days = _validate_optional_positive_days(parsed.max_penalty_days)
-    evaluation_params = solvers.EvaluationParams(max_penalty_days=max_penalty_days)
+    high_load_weight = _validate_non_negative_weight(parsed.high_load_weight)
+    high_load_threshold = _validate_high_load_threshold(parsed.high_load_threshold)
+    evaluation_params = solvers.EvaluationParams(
+        max_penalty_days=max_penalty_days,
+        high_load_penalty_weight=high_load_weight,
+        high_load_threshold=high_load_threshold,
+    )
     run_config = BenchmarkRunConfig(
         stage_1_time_limit=stage_1_time_limit,
         run_stage_2=run_stage_2,
@@ -574,9 +629,15 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
     cutoff_suffix = (
         f" | max_penalty_days={max_penalty_days:g}" if max_penalty_days is not None else ""
     )
+    high_load_suffix = (
+        f" | high_load={high_load_weight:g}@{high_load_threshold:g}"
+        if high_load_weight > 0.0
+        else ""
+    )
     print(
         f"Preset: {preset.name} | output: {output_path} | "
-        f"time_limit={stage_1_time_limit}s | stage_2={stage_2_label}{cutoff_suffix} | "
+        f"time_limit={stage_1_time_limit}s | stage_2={stage_2_label}"
+        f"{cutoff_suffix}{high_load_suffix} | "
         f"runs={total_pending}/{total_planned} (skipped={skipped_count})",
         flush=True,
     )

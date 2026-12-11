@@ -385,22 +385,43 @@ void bind_evaluation_params(nb::module_& module) {
         nb::dict result;
         result["penalty_decay_base"] = self.penalty_decay_base();
         result["max_penalty_days"] = self.max_penalty_days();
+        result["high_load_penalty_weight"] = self.high_load_penalty_weight();
+        result["high_load_threshold"] = self.high_load_threshold();
         return result;
       });
   bound.def(
-      nb::new_([](double penalty_decay_base, std::optional<double> max_penalty_days) -> Params {
-        Params params;
-        params.set_penalty_decay_base(penalty_decay_base);
-        params.set_max_penalty_days(max_penalty_days);
-        return params;
-      }),
+      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+      nb::new_(
+          [](double penalty_decay_base,
+             std::optional<double> max_penalty_days,
+             double high_load_penalty_weight,
+             double high_load_threshold) -> Params {
+            // NOLINTEND(bugprone-easily-swappable-parameters)
+            Params params;
+            params.set_penalty_decay_base(penalty_decay_base);
+            params.set_max_penalty_days(max_penalty_days);
+            params.set_high_load_penalty_weight(high_load_penalty_weight);
+            params.set_high_load_threshold(high_load_threshold);
+            return params;
+          }
+      ),
       "penalty_decay_base"_a = defaults.penalty_decay_base(),
-      "max_penalty_days"_a = defaults.max_penalty_days()
+      "max_penalty_days"_a = defaults.max_penalty_days(),
+      "high_load_penalty_weight"_a = defaults.high_load_penalty_weight(),
+      "high_load_threshold"_a = defaults.high_load_threshold()
   );
   bound.def_prop_rw(
       "penalty_decay_base", &Params::penalty_decay_base, &Params::set_penalty_decay_base
   );
   bound.def_prop_rw("max_penalty_days", &Params::max_penalty_days, &Params::set_max_penalty_days);
+  bound.def_prop_rw(
+      "high_load_penalty_weight",
+      &Params::high_load_penalty_weight,
+      &Params::set_high_load_penalty_weight
+  );
+  bound.def_prop_rw(
+      "high_load_threshold", &Params::high_load_threshold, &Params::set_high_load_threshold
+  );
 }
 
 void bind_search_budget(nb::module_& module) {

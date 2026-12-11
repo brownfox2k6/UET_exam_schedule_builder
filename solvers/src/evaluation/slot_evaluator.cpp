@@ -77,7 +77,33 @@ auto build_conflict_weights(const ProblemData& problem) -> JaggedArray<double> {
 SlotEvaluator::SlotEvaluator(const ProblemData& problem, const Params& params)
     : problem_(&problem),
       proximity_penalties_(build_proximity_penalties(problem, params)),
-      conflict_weights_(build_conflict_weights(problem)) {}
+      conflict_weights_(build_conflict_weights(problem)),
+      high_load_penalty_weight_(params.high_load_penalty_weight()),
+      high_load_threshold_(params.high_load_threshold()),
+      inv_high_load_headroom_(1.0 / (1.0 - params.high_load_threshold())) {}
+
+auto SlotEvaluator::pool_load_penalty(int pool, SlotLoad load) const noexcept -> double {
+  if (high_load_penalty_weight_ <= 0.0) {
+    return 0.0;
+  }
+  const CapacityLimit limit = problem_->pool_limits[pool];
+  double penalty = 0.0;
+  if (limit.rooms > 0) {
+    const double room_utilization = double(load.min_rooms) / double(limit.rooms);
+    if (room_utilization > high_load_threshold_) {
+      const double excess = (room_utilization - high_load_threshold_) * inv_high_load_headroom_;
+      penalty += excess * excess;
+    }
+  }
+  if (limit.seats > 0) {
+    const double seat_utilization = double(load.students) / double(limit.seats);
+    if (seat_utilization > high_load_threshold_) {
+      const double excess = (seat_utilization - high_load_threshold_) * inv_high_load_headroom_;
+      penalty += excess * excess;
+    }
+  }
+  return high_load_penalty_weight_ * penalty;
+}
 
 auto SlotEvaluator::evaluate_schedule(Span<const int> schedule) const -> double {
   assert(schedule.size() == problem_->num_exams);
@@ -99,6 +125,29 @@ auto SlotEvaluator::evaluate_schedule(Span<const int> schedule) const -> double 
         continue;
       }
       total += weights[neighbor_index] * proximity_penalties_[slot, neighbor_slot];
+    }
+  }
+  if (has_high_load_penalty()) {
+    total += evaluate_high_load_penalty(schedule);
+  }
+  return total;
+}
+
+auto SlotEvaluator::evaluate_high_load_penalty(Span<const int> schedule) const -> double {
+  Matrix<SlotLoad> slot_loads(problem_->num_slots, problem_->num_room_pools, SlotLoad{});
+  for (int exam : problem_->exams()) {
+    const int slot = schedule[exam];
+    if (slot == -1) {
+      continue;
+    }
+    for (const PoolDemand& demand : problem_->exam_pool_demands[exam]) {
+      slot_loads[slot, demand.pool] += demand.load;
+    }
+  }
+  double total = 0.0;
+  for (int slot : problem_->slots()) {
+    for (int pool = 0; pool < problem_->num_room_pools; ++pool) {
+      total += pool_load_penalty(pool, slot_loads[slot, pool]);
     }
   }
   return total;

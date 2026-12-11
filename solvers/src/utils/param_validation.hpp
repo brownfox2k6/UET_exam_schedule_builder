@@ -72,6 +72,12 @@ inline void require_unit_interval(double value, std::string_view label) {
   }
 }
 
+inline void require_half_open_unit_interval(double value, std::string_view label) {
+  if (!std::isfinite(value) || value < 0.0 || value >= 1.0) {
+    throw invalid_argument("{} must be finite and in [0, 1) (got: {})", label, value);
+  }
+}
+
 inline void require_optional_open_unit_interval(
     std::optional<double> value,
     std::string_view label

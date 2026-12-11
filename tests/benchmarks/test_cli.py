@@ -332,6 +332,32 @@ def test_cli_validation_errors_return_nonzero_exit_code(
     assert bad_cutoff_code == 2
     assert "--max-penalty-days" in capsys.readouterr().err
 
+    bad_weight_code = main(
+        [
+            "--preset",
+            "quick",
+            "--high-load-weight",
+            "-1",
+            "--output",
+            str(tmp_path / "invalid_weight.jsonl"),
+        ]
+    )
+    assert bad_weight_code == 2
+    assert "--high-load-weight" in capsys.readouterr().err
+
+    bad_threshold_code = main(
+        [
+            "--preset",
+            "quick",
+            "--high-load-threshold",
+            "1.0",
+            "--output",
+            str(tmp_path / "invalid_threshold.jsonl"),
+        ]
+    )
+    assert bad_threshold_code == 2
+    assert "--high-load-threshold" in capsys.readouterr().err
+
 
 def test_cli_max_penalty_days_flag_banner_serialization_and_resume_guard(
     tmp_path: Path,
@@ -489,3 +515,75 @@ def test_format_run_completion_handles_infeasible_stage1_and_stage2():
         _format_run_completion(infeasible_stage2_record)
         == "penalty=100.50 | stage1=0.25s | stage2=0.50s (INFEASIBLE)"
     )
+
+
+def test_cli_high_load_flags_banner_serialization_and_resume_guard(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    output_path = tmp_path / "high_load.jsonl"
+
+    records = run_cli(
+        [
+            "--preset",
+            "uet-242-1",
+            "--algorithms",
+            "DSATUR",
+            "--seeds",
+            "42",
+            "--time-limit",
+            "0.2",
+            "--high-load-weight",
+            "500",
+            "--high-load-threshold",
+            "0.75",
+            "--skip-stage2",
+            "--output",
+            str(output_path),
+        ]
+    )
+    stdout = capsys.readouterr().out
+    assert "high_load=500@0.75" in stdout
+    assert len(records) == 1
+    assert records[0].evaluation_params["high_load_penalty_weight"] == pytest.approx(500.0)
+    assert records[0].evaluation_params["high_load_threshold"] == pytest.approx(0.75)
+
+    with pytest.raises(ValueError, match="high_load_penalty_weight"):
+        run_cli(
+            [
+                "--preset",
+                "uet-242-1",
+                "--algorithms",
+                "DSATUR",
+                "--seeds",
+                "42,43",
+                "--time-limit",
+                "0.2",
+                "--skip-stage2",
+                "--output",
+                str(output_path),
+                "--resume",
+            ]
+        )
+
+    with pytest.raises(ValueError, match="high_load_threshold"):
+        run_cli(
+            [
+                "--preset",
+                "uet-242-1",
+                "--algorithms",
+                "DSATUR",
+                "--seeds",
+                "42,43",
+                "--time-limit",
+                "0.2",
+                "--high-load-weight",
+                "500",
+                "--high-load-threshold",
+                "0.8",
+                "--skip-stage2",
+                "--output",
+                str(output_path),
+                "--resume",
+            ]
+        )

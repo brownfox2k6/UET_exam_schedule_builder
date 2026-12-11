@@ -53,6 +53,8 @@ def test_solver_param_defaults_and_public_exports():
 
     assert evaluation_params.penalty_decay_base == 2.0
     assert evaluation_params.max_penalty_days is None
+    assert evaluation_params.high_load_penalty_weight == 0.0
+    assert evaluation_params.high_load_threshold == 0.8
     assert (
         construction_params.candidate_list_size,
         construction_params.max_retries,
@@ -145,10 +147,22 @@ def test_solver_param_kwargs_and_copy_isolation():
         copied_construction.max_retries,
     ) == (3, 7)
 
-    evaluation_custom = solvers.EvaluationParams(penalty_decay_base=3.5, max_penalty_days=5.0)
+    evaluation_custom = solvers.EvaluationParams(
+        penalty_decay_base=3.5,
+        max_penalty_days=5.0,
+        high_load_penalty_weight=250.0,
+        high_load_threshold=0.75,
+    )
     evaluation_copy = copy.copy(evaluation_custom)
     evaluation_custom.max_penalty_days = None
-    assert (evaluation_copy.penalty_decay_base, evaluation_copy.max_penalty_days) == (3.5, 5.0)
+    evaluation_custom.high_load_penalty_weight = 0.0
+    evaluation_custom.high_load_threshold = 0.5
+    assert (
+        evaluation_copy.penalty_decay_base,
+        evaluation_copy.max_penalty_days,
+        evaluation_copy.high_load_penalty_weight,
+        evaluation_copy.high_load_threshold,
+    ) == (3.5, 5.0, 250.0, 0.75)
 
     room_copy = copy.copy(solvers.RoomAssignmentParams(slot_time_limit=1.25, num_workers=2))
     assert (room_copy.slot_time_limit, room_copy.num_workers) == (1.25, 2)
@@ -430,7 +444,12 @@ def test_config_classes_support_repr_eq_and_json_to_dict():
     pairs: list[tuple[_SerializableConfig, _SerializableConfig, str]] = [
         (
             solvers.EvaluationParams(),
-            solvers.EvaluationParams(penalty_decay_base=3.0, max_penalty_days=5.0),
+            solvers.EvaluationParams(
+                penalty_decay_base=3.0,
+                max_penalty_days=5.0,
+                high_load_penalty_weight=500.0,
+                high_load_threshold=0.75,
+            ),
             "EvaluationParams",
         ),
         (

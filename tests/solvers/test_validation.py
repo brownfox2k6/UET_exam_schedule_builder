@@ -72,6 +72,34 @@ def test_invalid_max_penalty_days_preserves_previous_value(value):
     assert params.max_penalty_days is None
 
 
+@pytest.mark.parametrize("value", [-1.0, float("nan"), float("inf")])
+def test_invalid_high_load_penalty_weight_preserves_previous_value(value):
+    with pytest.raises(ValueError, match="high_load_penalty_weight"):
+        solvers.EvaluationParams(high_load_penalty_weight=value)
+
+    params = solvers.EvaluationParams(high_load_penalty_weight=100.0)
+    with pytest.raises(ValueError, match="high_load_penalty_weight"):
+        params.high_load_penalty_weight = value
+    assert params.high_load_penalty_weight == 100.0
+
+    params.high_load_penalty_weight = 0.0
+    assert params.high_load_penalty_weight == 0.0
+
+
+@pytest.mark.parametrize("value", [-0.1, 1.0, 1.5, float("nan"), float("inf")])
+def test_invalid_high_load_threshold_preserves_previous_value(value):
+    with pytest.raises(ValueError, match="high_load_threshold"):
+        solvers.EvaluationParams(high_load_threshold=value)
+
+    params = solvers.EvaluationParams(high_load_threshold=0.75)
+    with pytest.raises(ValueError, match="high_load_threshold"):
+        params.high_load_threshold = value
+    assert params.high_load_threshold == 0.75
+
+    params.high_load_threshold = 0.0
+    assert params.high_load_threshold == 0.0
+
+
 @pytest.mark.parametrize("value", [0.0, -1.0, float("nan"), float("inf")])
 def test_search_budget_rejects_invalid_time_limit_without_mutating(value):
     with pytest.raises(ValueError, match="time_limit"):

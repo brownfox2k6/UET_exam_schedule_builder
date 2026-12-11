@@ -695,6 +695,98 @@ def test_max_penalty_days_smooth_cutoff_clamps_long_gaps_to_zero():
     assert solvers.evaluate_schedule(problem, [0, 2], unbounded) == pytest.approx(5.0 * (2.0**-4))
 
 
+def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
+    # Two 10-seat rooms -> global pool limit is (seats=20, rooms=2).
+    # Two non-conflicting 10-student exams placed in the same slot hit 100% rooms and 100% seats;
+    # placed in separate slots they sit at 50% (below threshold=0.6 -> zero load penalty).
+    rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
+    timestamps = [0, DAY, 2 * DAY]
+    exams = [
+        solvers.Exam(
+            "E0",
+            3,
+            [solvers.ExamSection("S0", [f"a{i}" for i in range(10)], ["R0", "R1"])],
+            timestamps,
+        ),
+        solvers.Exam(
+            "E1",
+            3,
+            [solvers.ExamSection("S1", [f"b{i}" for i in range(10)], ["R0", "R1"])],
+            timestamps,
+        ),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    eval_params = solvers.EvaluationParams(
+        high_load_penalty_weight=100.0,
+        high_load_threshold=0.6,
+    )
+
+    # Same slot: room_util = 1.0, seat_util = 1.0 -> normalized excess = 1.0 each -> 100 * (1 + 1).
+    assert solvers.evaluate_schedule(problem, [0, 0], eval_params) == pytest.approx(200.0)
+    # Different slots: room_util = 0.5 <= 0.6, seat_util = 0.5 <= 0.6 -> 0.0.
+    assert solvers.evaluate_schedule(problem, [0, 1], eval_params) == 0.0
+
+    # Verify DSATUR, ACO, and all trajectory improvers (1-move, swap, Kempe) stay bit-consistent
+    # with evaluate_schedule when high_load_penalty_weight > 0.
+    larger_rooms = [
+        solvers.Room("R0", 20, "C0"),
+        solvers.Room("R1", 20, "C0"),
+        solvers.Room("R2", 20, "C1"),
+    ]
+    larger_exams = [
+        solvers.Exam(
+            f"E{i}",
+            3,
+            [
+                solvers.ExamSection(
+                    f"S{i}",
+                    [f"st_{i}_{k}" for k in range(10)] + ([f"shared_{i % 3}"]),
+                    ["R0", "R1"] if i % 2 == 0 else ["R0", "R1", "R2"],
+                )
+            ],
+            [0, DAY, 2 * DAY, 3 * DAY],
+        )
+        for i in range(6)
+    ]
+    larger_problem = solvers.ProblemData(larger_exams, larger_rooms)
+    weighted_eval = solvers.EvaluationParams(
+        high_load_penalty_weight=50.0,
+        high_load_threshold=0.5,
+    )
+
+    dsatur_res = solvers.construct_slots(
+        larger_problem, solvers.DsaturConstruction(), weighted_eval, base_seed=42
+    )
+    assert dsatur_res.found
+    assert dsatur_res.penalty == pytest.approx(
+        solvers.evaluate_schedule(larger_problem, dsatur_res.schedule, weighted_eval)
+    )
+
+    aco_res = solvers.construct_slots(
+        larger_problem,
+        _make_aco_params(num_iterations=3, num_ants=6, max_retries=2),
+        weighted_eval,
+        base_seed=42,
+    )
+    assert aco_res.found
+    assert aco_res.penalty == pytest.approx(
+        solvers.evaluate_schedule(larger_problem, aco_res.schedule, weighted_eval)
+    )
+
+    for improver in (
+        solvers.LocalSearch(prob_1_move=0.4, prob_kempe=0.3, max_improvements=10, patience=30),
+        solvers.TabuSearch(num_iterations=25, prob_1_move=0.4, prob_kempe=0.3),
+        solvers.SimulatedAnnealing(num_iterations=50, prob_1_move=0.4, prob_kempe=0.3),
+    ):
+        improved = solvers.improve_slots(
+            larger_problem, dsatur_res.schedule, improver, weighted_eval, base_seed=42
+        )
+        assert improved.found
+        assert improved.penalty == pytest.approx(
+            solvers.evaluate_schedule(larger_problem, improved.schedule, weighted_eval)
+        )
+
+
 @pytest.mark.parametrize(("alpha", "beta", "rho"), [(0.0, 2.0, 0.0), (2.0, 0.0, 1.0)])
 def test_aco_and_local_search_handle_param_extremes(alpha, beta, rho):
     rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10), solvers.Room("R2", 10)]
