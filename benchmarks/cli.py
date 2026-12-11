@@ -209,6 +209,20 @@ def _validate_positive_time_limit(time_limit: float) -> float:
     return float(time_limit)
 
 
+def _validate_optional_positive_days(max_penalty_days: float | None) -> float | None:
+    if max_penalty_days is None:
+        return None
+    if (
+        isinstance(max_penalty_days, bool)
+        or not math.isfinite(max_penalty_days)
+        or max_penalty_days <= 0.0
+    ):
+        raise ValueError(
+            f"--max-penalty-days must be a positive finite number, got {max_penalty_days!r}"
+        )
+    return float(max_penalty_days)
+
+
 def _atomic_write_text(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     file_descriptor, temp_name = tempfile.mkstemp(
@@ -287,6 +301,28 @@ def _verify_resume_compatibility(
             f"Cannot resume {output_path}: record at line {line_number} used "
             f"stage_1a_time_fraction={existing_fraction!r}, but current run uses "
             f"{stage_1a_time_fraction!r}"
+        )
+    active_eval = (
+        run_config.evaluation_params
+        if run_config.evaluation_params is not None
+        else solvers.EvaluationParams()
+    )
+    existing_eval = record.evaluation_params
+    existing_decay_base = existing_eval.get("penalty_decay_base")
+    if existing_decay_base is not None and not _floats_match(
+        existing_decay_base, active_eval.penalty_decay_base
+    ):
+        raise ValueError(
+            f"Cannot resume {output_path}: record at line {line_number} used "
+            f"penalty_decay_base={existing_decay_base!r}, but current run uses "
+            f"{active_eval.penalty_decay_base!r}"
+        )
+    existing_max_days = existing_eval.get("max_penalty_days")
+    if not _floats_match(existing_max_days, active_eval.max_penalty_days):
+        raise ValueError(
+            f"Cannot resume {output_path}: record at line {line_number} used "
+            f"max_penalty_days={existing_max_days!r}, but current run uses "
+            f"{active_eval.max_penalty_days!r}"
         )
 
 
@@ -408,6 +444,15 @@ def build_argument_parser() -> argparse.ArgumentParser:
         help="Override Stage-1a time fraction in (0.0, 1.0) for hybrid ACO+Improver runs.",
     )
     parser.add_argument(
+        "--max-penalty-days",
+        type=float,
+        default=None,
+        help=(
+            "Optional proximity penalty cutoff window in days; gaps >= this threshold "
+            "incur zero penalty (default: unbounded exponential decay)."
+        ),
+    )
+    parser.add_argument(
         "--skip-stage2",
         action="store_true",
         help="Run Stage-1 slot scheduling only and skip Stage-2 Room Assignment.",
@@ -481,7 +526,8 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
     if output_path.exists() and output_path.is_dir():
         raise ValueError(f"--output must be a file path, got directory {output_path}")
 
-    evaluation_params = solvers.EvaluationParams()
+    max_penalty_days = _validate_optional_positive_days(parsed.max_penalty_days)
+    evaluation_params = solvers.EvaluationParams(max_penalty_days=max_penalty_days)
     run_config = BenchmarkRunConfig(
         stage_1_time_limit=stage_1_time_limit,
         run_stage_2=run_stage_2,
@@ -525,9 +571,12 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
     total_pending = len(pending_runs)
     skipped_count = total_planned - total_pending
     stage_2_label = "on" if run_stage_2 else "off"
+    cutoff_suffix = (
+        f" | max_penalty_days={max_penalty_days:g}" if max_penalty_days is not None else ""
+    )
     print(
         f"Preset: {preset.name} | output: {output_path} | "
-        f"time_limit={stage_1_time_limit}s | stage_2={stage_2_label} | "
+        f"time_limit={stage_1_time_limit}s | stage_2={stage_2_label}{cutoff_suffix} | "
         f"runs={total_pending}/{total_planned} (skipped={skipped_count})",
         flush=True,
     )

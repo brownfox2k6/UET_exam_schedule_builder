@@ -477,6 +477,13 @@ def evaluate_official_baseline(
     )
     decay_base = active_evaluation_params.penalty_decay_base
     log_decay_rate = -math.log(decay_base) / SECONDS_PER_DAY
+    max_penalty_days = active_evaluation_params.max_penalty_days
+    max_gap_seconds = (
+        max_penalty_days * SECONDS_PER_DAY if max_penalty_days is not None else math.inf
+    )
+    cutoff_floor = (
+        math.exp(log_decay_rate * max_gap_seconds) if max_penalty_days is not None else 0.0
+    )
 
     num_exams = len(dataset.exams)
     exam_student_sets = [
@@ -515,8 +522,12 @@ def evaluate_official_baseline(
             student_conflicts += shared_students
             student_conflict_pairs += 1
         else:
-            gap_seconds = abs(timestamps[slot_left] - timestamps[slot_right])
-            decay = math.exp(log_decay_rate * float(gap_seconds))
+            gap_seconds = float(abs(timestamps[slot_left] - timestamps[slot_right]))
+            decay = (
+                0.0
+                if gap_seconds >= max_gap_seconds
+                else math.exp(log_decay_rate * gap_seconds) - cutoff_floor
+            )
             proximity_penalty += (
                 float(shared_students)
                 * float(exam_credits[exam_left] + exam_credits[exam_right])

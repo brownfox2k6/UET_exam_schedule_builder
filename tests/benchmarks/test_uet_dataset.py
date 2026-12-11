@@ -187,6 +187,16 @@ def test_official_baseline_uet_242_1_matches_solver_evaluator(grouping: ExamGrou
     assert baseline.student_conflict_pairs == 0
     assert baseline.pool_violations == 0
     assert baseline.proximity_penalty == pytest.approx(solver_penalty, rel=1e-9, abs=1e-9)
+
+    clamped_params = solvers.EvaluationParams(penalty_decay_base=2.0, max_penalty_days=4.0)
+    clamped_baseline = evaluate_official_baseline(dataset, clamped_params)
+    clamped_solver_penalty = solvers.evaluate_schedule(
+        dataset.problem, list(dataset.official_schedule), clamped_params
+    )
+    assert clamped_baseline.proximity_penalty == pytest.approx(
+        clamped_solver_penalty, rel=1e-9, abs=1e-9
+    )
+    assert clamped_baseline.proximity_penalty < baseline.proximity_penalty
     assert baseline.room_count == 137
     assert baseline.shared_room_conflicts == 6
     assert baseline.unused_capacity == 1192
@@ -256,6 +266,21 @@ def test_synthetic_fixture_exact_stage1_and_stage2_baseline_metrics(tmp_path: Pa
         dataset, solvers.EvaluationParams(penalty_decay_base=4.0)
     )
     assert baseline_base4.proximity_penalty == pytest.approx(1.25)
+
+    baseline_clamped_2d = evaluate_official_baseline(
+        dataset, solvers.EvaluationParams(penalty_decay_base=2.0, max_penalty_days=2.0)
+    )
+    assert baseline_clamped_2d.proximity_penalty == pytest.approx(5.0 * (2.0**-1 - 2.0**-2))
+
+    baseline_clamped_1d = evaluate_official_baseline(
+        dataset, solvers.EvaluationParams(penalty_decay_base=2.0, max_penalty_days=1.0)
+    )
+    assert baseline_clamped_1d.proximity_penalty == 0.0
+
+    baseline_clamped_half_day = evaluate_official_baseline(
+        dataset, solvers.EvaluationParams(penalty_decay_base=2.0, max_penalty_days=0.5)
+    )
+    assert baseline_clamped_half_day.proximity_penalty == 0.0
 
 
 def test_synthetic_fixture_without_actual_rooms_sets_stage2_metrics_to_none(tmp_path: Path):

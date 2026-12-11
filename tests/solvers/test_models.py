@@ -52,6 +52,7 @@ def test_solver_param_defaults_and_public_exports():
     budget = solvers.SearchBudget()
 
     assert evaluation_params.penalty_decay_base == 2.0
+    assert evaluation_params.max_penalty_days is None
     assert (
         construction_params.candidate_list_size,
         construction_params.max_retries,
@@ -144,8 +145,10 @@ def test_solver_param_kwargs_and_copy_isolation():
         copied_construction.max_retries,
     ) == (3, 7)
 
-    evaluation_copy = copy.copy(solvers.EvaluationParams(penalty_decay_base=3.5))
-    assert evaluation_copy.penalty_decay_base == 3.5
+    evaluation_custom = solvers.EvaluationParams(penalty_decay_base=3.5, max_penalty_days=5.0)
+    evaluation_copy = copy.copy(evaluation_custom)
+    evaluation_custom.max_penalty_days = None
+    assert (evaluation_copy.penalty_decay_base, evaluation_copy.max_penalty_days) == (3.5, 5.0)
 
     room_copy = copy.copy(solvers.RoomAssignmentParams(slot_time_limit=1.25, num_workers=2))
     assert (room_copy.slot_time_limit, room_copy.num_workers) == (1.25, 2)
@@ -427,7 +430,7 @@ def test_config_classes_support_repr_eq_and_json_to_dict():
     pairs: list[tuple[_SerializableConfig, _SerializableConfig, str]] = [
         (
             solvers.EvaluationParams(),
-            solvers.EvaluationParams(penalty_decay_base=3.0),
+            solvers.EvaluationParams(penalty_decay_base=3.0, max_penalty_days=5.0),
             "EvaluationParams",
         ),
         (

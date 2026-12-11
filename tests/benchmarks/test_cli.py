@@ -319,6 +319,86 @@ def test_cli_validation_errors_return_nonzero_exit_code(
     assert directory_output_code == 2
     assert "must be a file path" in capsys.readouterr().err
 
+    bad_cutoff_code = main(
+        [
+            "--preset",
+            "quick",
+            "--max-penalty-days",
+            "0",
+            "--output",
+            str(tmp_path / "invalid_cutoff.jsonl"),
+        ]
+    )
+    assert bad_cutoff_code == 2
+    assert "--max-penalty-days" in capsys.readouterr().err
+
+
+def test_cli_max_penalty_days_flag_banner_serialization_and_resume_guard(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    output_path = tmp_path / "clamped.jsonl"
+
+    records = run_cli(
+        [
+            "--preset",
+            "uet-242-1",
+            "--algorithms",
+            "DSATUR",
+            "--seeds",
+            "42",
+            "--time-limit",
+            "0.2",
+            "--max-penalty-days",
+            "4.5",
+            "--skip-stage2",
+            "--output",
+            str(output_path),
+        ]
+    )
+    stdout = capsys.readouterr().out
+    assert "max_penalty_days=4.5" in stdout
+    assert len(records) == 1
+    assert records[0].evaluation_params["max_penalty_days"] == pytest.approx(4.5)
+
+    with pytest.raises(ValueError, match="max_penalty_days"):
+        run_cli(
+            [
+                "--preset",
+                "uet-242-1",
+                "--algorithms",
+                "DSATUR",
+                "--seeds",
+                "42,43",
+                "--time-limit",
+                "0.2",
+                "--skip-stage2",
+                "--output",
+                str(output_path),
+                "--resume",
+            ]
+        )
+
+    with pytest.raises(ValueError, match="max_penalty_days"):
+        run_cli(
+            [
+                "--preset",
+                "uet-242-1",
+                "--algorithms",
+                "DSATUR",
+                "--seeds",
+                "42,43",
+                "--time-limit",
+                "0.2",
+                "--max-penalty-days",
+                "5.0",
+                "--skip-stage2",
+                "--output",
+                str(output_path),
+                "--resume",
+            ]
+        )
+
 
 def test_cli_prints_progress_summary_and_noop_resume_message(
     tmp_path: Path,

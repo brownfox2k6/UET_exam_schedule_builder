@@ -676,6 +676,25 @@ def test_scoring_handles_large_64bit_timestamp_gaps_without_overflow():
     assert penalty == pytest.approx(0.0)
 
 
+def test_max_penalty_days_smooth_cutoff_clamps_long_gaps_to_zero():
+    timestamps = [0, DAY, 4 * DAY, 6 * DAY]
+    exams = [
+        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], timestamps),
+        solvers.Exam("E1", 2, [solvers.ExamSection("S1", ["shared"], ["R0"])], timestamps),
+    ]
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
+    clamped = solvers.EvaluationParams(penalty_decay_base=2.0, max_penalty_days=4.0)
+    unbounded = solvers.EvaluationParams(penalty_decay_base=2.0)
+
+    assert solvers.evaluate_schedule(problem, [0, 1], clamped) == pytest.approx(
+        5.0 * (2.0**-1 - 2.0**-4)
+    )
+    assert solvers.evaluate_schedule(problem, [0, 2], clamped) == 0.0
+    assert solvers.evaluate_schedule(problem, [0, 3], clamped) == 0.0
+    assert solvers.evaluate_schedule(problem, [0, 1], unbounded) == pytest.approx(2.5)
+    assert solvers.evaluate_schedule(problem, [0, 2], unbounded) == pytest.approx(5.0 * (2.0**-4))
+
+
 @pytest.mark.parametrize(("alpha", "beta", "rho"), [(0.0, 2.0, 0.0), (2.0, 0.0, 1.0)])
 def test_aco_and_local_search_handle_param_extremes(alpha, beta, rho):
     rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10), solvers.Room("R2", 10)]

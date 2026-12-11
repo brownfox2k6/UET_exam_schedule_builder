@@ -384,19 +384,23 @@ void bind_evaluation_params(nb::module_& module) {
       bind_params_class<Params>(module, "EvaluationParams", [](const Params& self) -> nb::dict {
         nb::dict result;
         result["penalty_decay_base"] = self.penalty_decay_base();
+        result["max_penalty_days"] = self.max_penalty_days();
         return result;
       });
   bound.def(
-      nb::new_([](double penalty_decay_base) -> Params {
+      nb::new_([](double penalty_decay_base, std::optional<double> max_penalty_days) -> Params {
         Params params;
         params.set_penalty_decay_base(penalty_decay_base);
+        params.set_max_penalty_days(max_penalty_days);
         return params;
       }),
-      "penalty_decay_base"_a = defaults.penalty_decay_base()
+      "penalty_decay_base"_a = defaults.penalty_decay_base(),
+      "max_penalty_days"_a = defaults.max_penalty_days()
   );
   bound.def_prop_rw(
       "penalty_decay_base", &Params::penalty_decay_base, &Params::set_penalty_decay_base
   );
+  bound.def_prop_rw("max_penalty_days", &Params::max_penalty_days, &Params::set_max_penalty_days);
 }
 
 void bind_search_budget(nb::module_& module) {

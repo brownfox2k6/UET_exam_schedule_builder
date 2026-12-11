@@ -59,6 +59,20 @@ def test_invalid_decay_base_preserves_previous_value(value):
 
 
 @pytest.mark.parametrize("value", [0.0, -1.0, float("nan"), float("inf")])
+def test_invalid_max_penalty_days_preserves_previous_value(value):
+    with pytest.raises(ValueError, match="max_penalty_days"):
+        solvers.EvaluationParams(max_penalty_days=value)
+
+    params = solvers.EvaluationParams(max_penalty_days=5.0)
+    with pytest.raises(ValueError, match="max_penalty_days"):
+        params.max_penalty_days = value
+    assert params.max_penalty_days == 5.0
+
+    params.max_penalty_days = None
+    assert params.max_penalty_days is None
+
+
+@pytest.mark.parametrize("value", [0.0, -1.0, float("nan"), float("inf")])
 def test_search_budget_rejects_invalid_time_limit_without_mutating(value):
     with pytest.raises(ValueError, match="time_limit"):
         solvers.SearchBudget(value)
