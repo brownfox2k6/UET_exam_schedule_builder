@@ -451,6 +451,7 @@ def generate_synthetic_instance(
         )
 
     problem = solvers.ProblemData(exams, list(rooms))
+    solvers.validate_schedule(problem, planted_schedule)
     unique_students = {student for section in all_sections for student in section.students}
 
     metadata = SyntheticInstanceMetadata(
