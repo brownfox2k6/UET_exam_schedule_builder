@@ -317,3 +317,52 @@ def test_cli_validation_errors_return_nonzero_exit_code(
     )
     assert directory_output_code == 2
     assert "must be a file path" in capsys.readouterr().err
+
+
+def test_cli_prints_progress_summary_and_noop_resume_message(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    output_path = tmp_path / "progress.jsonl"
+
+    run_cli(
+        [
+            "--preset",
+            "uet-242-1",
+            "--algorithms",
+            "DSATUR,DSATUR+LS",
+            "--seeds",
+            "42",
+            "--time-limit",
+            "0.2",
+            "--output",
+            str(output_path),
+        ]
+    )
+    first_stdout = capsys.readouterr().out
+    assert "Preset: uet-242-1" in first_stdout
+    assert "runs=2/2 (skipped=0)" in first_stdout
+    assert "[1/2] UET_242_1 | DSATUR | seed=42 ... " in first_stdout
+    assert "[2/2] UET_242_1 | DSATUR+LS | seed=42 ... " in first_stdout
+    assert "penalty=" in first_stdout
+    assert "stage2=" in first_stdout
+    assert "Completed 2/2 runs in" in first_stdout
+
+    run_cli(
+        [
+            "--preset",
+            "uet-242-1",
+            "--algorithms",
+            "DSATUR,DSATUR+LS",
+            "--seeds",
+            "42",
+            "--time-limit",
+            "0.2",
+            "--output",
+            str(output_path),
+            "--resume",
+        ]
+    )
+    resumed_stdout = capsys.readouterr().out
+    assert "runs=0/2 (skipped=2)" in resumed_stdout
+    assert "All 2 planned runs are already complete" in resumed_stdout

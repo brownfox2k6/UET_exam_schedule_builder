@@ -8,6 +8,7 @@ import math
 import os
 import sys
 import tempfile
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -428,6 +429,18 @@ def build_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _format_run_completion(record: BenchmarkRecord) -> str:
+    """Format a compact one-line summary for a completed benchmark run."""
+    penalty = float(record.stage_1["penalty"])
+    stage_1_elapsed = float(record.stage_1["elapsed_seconds"])
+    summary = f"penalty={penalty:.2f} | stage1={stage_1_elapsed:.2f}s"
+    if record.stage_2 is not None:
+        stage_2_elapsed = float(record.stage_2["elapsed_seconds"])
+        room_count = int(record.stage_2["room_count"])
+        summary += f" | stage2={stage_2_elapsed:.2f}s (rooms={room_count})"
+    return summary
+
+
 def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
     """Parse CLI arguments, execute the selected benchmark runs, and return new records."""
     parser = build_argument_parser()
@@ -501,9 +514,32 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
         if (instance.name, algorithm.name, seed) not in resume_state.completed_keys
     ]
 
+    total_planned = len(planned_runs)
+    total_pending = len(pending_runs)
+    skipped_count = total_planned - total_pending
+    stage_2_label = "on" if run_stage_2 else "off"
+    print(
+        f"Preset: {preset.name} | output: {output_path} | "
+        f"time_limit={stage_1_time_limit}s | stage_2={stage_2_label} | "
+        f"runs={total_pending}/{total_planned} (skipped={skipped_count})",
+        flush=True,
+    )
+    if total_pending == 0:
+        print(
+            f"All {total_planned} planned runs are already complete in {output_path}.",
+            flush=True,
+        )
+        return []
+
     commit_sha = resolve_git_commit()
+    suite_start_time = time.monotonic()
     executed_records: list[BenchmarkRecord] = []
-    for instance, algorithm, seed in pending_runs:
+    for run_index, (instance, algorithm, seed) in enumerate(pending_runs, start=1):
+        print(
+            f"[{run_index}/{total_pending}] {instance.name} | {algorithm.name} | seed={seed} ... ",
+            end="",
+            flush=True,
+        )
         record = run_benchmark_run(
             instance,
             algorithm,
@@ -512,8 +548,14 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
             output_path=output_path,
             git_commit=commit_sha,
         )
+        print(_format_run_completion(record), flush=True)
         executed_records.append(record)
 
+    total_elapsed = time.monotonic() - suite_start_time
+    print(
+        f"Completed {total_pending}/{total_pending} runs in {total_elapsed:.2f}s -> {output_path}",
+        flush=True,
+    )
     return executed_records
 
 
