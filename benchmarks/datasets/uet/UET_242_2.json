@@ -6609,8 +6609,8 @@
       ]
     },
     {
-      "code": "EET 3027 52",
-      "exam_code": "EET 3027",
+      "code": "EET3027 52",
+      "exam_code": "EET3027",
       "course_name": "An toàn và hiệu quả trong kinh tế",
       "credits": 2,
       "campus": "Xuan Thuy",
@@ -8207,8 +8207,8 @@
       ]
     },
     {
-      "code": "ELT 3051 1",
-      "exam_code": "ELT 3051",
+      "code": "ELT3051 1",
+      "exam_code": "ELT3051",
       "course_name": "Kỹ thuật điều khiển",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -8351,8 +8351,8 @@
       ]
     },
     {
-      "code": "ELT 3211 1",
-      "exam_code": "ELT 3211",
+      "code": "ELT3211 1",
+      "exam_code": "ELT3211",
       "course_name": "MEMS sinh học và các vi thiết bị y sinh",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -16148,8 +16148,8 @@
       ]
     },
     {
-      "code": "EMA 2011 1",
-      "exam_code": "EMA 2011",
+      "code": "EMA2011 1",
+      "exam_code": "EMA2011",
       "course_name": "Phương pháp tính trong kỹ thuật",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -16291,8 +16291,8 @@
       ]
     },
     {
-      "code": "EMA 2011 2",
-      "exam_code": "EMA 2011",
+      "code": "EMA2011 2",
+      "exam_code": "EMA2011",
       "course_name": "Phương pháp tính trong kỹ thuật",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -16429,8 +16429,8 @@
       ]
     },
     {
-      "code": "EMA 2015 1",
-      "exam_code": "EMA 2015",
+      "code": "EMA2015 1",
+      "exam_code": "EMA2015",
       "course_name": "Phương pháp thực nghiệm trong cơ học",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -16564,8 +16564,8 @@
       ]
     },
     {
-      "code": "EMA 2032 52",
-      "exam_code": "EMA 2032",
+      "code": "EMA2032 52",
+      "exam_code": "EMA2032",
       "course_name": "Hình họa và kỹ thuật CAD",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -16624,8 +16624,8 @@
       ]
     },
     {
-      "code": "EMA 3071 1",
-      "exam_code": "EMA 3071",
+      "code": "EMA3071 1",
+      "exam_code": "EMA3071",
       "course_name": "Ứng dụng máy tính trong đo lường và điều khiển",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -21097,8 +21097,8 @@
       ]
     },
     {
-      "code": "EPN 2002 1",
-      "exam_code": "EPN 2002",
+      "code": "EPN2002 1",
+      "exam_code": "EPN2002",
       "course_name": "Kỹ thuật hóa học và ứng dụng",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -21242,8 +21242,8 @@
       ]
     },
     {
-      "code": "EPN 3040 1",
-      "exam_code": "EPN 3040",
+      "code": "EPN3040 1",
+      "exam_code": "EPN3040",
       "course_name": "Polyme dẫn",
       "credits": 2,
       "campus": "Xuan Thuy",
@@ -29804,8 +29804,8 @@
       ]
     },
     {
-      "code": "INT 3224E 2",
-      "exam_code": "INT 3224E",
+      "code": "INT3224E 2",
+      "exam_code": "INT3224E",
       "course_name": "Trí tuệ kinh doanh",
       "credits": 4,
       "campus": "Xuan Thuy",
@@ -29891,8 +29891,8 @@
       ]
     },
     {
-      "code": "INT 3229 1",
-      "exam_code": "INT 3229",
+      "code": "INT3229 1",
+      "exam_code": "INT3229",
       "course_name": "Kỹ thuật và công nghệ dữ liệu lớn",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -29964,8 +29964,8 @@
       ]
     },
     {
-      "code": "INT 3416 1",
-      "exam_code": "INT 3416",
+      "code": "INT3416 1",
+      "exam_code": "INT3416",
       "course_name": "Khoa học dữ liệu",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -30091,8 +30091,8 @@
       ]
     },
     {
-      "code": "INT 3416 2",
-      "exam_code": "INT 3416",
+      "code": "INT3416 2",
+      "exam_code": "INT3416",
       "course_name": "Khoa học dữ liệu",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -30219,8 +30219,8 @@
       ]
     },
     {
-      "code": "INT 3416 3",
-      "exam_code": "INT 3416",
+      "code": "INT3416 3",
+      "exam_code": "INT3416",
       "course_name": "Khoa học dữ liệu",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -30349,8 +30349,8 @@
       ]
     },
     {
-      "code": "INT 3416 4",
-      "exam_code": "INT 3416",
+      "code": "INT3416 4",
+      "exam_code": "INT3416",
       "course_name": "Khoa học dữ liệu",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -30489,8 +30489,8 @@
       ]
     },
     {
-      "code": "INT 3416 5",
-      "exam_code": "INT 3416",
+      "code": "INT3416 5",
+      "exam_code": "INT3416",
       "course_name": "Khoa học dữ liệu",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -30597,8 +30597,8 @@
       ]
     },
     {
-      "code": "INT 3416 6",
-      "exam_code": "INT 3416",
+      "code": "INT3416 6",
+      "exam_code": "INT3416",
       "course_name": "Khoa học dữ liệu",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -30737,8 +30737,8 @@
       ]
     },
     {
-      "code": "INT 3416 7",
-      "exam_code": "INT 3416",
+      "code": "INT3416 7",
+      "exam_code": "INT3416",
       "course_name": "Khoa học dữ liệu",
       "credits": 3,
       "campus": "Xuan Thuy",
@@ -30877,8 +30877,8 @@
       ]
     },
     {
-      "code": "INT 3416 8",
-      "exam_code": "INT 3416",
+      "code": "INT3416 8",
+      "exam_code": "INT3416",
       "course_name": "Khoa học dữ liệu",
       "credits": 3,
       "campus": "Xuan Thuy",
