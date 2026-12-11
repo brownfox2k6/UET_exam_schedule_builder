@@ -1,0 +1,319 @@
+"""CLI integration tests for presets, filter flags, and safe --resume support."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from benchmarks.cli import (
+    BENCHMARK_PRESETS,
+    get_benchmark_preset,
+    main,
+    prepare_resume_state,
+    run_cli,
+)
+from benchmarks.runner import BenchmarkRunConfig, load_benchmark_records
+
+
+def test_named_presets_cover_all_required_configurations():
+    assert set(BENCHMARK_PRESETS) == {"quick", "uet-242-1", "uet-242-2", "synthetic", "hybrid"}
+
+    quick = get_benchmark_preset("quick")
+    assert quick.uet_datasets == ("UET_242_1",)
+    assert quick.default_time_limit <= 1.0
+    assert len(quick.default_seeds) >= 1
+
+    uet_first = get_benchmark_preset("uet-242-1")
+    assert uet_first.uet_datasets == ("UET_242_1",)
+    assert len(uet_first.default_algorithms) == 10
+    assert len(uet_first.default_seeds) == 5
+
+    uet_second = get_benchmark_preset("uet-242-2")
+    assert uet_second.uet_datasets == ("UET_242_2",)
+    assert len(uet_second.default_algorithms) == 10
+
+    synthetic = get_benchmark_preset("synthetic")
+    assert synthetic.synthetic_tiers == ("small", "medium", "large")
+    assert len(synthetic.default_algorithms) == 10
+
+    hybrid = get_benchmark_preset("hybrid")
+    assert hybrid.uet_datasets == ("UET_242_1", "UET_242_2")
+    assert {"ACO", "ACO+LS", "ACO+TS", "ACO+SA"}.issubset(set(hybrid.default_algorithms))
+
+
+def test_quick_preset_executes_and_writes_valid_jsonl(tmp_path: Path):
+    output_path = tmp_path / "quick.jsonl"
+
+    exit_code = main(["--preset", "quick", "--output", str(output_path)])
+
+    assert exit_code == 0
+    records = load_benchmark_records(output_path)
+    quick = get_benchmark_preset("quick")
+    assert len(records) == len(quick.default_algorithms) * len(quick.default_seeds)
+    assert all(record.instance_name == "UET_242_1" for record in records)
+    assert all(record.baseline is not None for record in records)
+    assert all(record.stage_2 is not None for record in records)
+
+
+def test_filter_and_override_flags_are_reflected_in_metadata_and_deduplicate_seeds(tmp_path: Path):
+    output_path = tmp_path / "filtered.jsonl"
+
+    records = run_cli(
+        [
+            "--preset",
+            "uet-242-1",
+            "--algorithms",
+            "DSATUR,ACO+TS,DSATUR",
+            "--seeds",
+            "101,202,101",
+            "--time-limit",
+            "0.2",
+            "--stage-1a-fraction",
+            "0.35",
+            "--skip-stage2",
+            "--output",
+            str(output_path),
+        ]
+    )
+
+    assert len(records) == 4
+    assert load_benchmark_records(output_path) == records
+    assert {(record.algorithm["name"], record.base_seed) for record in records} == {
+        ("DSATUR", 101),
+        ("DSATUR", 202),
+        ("ACO+TS", 101),
+        ("ACO+TS", 202),
+    }
+    for record in records:
+        assert record.budget["stage_1_time_limit"] == pytest.approx(0.2)
+        assert record.budget["run_stage_2"] is False
+        assert record.stage_2 is None
+        assert record.room_params is None
+        if record.algorithm["name"] == "ACO+TS":
+            assert record.budget["stage_1a_time_fraction"] == pytest.approx(0.35)
+            assert record.algorithm["stage_1a_time_fraction"] == pytest.approx(0.35)
+
+
+def test_resume_skips_completed_runs_and_repairs_truncated_trailing_line(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    output_path = tmp_path / "resumable.jsonl"
+
+    initial_records = run_cli(
+        [
+            "--preset",
+            "uet-242-1",
+            "--algorithms",
+            "DSATUR",
+            "--seeds",
+            "1",
+            "--time-limit",
+            "0.2",
+            "--skip-stage2",
+            "--output",
+            str(output_path),
+        ]
+    )
+    assert len(initial_records) == 1
+
+    # Simulate a mid-write crash leaving an incomplete trailing JSON line.
+    with output_path.open("a", encoding="utf-8") as handle:
+        handle.write('{"instance_name": "UET_242_1", "truncated": ')
+
+    resumed_records = run_cli(
+        [
+            "--preset",
+            "uet-242-1",
+            "--algorithms",
+            "DSATUR",
+            "DSATUR+LS",
+            "--seeds",
+            "1",
+            "2",
+            "--time-limit",
+            "0.2",
+            "--skip-stage2",
+            "--output",
+            str(output_path),
+            "--resume",
+        ]
+    )
+
+    stderr_output = capsys.readouterr().err
+    assert "truncated trailing JSONL line" in stderr_output
+    # Only the 3 missing runs should execute; (UET_242_1, DSATUR, 1) was skipped.
+    assert len(resumed_records) == 3
+    all_records = load_benchmark_records(output_path)
+    assert len(all_records) == 4
+    keys = [
+        (record.instance_name, record.algorithm["name"], record.base_seed) for record in all_records
+    ]
+    assert len(set(keys)) == 4
+    assert all_records[0] == initial_records[0]
+
+    # Re-running --resume when all runs are complete executes zero runs and adds no duplicates.
+    no_op_records = run_cli(
+        [
+            "--preset",
+            "uet-242-1",
+            "--algorithms",
+            "DSATUR",
+            "DSATUR+LS",
+            "--seeds",
+            "1",
+            "2",
+            "--time-limit",
+            "0.2",
+            "--skip-stage2",
+            "--output",
+            str(output_path),
+            "--resume",
+        ]
+    )
+    assert no_op_records == []
+    assert len(load_benchmark_records(output_path)) == 4
+
+
+def test_resume_repairs_single_truncated_line_file(tmp_path: Path):
+    output_path = tmp_path / "single_truncated.jsonl"
+    output_path.write_text('{"incomplete": true', encoding="utf-8")
+
+    records = run_cli(
+        [
+            "--preset",
+            "uet-242-1",
+            "--algorithms",
+            "DSATUR",
+            "--seeds",
+            "7",
+            "--time-limit",
+            "0.2",
+            "--skip-stage2",
+            "--output",
+            str(output_path),
+            "--resume",
+        ]
+    )
+
+    assert len(records) == 1
+    assert load_benchmark_records(output_path) == records
+
+
+def test_resume_rejects_mismatched_budget_and_mid_file_corruption(tmp_path: Path):
+    output_path = tmp_path / "mismatch.jsonl"
+    run_cli(
+        [
+            "--preset",
+            "uet-242-1",
+            "--algorithms",
+            "DSATUR",
+            "--seeds",
+            "1",
+            "--time-limit",
+            "0.2",
+            "--skip-stage2",
+            "--output",
+            str(output_path),
+        ]
+    )
+
+    with pytest.raises(ValueError, match="stage_1_time_limit"):
+        run_cli(
+            [
+                "--preset",
+                "uet-242-1",
+                "--algorithms",
+                "DSATUR",
+                "--seeds",
+                "1,2",
+                "--time-limit",
+                "0.5",
+                "--skip-stage2",
+                "--output",
+                str(output_path),
+                "--resume",
+            ]
+        )
+
+    with pytest.raises(ValueError, match="run_stage_2"):
+        run_cli(
+            [
+                "--preset",
+                "uet-242-1",
+                "--algorithms",
+                "DSATUR",
+                "--seeds",
+                "1,2",
+                "--time-limit",
+                "0.2",
+                "--output",
+                str(output_path),
+                "--resume",
+            ]
+        )
+
+    corrupt_path = tmp_path / "mid_corrupt.jsonl"
+    valid_line = output_path.read_text(encoding="utf-8").splitlines()[0]
+    corrupt_path.write_text(f"{{corrupt\n{valid_line}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Corrupt non-final JSONL record"):
+        prepare_resume_state(
+            corrupt_path,
+            BenchmarkRunConfig(stage_1_time_limit=0.2, run_stage_2=False),
+        )
+
+
+def test_cli_validation_errors_return_nonzero_exit_code(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    exit_code = main(
+        [
+            "--preset",
+            "quick",
+            "--algorithms",
+            "NOT_A_REAL_ALGO",
+            "--output",
+            str(tmp_path / "invalid_algorithm.jsonl"),
+        ]
+    )
+    assert exit_code == 2
+    assert "Unknown algorithm name" in capsys.readouterr().err
+
+    bad_seed_code = main(
+        [
+            "--preset",
+            "quick",
+            "--seeds",
+            "abc",
+            "--output",
+            str(tmp_path / "invalid_seed.jsonl"),
+        ]
+    )
+    assert bad_seed_code == 2
+    assert "Invalid seed" in capsys.readouterr().err
+
+    bad_time_code = main(
+        [
+            "--preset",
+            "quick",
+            "--time-limit",
+            "0",
+            "--output",
+            str(tmp_path / "invalid_time.jsonl"),
+        ]
+    )
+    assert bad_time_code == 2
+    assert "--time-limit" in capsys.readouterr().err
+
+    directory_output_code = main(
+        [
+            "--preset",
+            "quick",
+            "--output",
+            str(tmp_path),
+        ]
+    )
+    assert directory_output_code == 2
+    assert "must be a file path" in capsys.readouterr().err

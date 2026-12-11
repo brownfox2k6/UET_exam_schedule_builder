@@ -1,5 +1,16 @@
-"""Benchmark dataset adapters, synthetic generators, and execution engines for CETP."""
+"""Benchmark dataset adapters, synthetic generators, execution engine, and CLI for CETP."""
 
+from benchmarks.cli import (
+    BENCHMARK_PRESETS,
+    BenchmarkPreset,
+    PresetName,
+    ResumeState,
+    build_argument_parser,
+    get_benchmark_preset,
+    main,
+    prepare_resume_state,
+    run_cli,
+)
 from benchmarks.runner import (
     DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
     DEFAULT_RESULTS_DIRECTORY,
@@ -35,16 +46,20 @@ from benchmarks.uet_dataset import (
 )
 
 __all__ = [
+    "BENCHMARK_PRESETS",
     "DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION",
     "DEFAULT_RESULTS_DIRECTORY",
     "DEFAULT_UET_DATASET_DIRECTORY",
     "SYNTHETIC_TIERS",
     "AlgorithmConfig",
     "BenchmarkInstance",
+    "BenchmarkPreset",
     "BenchmarkRecord",
     "BenchmarkRunConfig",
     "ExamGrouping",
     "OfficialBaseline",
+    "PresetName",
+    "ResumeState",
     "SectionRecord",
     "SyntheticGeneratorConfig",
     "SyntheticInstance",
@@ -53,13 +68,18 @@ __all__ = [
     "UetDataset",
     "UetDatasetMetadata",
     "append_benchmark_record",
+    "build_argument_parser",
     "build_standard_algorithms",
     "evaluate_official_baseline",
     "generate_synthetic_instance",
+    "get_benchmark_preset",
     "get_synthetic_tier_config",
     "load_benchmark_records",
     "load_uet_dataset",
+    "main",
+    "prepare_resume_state",
     "resolve_git_commit",
     "run_benchmark_run",
     "run_benchmark_suite",
+    "run_cli",
 ]
