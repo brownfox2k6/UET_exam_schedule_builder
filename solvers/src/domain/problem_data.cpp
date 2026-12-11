@@ -228,8 +228,8 @@ void populate_timestamps(ProblemData& data, const Vector<Exam>& exams) {
     }
   }
   std::ranges::sort(timestamps);
-  const auto unique_end = std::ranges::unique(timestamps).begin();
-  timestamps.erase(unique_end, timestamps.end());
+  const auto [first, last] = std::ranges::unique(timestamps);
+  timestamps.erase(first, last);
 
   data.num_slots = timestamps.size();
   data.slot_timestamps = std::move(timestamps);
