@@ -279,17 +279,20 @@ void populate_feasible_rooms(
   }
 }
 
+struct SectionDemands {
+  Vector<int> seat_demands;
+  Vector<int> restricted_sections;
+};
+
 struct SectionPoolInfo {
   Vector<int> pool_ids;
   Vector<int> seat_demands;
+  JaggedArray<int> superset_pools;
 };
 
-auto populate_section_pools(ProblemData& data) -> SectionPoolInfo {
+auto compute_section_demands(ProblemData& data) -> SectionDemands {
   data.section_min_rooms.resize(data.num_sections);
-  Vector<int> section_pool_ids(data.num_sections, 0);
   Vector<int> section_seat_demands(data.num_sections, 0);
-  data.pool_limits.push_back({.seats = data.total_room_capacity, .rooms = data.num_rooms});
-
   Vector<int> restricted_sections;
   restricted_sections.reserve(data.num_sections);
 
@@ -318,12 +321,53 @@ auto populate_section_pools(ProblemData& data) -> SectionPoolInfo {
     }
   }
 
+  return {
+      .seat_demands = std::move(section_seat_demands),
+      .restricted_sections = std::move(restricted_sections),
+  };
+}
+
+auto build_superset_pools(const ProblemData& data, const Vector<int>& pool_representative_sections)
+    -> JaggedArray<int> {
+  // Propagate each restricted pool's demand to every restricted superset pool containing it,
+  // enforcing Hall-type necessary capacity bounds across nested room pools (e.g., computer labs
+  // inside a campus room pool).
+  JaggedArray<int> superset_pools;
+  superset_pools.reserve_num_rows(data.num_room_pools);
+  superset_pools.reserve_num_elements(data.num_room_pools - 1);
+  superset_pools.finish_row();
+
+  for (int pool = 1; pool < data.num_room_pools; ++pool) {
+    const auto subset_rooms = data.feasible_rooms_by_section[pool_representative_sections[pool]];
+    for (int candidate = 1; candidate < data.num_room_pools; ++candidate) {
+      if (candidate == pool) {
+        superset_pools.append(candidate);
+        continue;
+      }
+      const auto candidate_rooms =
+          data.feasible_rooms_by_section[pool_representative_sections[candidate]];
+      if (subset_rooms.size() < candidate_rooms.size()
+          && std::ranges::includes(candidate_rooms, subset_rooms)) {
+        superset_pools.append(candidate);
+      }
+    }
+    superset_pools.finish_row();
+  }
+  return superset_pools;
+}
+
+auto populate_section_pools(ProblemData& data) -> SectionPoolInfo {
+  auto [section_seat_demands, restricted_sections] = compute_section_demands(data);
+  Vector<int> section_pool_ids(data.num_sections, 0);
+  data.pool_limits.push_back({.seats = data.total_room_capacity, .rooms = data.num_rooms});
+
   std::ranges::sort(restricted_sections, [&data](int left_section, int right_section) -> bool {
     const auto left_rooms = data.feasible_rooms_by_section[left_section];
     const auto right_rooms = data.feasible_rooms_by_section[right_section];
     return std::ranges::lexicographical_compare(left_rooms, right_rooms);
   });
 
+  Vector<int> pool_representative_sections = {-1};
   int current_pool = 0;
   for (int index = 0; index < restricted_sections.size(); ++index) {
     const int section = restricted_sections[index];
@@ -340,11 +384,17 @@ auto populate_section_pools(ProblemData& data) -> SectionPoolInfo {
         pool_capacity += int64_t(data.room_capacities[room]);
       }
       data.pool_limits.push_back({.seats = pool_capacity, .rooms = rooms.size()});
+      pool_representative_sections.push_back(section);
     }
     section_pool_ids[section] = current_pool;
   }
   data.num_room_pools = data.pool_limits.size();
-  return {.pool_ids = std::move(section_pool_ids), .seat_demands = std::move(section_seat_demands)};
+
+  return {
+      .pool_ids = std::move(section_pool_ids),
+      .seat_demands = std::move(section_seat_demands),
+      .superset_pools = build_superset_pools(data, pool_representative_sections),
+  };
 }
 
 void populate_exam_pool_demands(ProblemData& data, const SectionPoolInfo& section_pools) {
@@ -361,9 +411,12 @@ void populate_exam_pool_demands(ProblemData& data, const SectionPoolInfo& sectio
       exam_seat_demand += seat_demand;
       min_rooms += data.section_min_rooms[section];
       const int pool = section_pools.pool_ids[section];
-      if (pool > 0) {
+      if (pool == 0) {
+        continue;
+      }
+      for (int target_pool : section_pools.superset_pools[pool]) {
         restricted_demands.push_back({
-            .pool = pool,
+            .pool = target_pool,
             .load = {.students = seat_demand, .min_rooms = data.section_min_rooms[section]},
         });
       }

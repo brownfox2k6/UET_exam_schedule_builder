@@ -566,6 +566,32 @@ def test_validate_schedule_rejects_stage1_capacity_violations():
         solvers.validate_schedule(p_pool_rooms, [0, 0])
 
 
+def test_validate_schedule_rejects_nested_superset_room_pool_overload():
+    # Pool {R0} is a subset of restricted pool {R0, R1} (R2 exists so {R0, R1} is restricted).
+    # Individually 8 <= 10 and 14 <= 20, but combined 22 > 20 in superset pool {R0, R1}.
+    problem_seats = solvers.ProblemData(
+        [
+            make_exam(0, 8, ["R0"], TIMESTAMPS),
+            make_exam(1, 14, ["R0", "R1"], TIMESTAMPS),
+        ],
+        [solvers.Room("R0", 10), solvers.Room("R1", 10), solvers.Room("R2", 50)],
+    )
+    with pytest.raises(ValueError, match="room pool .* capacity"):
+        solvers.validate_schedule(problem_seats, [0, 0])
+
+    # Room count overload across nested pools: 1 + 1 + 1 = 3 rooms > 2 rooms in {R0, R1}.
+    problem_rooms = solvers.ProblemData(
+        [
+            make_exam(0, 2, ["R0"], TIMESTAMPS),
+            make_exam(1, 2, ["R0", "R1"], TIMESTAMPS),
+            make_exam(2, 2, ["R0", "R1"], TIMESTAMPS),
+        ],
+        [solvers.Room("R0", 10), solvers.Room("R1", 10), solvers.Room("R2", 50)],
+    )
+    with pytest.raises(ValueError, match="room pool .* room count"):
+        solvers.validate_schedule(problem_rooms, [0, 0, 0])
+
+
 @pytest.mark.parametrize(
     ("schedule", "match"),
     [

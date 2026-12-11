@@ -415,6 +415,26 @@ def _compute_pool_violations(dataset: UetDataset) -> int:
     pool_limits: dict[tuple[str, ...], _PoolLimit] = {
         global_pool_key: _PoolLimit(seats=total_room_capacity, rooms=total_rooms)
     }
+    restricted_pool_sets: dict[tuple[str, ...], frozenset[str]] = {}
+    for sections in dataset.exam_sections:
+        for section in sections:
+            feasible = section.feasible_rooms
+            if len(feasible) < total_rooms and feasible not in pool_limits:
+                pool_limits[feasible] = _PoolLimit(
+                    seats=sum(room_capacities[room_code] for room_code in feasible),
+                    rooms=len(feasible),
+                )
+                restricted_pool_sets[feasible] = frozenset(feasible)
+
+    superset_pools: dict[tuple[str, ...], tuple[tuple[str, ...], ...]] = {
+        pool_key: tuple(
+            candidate_key
+            for candidate_key, candidate_rooms in restricted_pool_sets.items()
+            if pool_rooms <= candidate_rooms
+        )
+        for pool_key, pool_rooms in restricted_pool_sets.items()
+    }
+
     slot_pool_loads: dict[tuple[int, tuple[str, ...]], _PoolLoad] = defaultdict(_PoolLoad)
 
     for exam_index, sections in enumerate(dataset.exam_sections):
@@ -434,14 +454,10 @@ def _compute_pool_violations(dataset: UetDataset) -> int:
             global_load.min_rooms += min_rooms
 
             if len(feasible) < total_rooms:
-                if feasible not in pool_limits:
-                    pool_limits[feasible] = _PoolLimit(
-                        seats=sum(room_capacities[room_code] for room_code in feasible),
-                        rooms=len(feasible),
-                    )
-                restricted_load = slot_pool_loads[(slot_index, feasible)]
-                restricted_load.seats += seat_demand
-                restricted_load.min_rooms += min_rooms
+                for target_pool in superset_pools[feasible]:
+                    restricted_load = slot_pool_loads[(slot_index, target_pool)]
+                    restricted_load.seats += seat_demand
+                    restricted_load.min_rooms += min_rooms
 
     violations = 0
     for (_slot_index, pool_key), load in slot_pool_loads.items():
