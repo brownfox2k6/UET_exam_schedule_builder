@@ -322,14 +322,16 @@ auto bind_trajectory_params_class(nb::module_& module, const char* name, ExtraFi
 void bind_models(nb::module_& module) {
   auto exam_section = nb::class_<cetp::ExamSection>(module, "ExamSection");
   exam_section.def(
-      nb::init<std::string, Vector<std::string>, Vector<std::string>>(),
+      nb::init<std::string, Vector<std::string>, Vector<std::string>, bool>(),
       "code"_a,
       "students"_a,
-      "feasible_rooms"_a
+      "feasible_rooms"_a,
+      "single_room"_a = false
   );
   exam_section.def_prop_ro("code", &cetp::ExamSection::code);
   exam_section.def_prop_ro("students", &cetp::ExamSection::students);
   exam_section.def_prop_ro("feasible_rooms", &cetp::ExamSection::feasible_rooms);
+  exam_section.def_prop_ro("single_room", &cetp::ExamSection::single_room);
 
   auto exam = nb::class_<cetp::Exam>(module, "Exam");
   exam.def(

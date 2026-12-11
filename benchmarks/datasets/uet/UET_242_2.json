@@ -2,15 +2,15 @@
   "metadata": {
     "dataset": "UET_242_2",
     "semester": "HK II 2024-2025",
-    "official_notice": "Lịch thi kết thúc học phần HK II 2024-2025 bậc đại học (Đợt 2)",
-    "source_tsv": "UET_242_2.tsv",
-    "source_pdf": "CV_Lich_thi_chinh_thuc_hoc_ky_II_2024-2025_dai_hoc_dot_2.pdf",
+    "source": [
+      "20250509 973/ĐT V/v: Lịch thi kết thúc học phần bậc đại học HK II 2024-2025 (Đợt 2)"
+    ],
     "timezone": "Asia/Ho_Chi_Minh (+07:00)",
     "default_room_capacity": 30,
-    "num_exams": 200,
-    "num_sections": 415,
-    "num_students": 6449,
-    "num_enrollments": 24773,
+    "num_exams": 198,
+    "num_sections": 413,
+    "num_students": 6436,
+    "num_enrollments": 24736,
     "num_slots": 55,
     "num_rooms": 44,
     "deduplicated_same_section_rows": 0,
@@ -241,37 +241,37 @@
   "rooms": [
     {
       "code": "2202-GĐ2-HL",
-      "capacity": 30,
+      "capacity": 50,
       "location": "Hoa Lac",
       "room_type": "classroom"
     },
     {
       "code": "2203-GĐ2-HL",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Hoa Lac",
       "room_type": "classroom"
     },
     {
       "code": "2301-GĐ2-HL",
-      "capacity": 30,
+      "capacity": 40,
       "location": "Hoa Lac",
       "room_type": "classroom"
     },
     {
       "code": "2302-GĐ2-HL",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Hoa Lac",
       "room_type": "classroom"
     },
     {
       "code": "2303-GĐ2-HL",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Hoa Lac",
       "room_type": "classroom"
     },
     {
       "code": "101-G2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
@@ -283,13 +283,13 @@
     },
     {
       "code": "103-G2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "107-G2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
@@ -343,163 +343,163 @@
     },
     {
       "code": "3-G3",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "301-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "301a-G2",
-      "capacity": 30,
+      "capacity": 50,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "301b-G2",
-      "capacity": 30,
+      "capacity": 50,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "302-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "303-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "304-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "305-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "306-GĐ2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "307-GĐ2",
-      "capacity": 30,
+      "capacity": 40,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "308-GĐ2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "309-GĐ2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "310-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "312-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "313-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "3a-G3",
-      "capacity": 30,
+      "capacity": 40,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "3b-G3",
-      "capacity": 30,
+      "capacity": 40,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "401-E5",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "402-E5",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "501-E5",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "PM201-G2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "computer_lab"
     },
     {
       "code": "PM202-G2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "computer_lab"
     },
     {
       "code": "PM207-G2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "computer_lab"
     },
     {
       "code": "PM208-G2",
-      "capacity": 30,
+      "capacity": 40,
       "location": "Xuan Thuy",
       "room_type": "computer_lab"
     },
     {
       "code": "PM304-G2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "computer_lab"
     },
     {
       "code": "PM305-G2",
-      "capacity": 30,
+      "capacity": 40,
       "location": "Xuan Thuy",
       "room_type": "computer_lab"
     },
     {
       "code": "PM307-G2",
-      "capacity": 30,
+      "capacity": 40,
       "location": "Xuan Thuy",
       "room_type": "computer_lab"
     }
@@ -12323,96 +12323,6 @@
       ]
     },
     {
-      "code": "ELT3097 1",
-      "exam_code": "ELT3097",
-      "course_name": "Lập trình cho thiết bị di động",
-      "credits": 3,
-      "campus": "Xuan Thuy",
-      "exam_format": "VĐ",
-      "actual_timestamp": 1750062600,
-      "actual_datetime": "2025-06-16T15:30+07:00",
-      "actual_rooms": [],
-      "feasible_rooms": [
-        "101-G2",
-        "101-GĐ3",
-        "103-G2",
-        "107-G2",
-        "205-GĐ3",
-        "206-GĐ3",
-        "207-GĐ3",
-        "208-GĐ3",
-        "209-G2",
-        "209-GĐ3",
-        "210-G2",
-        "210-GĐ3",
-        "3-G3",
-        "301-GĐ2",
-        "301a-G2",
-        "301b-G2",
-        "302-GĐ2",
-        "303-GĐ2",
-        "304-GĐ2",
-        "305-GĐ2",
-        "306-GĐ2",
-        "307-GĐ2",
-        "308-GĐ2",
-        "309-GĐ2",
-        "310-GĐ2",
-        "312-GĐ2",
-        "313-GĐ2",
-        "3a-G3",
-        "3b-G3",
-        "401-E5",
-        "402-E5",
-        "501-E5",
-        "PM201-G2",
-        "PM202-G2",
-        "PM207-G2",
-        "PM208-G2",
-        "PM304-G2",
-        "PM305-G2",
-        "PM307-G2"
-      ],
-      "students": [
-        "21020257",
-        "21020667",
-        "21020686",
-        "21020688",
-        "21020696",
-        "21020698",
-        "21020702",
-        "21020704",
-        "21020727",
-        "21020732",
-        "21021580",
-        "21021587",
-        "21021589",
-        "21021590",
-        "21021591",
-        "21021592",
-        "21021593",
-        "21021599",
-        "21021600",
-        "21021602",
-        "21021604",
-        "21021612",
-        "21021614",
-        "21021620",
-        "21021639",
-        "21021643",
-        "21021653",
-        "22022103",
-        "22022151",
-        "22022157",
-        "22022168",
-        "22022171",
-        "22022186",
-        "22029010",
-        "22029067",
-        "22029083"
-      ]
-    },
-    {
       "code": "ELT3102 1",
       "exam_code": "ELT3102",
       "course_name": "Thực tập điện tử tương tự",
@@ -15950,7 +15860,9 @@
       ],
       "students": [
         "19021163",
-        "21021299"
+        "21021299",
+        "21021382",
+        "21021384"
       ]
     },
     {
@@ -17214,65 +17126,6 @@
         "23020321",
         "23020322",
         "23021014"
-      ]
-    },
-    {
-      "code": "EMA2032 52",
-      "exam_code": "EMA2032",
-      "course_name": "Hình họa và kỹ thuật CAD",
-      "credits": 2,
-      "campus": "Xuan Thuy",
-      "exam_format": "VĐ",
-      "actual_timestamp": 1750294800,
-      "actual_datetime": "2025-06-19T08:00+07:00",
-      "actual_rooms": [
-        "PM201-G2"
-      ],
-      "feasible_rooms": [
-        "101-G2",
-        "101-GĐ3",
-        "103-G2",
-        "107-G2",
-        "205-GĐ3",
-        "206-GĐ3",
-        "207-GĐ3",
-        "208-GĐ3",
-        "209-G2",
-        "209-GĐ3",
-        "210-G2",
-        "210-GĐ3",
-        "3-G3",
-        "301-GĐ2",
-        "301a-G2",
-        "301b-G2",
-        "302-GĐ2",
-        "303-GĐ2",
-        "304-GĐ2",
-        "305-GĐ2",
-        "306-GĐ2",
-        "307-GĐ2",
-        "308-GĐ2",
-        "309-GĐ2",
-        "310-GĐ2",
-        "312-GĐ2",
-        "313-GĐ2",
-        "3a-G3",
-        "3b-G3",
-        "401-E5",
-        "402-E5",
-        "501-E5",
-        "PM201-G2",
-        "PM202-G2",
-        "PM207-G2",
-        "PM208-G2",
-        "PM304-G2",
-        "PM305-G2",
-        "PM307-G2"
-      ],
-      "students": [
-        "21021299",
-        "21021382",
-        "21021384"
       ]
     },
     {
@@ -26723,21 +26576,61 @@
       "exam_code": "FLF1107",
       "course_name": "Tiếng Anh B1",
       "credits": 5,
-      "campus": "Hoa Lac",
+      "campus": "Xuan Thuy + Hoa Lac",
       "exam_format": "TL",
       "actual_timestamp": 1749690000,
       "actual_datetime": "2025-06-12T08:00+07:00",
       "actual_rooms": [
         "2301-GĐ2-HL",
         "2302-GĐ2-HL",
-        "2303-GĐ2-HL"
+        "2303-GĐ2-HL",
+        "101-G2"
       ],
       "feasible_rooms": [
+        "101-G2",
+        "101-GĐ3",
+        "103-G2",
+        "107-G2",
+        "205-GĐ3",
+        "206-GĐ3",
+        "207-GĐ3",
+        "208-GĐ3",
+        "209-G2",
+        "209-GĐ3",
+        "210-G2",
+        "210-GĐ3",
         "2202-GĐ2-HL",
         "2203-GĐ2-HL",
         "2301-GĐ2-HL",
         "2302-GĐ2-HL",
-        "2303-GĐ2-HL"
+        "2303-GĐ2-HL",
+        "3-G3",
+        "301-GĐ2",
+        "301a-G2",
+        "301b-G2",
+        "302-GĐ2",
+        "303-GĐ2",
+        "304-GĐ2",
+        "305-GĐ2",
+        "306-GĐ2",
+        "307-GĐ2",
+        "308-GĐ2",
+        "309-GĐ2",
+        "310-GĐ2",
+        "312-GĐ2",
+        "313-GĐ2",
+        "3a-G3",
+        "3b-G3",
+        "401-E5",
+        "402-E5",
+        "501-E5",
+        "PM201-G2",
+        "PM202-G2",
+        "PM207-G2",
+        "PM208-G2",
+        "PM304-G2",
+        "PM305-G2",
+        "PM307-G2"
       ],
       "students": [
         "20020615",
@@ -27036,20 +26929,61 @@
       "exam_code": "FLF1107",
       "course_name": "Tiếng Anh B1",
       "credits": 5,
-      "campus": "Hoa Lac",
+      "campus": "Xuan Thuy + Hoa Lac",
       "exam_format": "TL",
       "actual_timestamp": 1749699000,
       "actual_datetime": "2025-06-12T10:30+07:00",
       "actual_rooms": [
         "2202-GĐ2-HL",
-        "2303-GĐ2-HL"
+        "2303-GĐ2-HL",
+        "3a-G3",
+        "3b-G3"
       ],
       "feasible_rooms": [
+        "101-G2",
+        "101-GĐ3",
+        "103-G2",
+        "107-G2",
+        "205-GĐ3",
+        "206-GĐ3",
+        "207-GĐ3",
+        "208-GĐ3",
+        "209-G2",
+        "209-GĐ3",
+        "210-G2",
+        "210-GĐ3",
         "2202-GĐ2-HL",
         "2203-GĐ2-HL",
         "2301-GĐ2-HL",
         "2302-GĐ2-HL",
-        "2303-GĐ2-HL"
+        "2303-GĐ2-HL",
+        "3-G3",
+        "301-GĐ2",
+        "301a-G2",
+        "301b-G2",
+        "302-GĐ2",
+        "303-GĐ2",
+        "304-GĐ2",
+        "305-GĐ2",
+        "306-GĐ2",
+        "307-GĐ2",
+        "308-GĐ2",
+        "309-GĐ2",
+        "310-GĐ2",
+        "312-GĐ2",
+        "313-GĐ2",
+        "3a-G3",
+        "3b-G3",
+        "401-E5",
+        "402-E5",
+        "501-E5",
+        "PM201-G2",
+        "PM202-G2",
+        "PM207-G2",
+        "PM208-G2",
+        "PM304-G2",
+        "PM305-G2",
+        "PM307-G2"
       ],
       "students": [
         "24021571",

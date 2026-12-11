@@ -148,13 +148,17 @@ private:
 
     // Hard section constraints:
     // - AddExactlyOne: sum(campus flags) == 1, keeping all rooms of this section on one campus.
-    // - section_rooms >= ceil(students / max_room_capacity): valid cut tightening LP lower bounds.
-    // - section_capacity >= students: selected rooms must seat every student in the section.
-    const int students = problem_.section_student_counts[section];
-    const int min_rooms = problem_.section_min_rooms[section];
+    // - Single-room (e.g. oral) sections occupy exactly 1 room regardless of student count.
+    // - Seated sections enforce `section_rooms >= min_rooms` and `section_capacity >= students`.
     model_.AddExactlyOne(section_location_variables_.std_vector());
-    model_.AddGreaterOrEqual(section_rooms, min_rooms);
-    model_.AddGreaterOrEqual(section_capacity, students);
+    if (problem_.section_single_room[section]) {
+      model_.AddEquality(section_rooms, 1);
+    } else {
+      const int students = problem_.section_student_counts[section];
+      const int min_rooms = problem_.section_min_rooms[section];
+      model_.AddGreaterOrEqual(section_rooms, min_rooms);
+      model_.AddGreaterOrEqual(section_capacity, students);
+    }
   }
 
   // Penalizes distinct campuses spanned by a multi-section exam.
@@ -253,16 +257,20 @@ private:
       int distinct_locations = 0;
       for (int section : problem_.sections_of_exam(exam)) {
         int section_location = -1;
+        int64_t section_room_capacity = 0;
         for (int room : problem_.feasible_rooms_by_section[section]) {
           if (!sat::SolutionBooleanValue(response, room_choices_[choice_index++])) {
             continue;
           }
           solution.rooms_by_local_section.append(room);
-          solution.unused_capacity += problem_.room_capacities[room];
+          section_room_capacity += problem_.room_capacities[room];
           section_location = problem_.room_location_ids[room];
         }
         assert(section_location >= 0);
-        solution.unused_capacity -= problem_.section_student_counts[section];
+        if (!problem_.section_single_room[section]) {
+          solution.unused_capacity +=
+              section_room_capacity - problem_.section_student_counts[section];
+        }
         solution.rooms_by_local_section.finish_row();
         if (!used_locations[section_location]) {
           used_locations[section_location] = true;

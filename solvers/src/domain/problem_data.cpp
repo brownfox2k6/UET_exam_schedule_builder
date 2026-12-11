@@ -116,6 +116,7 @@ auto populate_sections(ProblemData& data, const Vector<Exam>& exams) -> JaggedAr
   data.section_to_exam.reserve(data.num_sections);
   data.section_codes.reserve(data.num_sections);
   data.section_student_counts.reserve(data.num_sections);
+  data.section_single_room.reserve(data.num_sections);
 
   JaggedArray<int> section_students;
   section_students.reserve_num_rows(data.num_sections);
@@ -128,6 +129,7 @@ auto populate_sections(ProblemData& data, const Vector<Exam>& exams) -> JaggedAr
       data.section_to_exam.push_back(exam_index);
       data.section_codes.emplace_back(section.code());
       data.section_student_counts.push_back(section.students().size());
+      data.section_single_room.push_back(section.single_room());
       for (std::string_view student : section.students()) {
         section_students.append(find_sorted_index(data.student_codes, student));
       }
@@ -277,9 +279,15 @@ void populate_feasible_rooms(
   }
 }
 
-auto populate_section_pools(ProblemData& data) -> Vector<int> {
+struct SectionPoolInfo {
+  Vector<int> pool_ids;
+  Vector<int> seat_demands;
+};
+
+auto populate_section_pools(ProblemData& data) -> SectionPoolInfo {
   data.section_min_rooms.resize(data.num_sections);
   Vector<int> section_pool_ids(data.num_sections, 0);
+  Vector<int> section_seat_demands(data.num_sections, 0);
   data.pool_limits.push_back({.seats = data.total_room_capacity, .rooms = data.num_rooms});
 
   Vector<int> restricted_sections;
@@ -288,13 +296,22 @@ auto populate_section_pools(ProblemData& data) -> Vector<int> {
   for (int section : data.sections()) {
     const auto feasible = data.feasible_rooms_by_section[section];
     assert(!feasible.empty());
-    int max_capacity = 0;
+    int min_capacity = data.room_capacities[feasible.front()];
+    int max_capacity = min_capacity;
     for (int room : feasible) {
-      max_capacity = std::max(max_capacity, data.room_capacities[room]);
+      const int cap = data.room_capacities[room];
+      min_capacity = std::min(min_capacity, cap);
+      max_capacity = std::max(max_capacity, cap);
     }
-    assert(max_capacity > 0);
-    const int students = data.section_student_counts[section];
-    data.section_min_rooms[section] = ((students - 1) / max_capacity) + 1;
+    assert(min_capacity > 0 && max_capacity > 0);
+    if (data.section_single_room[section]) {
+      data.section_min_rooms[section] = 1;
+      section_seat_demands[section] = min_capacity;
+    } else {
+      const int students = data.section_student_counts[section];
+      data.section_min_rooms[section] = ((students - 1) / max_capacity) + 1;
+      section_seat_demands[section] = students;
+    }
 
     if (feasible.size() < data.num_rooms) {
       restricted_sections.push_back(section);
@@ -327,27 +344,27 @@ auto populate_section_pools(ProblemData& data) -> Vector<int> {
     section_pool_ids[section] = current_pool;
   }
   data.num_room_pools = data.pool_limits.size();
-  return section_pool_ids;
+  return {.pool_ids = std::move(section_pool_ids), .seat_demands = std::move(section_seat_demands)};
 }
 
-void populate_exam_pool_demands(ProblemData& data, const Vector<int>& section_pool_ids) {
+void populate_exam_pool_demands(ProblemData& data, const SectionPoolInfo& section_pools) {
   data.exam_pool_demands.reserve_num_rows(data.num_exams);
   Vector<PoolDemand> restricted_demands;
   Vector<PoolDemand> merged_demands;
 
   for (int exam : data.exams()) {
+    int exam_seat_demand = 0;
     int min_rooms = 0;
     restricted_demands.clear();
     for (int section : data.sections_of_exam(exam)) {
+      const int seat_demand = section_pools.seat_demands[section];
+      exam_seat_demand += seat_demand;
       min_rooms += data.section_min_rooms[section];
-      const int pool = section_pool_ids[section];
+      const int pool = section_pools.pool_ids[section];
       if (pool > 0) {
         restricted_demands.push_back({
             .pool = pool,
-            .load = {
-                .students = data.section_student_counts[section],
-                .min_rooms = data.section_min_rooms[section]
-            },
+            .load = {.students = seat_demand, .min_rooms = data.section_min_rooms[section]},
         });
       }
     }
@@ -356,7 +373,7 @@ void populate_exam_pool_demands(ProblemData& data, const Vector<int>& section_po
     merged_demands.clear();
     merged_demands.push_back({
         .pool = 0,
-        .load = {.students = data.exam_student_counts[exam], .min_rooms = min_rooms},
+        .load = {.students = exam_seat_demand, .min_rooms = min_rooms},
     });
     for (const PoolDemand& demand : restricted_demands) {
       if (merged_demands.back().pool == demand.pool) {
@@ -370,8 +387,8 @@ void populate_exam_pool_demands(ProblemData& data, const Vector<int>& section_po
 }
 
 void populate_capacity_pools(ProblemData& data) {
-  const Vector<int> section_pool_ids = populate_section_pools(data);
-  populate_exam_pool_demands(data, section_pool_ids);
+  const SectionPoolInfo section_pools = populate_section_pools(data);
+  populate_exam_pool_demands(data, section_pools);
 }
 
 }  // namespace

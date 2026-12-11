@@ -903,3 +903,96 @@ def test_matches_exhaustive_3level_location_optimum_and_parallel_determinism(see
         assert sequential_result.elapsed_seconds >= 0.0
         assert parallel_result.elapsed_seconds >= 0.0
         assert_allocation(sequential_result, schedule, exams, capacities, locations)
+
+
+def test_single_room_section_ignores_seat_capacity_and_reports_zero_unused_capacity():
+    rooms = [solvers.Room("R0", 30, "XT"), solvers.Room("R1", 50, "XT")]
+    oral_students = [f"s{i}" for i in range(97)]
+    exam = solvers.Exam(
+        "ORAL1",
+        3,
+        [solvers.ExamSection("ORAL1_1", oral_students, ["R0", "R1"], single_room=True)],
+        [0],
+    )
+    problem = solvers.ProblemData([exam], rooms)
+
+    slot_result = solvers.construct_slots(problem, solvers.DsaturConstruction(), base_seed=1)
+    assert slot_result.found
+    assert slot_result.schedule == [0]
+
+    assignment = solvers.assign_rooms(problem, [0])
+    assert assignment.status == Status.OPTIMAL
+    assert assignment.rooms_for_section(0) == [0]  # Prefers smaller 30-seat room
+    assert assignment.room_count == 1
+    assert assignment.extra_locations == 0
+    assert assignment.unused_capacity == 0
+
+
+def test_single_room_prefers_smaller_room_leaving_larger_room_for_seated_section():
+    rooms = [solvers.Room("R0", 30, "XT"), solvers.Room("R1", 50, "XT")]
+    oral = solvers.Exam(
+        "ORAL1",
+        3,
+        [
+            solvers.ExamSection(
+                "ORAL1_1", [f"o{i}" for i in range(90)], ["R0", "R1"], single_room=True
+            )
+        ],
+        [0],
+    )
+    seated = solvers.Exam(
+        "WRIT1",
+        3,
+        [solvers.ExamSection("WRIT1_1", [f"w{i}" for i in range(45)], ["R0", "R1"])],
+        [0],
+    )
+    problem = solvers.ProblemData([oral, seated], rooms)
+
+    assignment = solvers.assign_rooms(problem, [0, 0])
+    assert assignment.status == Status.OPTIMAL
+    assert assignment.rooms_for_section(0) == [0]  # Oral gets 30-seat room
+    assert assignment.rooms_for_section(1) == [1]  # Seated gets 50-seat room
+    assert assignment.room_count == 2
+    assert assignment.extra_locations == 0
+    assert assignment.unused_capacity == 5  # Only 50 - 45 from seated section
+
+
+def test_single_room_respects_student_conflicts_and_room_exclusivity():
+    rooms = [solvers.Room("R0", 30, "XT")]
+    oral_a = solvers.Exam(
+        "ORAL_A",
+        3,
+        [solvers.ExamSection("ORAL_A_1", ["shared", "a1"], ["R0"], single_room=True)],
+        [0, 86400],
+    )
+    oral_b = solvers.Exam(
+        "ORAL_B",
+        3,
+        [solvers.ExamSection("ORAL_B_1", ["shared", "b1"], ["R0"], single_room=True)],
+        [0, 86400],
+    )
+    problem_conflict = solvers.ProblemData([oral_a, oral_b], rooms)
+    res_conflict = solvers.construct_slots(
+        problem_conflict, solvers.DsaturConstruction(), base_seed=1
+    )
+    assert res_conflict.found
+    assert res_conflict.schedule[0] != res_conflict.schedule[1]
+
+    # Non-conflicting oral exams in the same slot with only 1 room must be infeasible.
+    oral_c = solvers.Exam(
+        "ORAL_C",
+        3,
+        [solvers.ExamSection("ORAL_C_1", [f"c{i}" for i in range(60)], ["R0"], single_room=True)],
+        [0],
+    )
+    oral_d = solvers.Exam(
+        "ORAL_D",
+        3,
+        [solvers.ExamSection("ORAL_D_1", [f"d{i}" for i in range(60)], ["R0"], single_room=True)],
+        [0],
+    )
+    problem_one_room = solvers.ProblemData([oral_c, oral_d], rooms)
+    assert not solvers.construct_slots(
+        problem_one_room, solvers.DsaturConstruction(), base_seed=1
+    ).found
+    assert_empty_assignment(solvers.assign_rooms(problem_one_room, [0, 0]), Status.INFEASIBLE)

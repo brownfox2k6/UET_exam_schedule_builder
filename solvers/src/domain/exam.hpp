@@ -14,18 +14,25 @@ namespace cetp {
  */
 class ExamSection {
 public:
-  ExamSection(std::string code, Vector<std::string> students, Vector<std::string> feasible_rooms);
+  ExamSection(
+      std::string code,
+      Vector<std::string> students,
+      Vector<std::string> feasible_rooms,
+      bool single_room = false
+  );
 
   [[nodiscard]] auto code() const noexcept -> const std::string& { return code_; }
   [[nodiscard]] auto students() const noexcept -> const Vector<std::string>& { return students_; }
   [[nodiscard]] auto feasible_rooms() const noexcept -> const Vector<std::string>& {
     return feasible_rooms_;
   }
+  [[nodiscard]] auto single_room() const noexcept -> bool { return single_room_; }
 
 private:
   std::string code_;
   Vector<std::string> students_;
   Vector<std::string> feasible_rooms_;
+  bool single_room_ = false;
 };  // class ExamSection
 
 /**

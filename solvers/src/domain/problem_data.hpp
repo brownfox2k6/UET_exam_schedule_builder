@@ -105,6 +105,7 @@ struct ProblemData {
   // --- Sections metadata ---
   Vector<std::string> section_codes;
   Vector<int> section_student_counts;
+  Vector<bool> section_single_room;
 
   // --- Time slots metadata ---
   Vector<int64_t> slot_timestamps;

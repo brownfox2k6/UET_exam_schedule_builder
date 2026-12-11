@@ -15,8 +15,11 @@ def test_exam_and_section_initialization_and_sorting():
     assert section1.code == "CS101_1"
     assert section1.students == ["24000001", "24000002"]
     assert section1.feasible_rooms == ["R001", "R002"]
+    assert section1.single_room is False
     assert section2.students == ["24000003"]
     assert section2.feasible_rooms == ["R002"]
+    oral_section = solvers.ExamSection("CS101_V", ["24000004"], ["R001"], single_room=True)
+    assert oral_section.single_room is True
 
     exam = solvers.Exam("CS101", 3, [section2, section1], [1716642000, 1716613200])
 

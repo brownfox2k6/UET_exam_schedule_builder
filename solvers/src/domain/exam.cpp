@@ -97,11 +97,13 @@ void sort_and_validate_feasible_timestamps(
 ExamSection::ExamSection(
     std::string code,
     Vector<std::string> students,
-    Vector<std::string> feasible_rooms
+    Vector<std::string> feasible_rooms,
+    bool single_room
 )
     : code_(std::move(code)),
       students_(std::move(students)),
-      feasible_rooms_(std::move(feasible_rooms)) {
+      feasible_rooms_(std::move(feasible_rooms)),
+      single_room_(single_room) {
   if (code_.empty()) {
     throw invalid_argument("Section code must not be empty");
   }

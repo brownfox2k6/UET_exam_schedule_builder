@@ -2,9 +2,10 @@
   "metadata": {
     "dataset": "UET_242_1",
     "semester": "HK II 2024-2025",
-    "official_notice": "Lịch thi kết thúc học phần HK II 2024-2025 bậc đại học (Đợt 1)",
-    "source_tsv": "UET_242_1.tsv",
-    "source_pdf": "CV_Lich_thi_chinh_thuc_hoc_ky_II_2024-2025_dai_hoc_dot_1.pdf",
+    "source": [
+      "20250408 697/ĐT V/v: Lịch thi kết thúc hohc phần đại học HK II 2024-2025 (Đợt 1)",
+      "20250410 726/ĐT V/v: Lịch thi dành cho học sinh chương trình VNU12+ và các lớp học phần bổ sung thi Đợt 1 học kỳ II năm học 2024-2025"
+    ],
     "timezone": "Asia/Ho_Chi_Minh (+07:00)",
     "default_room_capacity": 30,
     "num_exams": 19,
@@ -105,31 +106,31 @@
   "rooms": [
     {
       "code": "2202-GĐ2-HL",
-      "capacity": 30,
+      "capacity": 50,
       "location": "Hoa Lac",
       "room_type": "classroom"
     },
     {
       "code": "2203-GĐ2-HL",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Hoa Lac",
       "room_type": "classroom"
     },
     {
       "code": "2302-GĐ2-HL",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Hoa Lac",
       "room_type": "classroom"
     },
     {
       "code": "2303-GĐ2-HL",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Hoa Lac",
       "room_type": "classroom"
     },
     {
       "code": "101-G2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
@@ -141,13 +142,13 @@
     },
     {
       "code": "103-G2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "107-G2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
@@ -159,157 +160,157 @@
     },
     {
       "code": "3-G3",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "301-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "301a-G2",
-      "capacity": 30,
+      "capacity": 50,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "301b-G2",
-      "capacity": 30,
+      "capacity": 50,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "302-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "303-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "304-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "305-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "306-GĐ2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "307-GĐ2",
-      "capacity": 30,
+      "capacity": 40,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "308-GĐ2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "309-GĐ2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "310-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "312-GĐ2",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "3a-G3",
-      "capacity": 30,
+      "capacity": 40,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "3b-G3",
-      "capacity": 30,
+      "capacity": 40,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "401-E5",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "402-E5",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "501-E5",
-      "capacity": 30,
+      "capacity": 35,
       "location": "Xuan Thuy",
       "room_type": "classroom"
     },
     {
       "code": "PM201-G2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "computer_lab"
     },
     {
       "code": "PM202-G2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "computer_lab"
     },
     {
       "code": "PM207-G2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "computer_lab"
     },
     {
       "code": "PM208-G2",
-      "capacity": 30,
+      "capacity": 40,
       "location": "Xuan Thuy",
       "room_type": "computer_lab"
     },
     {
       "code": "PM304-G2",
-      "capacity": 30,
+      "capacity": 45,
       "location": "Xuan Thuy",
       "room_type": "computer_lab"
     },
     {
       "code": "PM305-G2",
-      "capacity": 30,
+      "capacity": 40,
       "location": "Xuan Thuy",
       "room_type": "computer_lab"
     },
     {
       "code": "PM307-G2",
-      "capacity": 30,
+      "capacity": 40,
       "location": "Xuan Thuy",
       "room_type": "computer_lab"
     }
