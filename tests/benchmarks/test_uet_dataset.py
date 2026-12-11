@@ -157,7 +157,7 @@ def test_load_uet_242_2_grouping_room_pools_and_capacity_override():
     assert grouped.metadata.num_sections == 429
     assert grouped.metadata.num_students == 6486
     assert grouped.metadata.num_enrollments == 25870
-    assert grouped.metadata.num_rooms == 44
+    assert grouped.metadata.num_rooms == 45
     assert grouped.metadata.num_campuses == 2
     assert grouped.metadata.num_slots == 55
     assert grouped.metadata.room_capacity is None
@@ -168,7 +168,7 @@ def test_load_uet_242_2_grouping_room_pools_and_capacity_override():
     assert by_section.metadata.room_capacity == 40
     assert {room.capacity for room in by_section.rooms} == {40}
     assert all(
-        len(section.feasible_rooms) == 44 for exam in by_section.exams for section in exam.sections
+        len(section.feasible_rooms) == 45 for exam in by_section.exams for section in exam.sections
     )
 
 
@@ -204,7 +204,7 @@ def test_official_baseline_uet_242_2_handles_conflicts_without_crashing():
     assert grouped_baseline.stage1_feasible is False
     assert grouped_baseline.student_conflicts == 13
     assert grouped_baseline.student_conflict_pairs == 7
-    assert grouped_baseline.pool_violations == 1
+    assert grouped_baseline.pool_violations == 0
     assert grouped_baseline.proximity_penalty == pytest.approx(
         21537.314440908765, rel=1e-9, abs=1e-9
     )

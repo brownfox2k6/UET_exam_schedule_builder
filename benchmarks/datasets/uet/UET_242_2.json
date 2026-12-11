@@ -12,7 +12,7 @@
     "num_students": 6486,
     "num_enrollments": 25870,
     "num_slots": 55,
-    "num_rooms": 44,
+    "num_rooms": 45,
     "deduplicated_same_section_rows": 0,
     "deduplicated_same_exam_rows": 0
   },
@@ -265,6 +265,12 @@
     },
     {
       "code": "2303-GĐ2-HL",
+      "capacity": 45,
+      "location": "Hoa Lac",
+      "room_type": "classroom"
+    },
+    {
+      "code": "2304-GĐ2-HL",
       "capacity": 45,
       "location": "Hoa Lac",
       "room_type": "classroom"
@@ -44378,7 +44384,8 @@
         "2203-GĐ2-HL",
         "2301-GĐ2-HL",
         "2302-GĐ2-HL",
-        "2303-GĐ2-HL"
+        "2303-GĐ2-HL",
+        "2304-GĐ2-HL"
       ],
       "students": [
         "24021229",
@@ -44459,7 +44466,8 @@
         "2203-GĐ2-HL",
         "2301-GĐ2-HL",
         "2302-GĐ2-HL",
-        "2303-GĐ2-HL"
+        "2303-GĐ2-HL",
+        "2304-GĐ2-HL"
       ],
       "students": [
         "24021230",
@@ -44721,7 +44729,8 @@
         "2203-GĐ2-HL",
         "2301-GĐ2-HL",
         "2302-GĐ2-HL",
-        "2303-GĐ2-HL"
+        "2303-GĐ2-HL",
+        "2304-GĐ2-HL"
       ],
       "students": [
         "24020797",
