@@ -1,0 +1,109 @@
+#pragma once
+
+#include <algorithm>
+#include <cassert>
+#include <climits>
+#include <cstdint>
+#include <functional>
+#include <optional>
+
+#include "utils/span.hpp"
+#include "utils/vector.hpp"
+
+namespace cetp {
+
+/** Exact subset-sum queries for positive integer weights. */
+class SubsetSum {
+public:
+  /**
+   * Returns the minimum subset sum of `values` that is at least `target`.
+   *
+   * Preconditions: `!values.empty()`, all elements of `values` are positive, and `target > 0`.
+   * Returns `std::nullopt` if `target` exceeds the sum of all `values`.
+   */
+  [[nodiscard]] static auto min_sum_to_reach(Span<const int> values, int target)
+      -> std::optional<int> {
+    assert(!values.empty());
+    assert(target > 0);
+
+    int min = values.front();
+    int sum = 0;
+    for (int value : values) {
+      assert(value > 0);
+      min = std::min(min, value);
+      sum += value;
+    }
+    if (sum < target) {
+      return std::nullopt;
+    }
+    if (sum == target) {
+      return target;
+    }
+    if (min >= target) {
+      return min;
+    }
+
+    Vector<uint8_t> reachable(target, 0);
+    reachable[0] = 1;
+    int best_sum = INT_MAX;
+    for (int value : values) {
+      relax_value(value, target, reachable, best_sum);
+      if (best_sum == target) {
+        break;
+      }
+    }
+    return best_sum;
+  }
+
+  /**
+   * Returns the minimum number of elements from `values` whose sum is at least `target`.
+   *
+   * Preconditions: `!values.empty()`, all elements of `values` are positive, and `target > 0`.
+   * Returns `std::nullopt` if `target` exceeds the sum of all `values`.
+   */
+  [[nodiscard]] static auto min_size_to_reach(Span<const int> values, int target)
+      -> std::optional<int> {
+    assert(!values.empty());
+    assert(target > 0);
+
+    Vector<int> weights(values.begin(), values.end());
+    std::ranges::sort(weights, std::ranges::greater{});
+    int sum = 0;
+    int count = 0;
+    for (int value : weights) {
+      assert(value > 0);
+      sum += value;
+      ++count;
+      if (sum >= target) {
+        return count;
+      }
+    }
+    return std::nullopt;
+  }
+
+private:
+  static void relax_value(
+      int value,
+      int target,
+      Vector<uint8_t>& reachable,
+      int& best_sum
+  ) noexcept {
+    if (value >= target) {
+      best_sum = std::min(best_sum, value);
+      return;
+    }
+    for (int sum = target - 1; sum >= 0; --sum) {
+      if (reachable[sum] == 0) {
+        continue;
+      }
+      const int next_sum = sum + value;
+      if (next_sum >= target) {
+        best_sum = std::min(best_sum, next_sum);
+      } else {
+        reachable[next_sum] = 1;
+      }
+    }
+  }
+};
+
+}  // namespace cetp

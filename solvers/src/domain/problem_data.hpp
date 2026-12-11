@@ -13,7 +13,7 @@
 
 namespace cetp {
 
-/** Aggregate student and minimum-room demand or usage for one slot and room pool. */
+/** Aggregate minimum-seat and minimum-room demand or usage for one slot and room pool. */
 struct SlotLoad {
   // NOLINTBEGIN(*-non-private-*)
   int students = 0;

@@ -315,20 +315,22 @@ def test_pipeline_snapshots_hyperparameters_for_every_stage(default_solver_param
 def test_pipeline_reports_bin_packing_room_infeasibility_without_repairing_slots(
     default_solver_params,
 ):
-    # Two 6-student sections in rooms [10, 5] pass Stage-1 capacity (15 seats >= 12, 2 rooms >= 2),
-    # yet cannot be packed into separate rooms by OR-Tools because R1 only seats 5 < 6.
+    # Three 5-student sections in rooms [7, 5, 4] pass Stage-1 exact bounds
+    # (exact min seats 5*3 = 15 <= 16, min rooms 3 <= 3), yet cannot be packed into separate rooms
+    # by OR-Tools because R2 only seats 4 < 5.
     params = default_solver_params
     exams = [
-        make_exam(0, 6, ["R0", "R1"], [TIMESTAMPS[0]]),
-        make_exam(1, 6, ["R0", "R1"], [TIMESTAMPS[0]]),
+        make_exam(0, 5, ["R0", "R1", "R2"], [TIMESTAMPS[0]]),
+        make_exam(1, 5, ["R0", "R1", "R2"], [TIMESTAMPS[0]]),
+        make_exam(2, 5, ["R0", "R1", "R2"], [TIMESTAMPS[0]]),
     ]
-    rooms = make_rooms([10, 5])
+    rooms = make_rooms([7, 5, 4])
     params.aco.num_ants = 2
     params.aco.num_iterations = 1
     problem = solvers.ProblemData(exams, rooms)
     timetable = _run_aco_pipeline(problem, params)
 
-    assert timetable.slots.schedule == [0, 0]
+    assert timetable.slots.schedule == [0, 0, 0]
     assert timetable.slots.penalty == 0.0
     assert_empty_assignment(timetable.rooms, Status.INFEASIBLE)
 
@@ -564,10 +566,14 @@ def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(
 ):
     params = default_solver_params
     infeasible_exams = [
-        make_exam(0, 6, ["R0", "R1"], [0]),
-        make_exam(1, 6, ["R0", "R1"], [0]),
+        make_exam(0, 5, ["R0", "R1", "R2"], [0]),
+        make_exam(1, 5, ["R0", "R1", "R2"], [0]),
+        make_exam(2, 5, ["R0", "R1", "R2"], [0]),
     ]
-    problem = solvers.ProblemData(infeasible_exams, [solvers.Room("R0", 10), solvers.Room("R1", 5)])
+    problem = solvers.ProblemData(
+        infeasible_exams,
+        [solvers.Room("R0", 7), solvers.Room("R1", 5), solvers.Room("R2", 4)],
+    )
     params.aco.num_ants = 2
     params.aco.num_iterations = 1
 
@@ -579,7 +585,7 @@ def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(
         base_seed=42,
     )
     assert infeasible_timetable.slots.found
-    assert infeasible_timetable.slots.schedule == [0, 0]
+    assert infeasible_timetable.slots.schedule == [0, 0, 0]
     assert infeasible_timetable.rooms is not None
     assert_empty_assignment(infeasible_timetable.rooms, Status.INFEASIBLE)
 
@@ -1328,10 +1334,11 @@ def test_timetable_result_to_dict_serializes_found_and_infeasible_results(
     # Stage-1 feasible, Stage-2 infeasible RoomAssignment.
     infeasible_rooms_problem = solvers.ProblemData(
         [
-            make_exam(0, 6, ["R0", "R1"], [0]),
-            make_exam(1, 6, ["R0", "R1"], [0]),
+            make_exam(0, 5, ["R0", "R1", "R2"], [0]),
+            make_exam(1, 5, ["R0", "R1", "R2"], [0]),
+            make_exam(2, 5, ["R0", "R1", "R2"], [0]),
         ],
-        [solvers.Room("R0", 10), solvers.Room("R1", 5)],
+        [solvers.Room("R0", 7), solvers.Room("R1", 5), solvers.Room("R2", 4)],
     )
     infeasible_rooms = solvers.solve_timetable(
         infeasible_rooms_problem,

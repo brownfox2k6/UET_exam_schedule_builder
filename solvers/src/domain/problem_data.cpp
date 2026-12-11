@@ -18,6 +18,7 @@
 #include "utils/exception.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/matrix.hpp"
+#include "utils/subset_sum.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp {
@@ -295,25 +296,34 @@ auto compute_section_demands(ProblemData& data) -> SectionDemands {
   Vector<int> section_seat_demands(data.num_sections, 0);
   Vector<int> restricted_sections;
   restricted_sections.reserve(data.num_sections);
+  Vector<int> feasible_capacities;
 
   for (int section : data.sections()) {
     const auto feasible = data.feasible_rooms_by_section[section];
     assert(!feasible.empty());
-    int min_capacity = data.room_capacities[feasible.front()];
-    int max_capacity = min_capacity;
-    for (int room : feasible) {
-      const int cap = data.room_capacities[room];
-      min_capacity = std::min(min_capacity, cap);
-      max_capacity = std::max(max_capacity, cap);
-    }
-    assert(min_capacity > 0 && max_capacity > 0);
+
     if (data.section_single_room[section]) {
+      int min_capacity = data.room_capacities[feasible.front()];
+      for (int room : feasible) {
+        min_capacity = std::min(min_capacity, data.room_capacities[room]);
+      }
+      assert(min_capacity > 0);
       data.section_min_rooms[section] = 1;
       section_seat_demands[section] = min_capacity;
     } else {
+      feasible_capacities.clear();
+      feasible_capacities.reserve(feasible.size());
+      for (int room : feasible) {
+        const int capacity = data.room_capacities[room];
+        assert(capacity > 0);
+        feasible_capacities.push_back(capacity);
+      }
+
       const int students = data.section_student_counts[section];
-      data.section_min_rooms[section] = ((students - 1) / max_capacity) + 1;
-      section_seat_demands[section] = students;
+      data.section_min_rooms[section] =
+          SubsetSum::min_size_to_reach(feasible_capacities, students).value_or(feasible.size() + 1);
+      section_seat_demands[section] =
+          SubsetSum::min_sum_to_reach(feasible_capacities, students).value_or(students);
     }
 
     if (feasible.size() < data.num_rooms) {

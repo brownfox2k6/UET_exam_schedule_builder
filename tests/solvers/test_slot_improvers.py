@@ -176,13 +176,14 @@ def test_slot_improver_rejects_invalid_schedules(spec):
 
     room_count_problem = solvers.ProblemData(
         [
-            make_exam(0, 3, ["R0"], [0, DAY]),
-            make_exam(1, 3, ["R0"], [0, DAY]),
+            make_exam(0, 3, ["R0", "R1"], [0, DAY]),
+            make_exam(1, 3, ["R0", "R1"], [0, DAY]),
+            make_exam(2, 3, ["R0", "R1"], [0, DAY]),
         ],
-        [solvers.Room("R0", 10)],
+        [solvers.Room("R0", 5), solvers.Room("R1", 20)],
     )
     with pytest.raises(ValueError, match="more rooms than available"):
-        solvers.improve_slots(room_count_problem, [0, 0], params, evaluation_params)
+        solvers.improve_slots(room_count_problem, [0, 0, 0], params, evaluation_params)
 
 
 @pytest.mark.parametrize("spec", SLOT_IMPROVERS)

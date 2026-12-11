@@ -537,14 +537,14 @@ def test_validate_schedule_rejects_stage1_capacity_violations():
     with pytest.raises(ValueError, match="total room capacity"):
         solvers.validate_schedule(p_seats, [0, 0])
 
-    # Exceeds global room count (3 sections need >= 3 rooms > 2 rooms).
+    # Exceeds global room count (3 sections need >= 3 rooms > 2, while min seats 5*3 = 15 <= 25).
     p_rooms = solvers.ProblemData(
         [
             make_exam(0, 1, ["R0", "R1"], TIMESTAMPS),
             make_exam(1, 1, ["R0", "R1"], TIMESTAMPS),
             make_exam(2, 1, ["R0", "R1"], TIMESTAMPS),
         ],
-        [solvers.Room("R0", 10), solvers.Room("R1", 10)],
+        [solvers.Room("R0", 5), solvers.Room("R1", 20)],
     )
     with pytest.raises(ValueError, match="more rooms than available"):
         solvers.validate_schedule(p_rooms, [0, 0, 0])
@@ -557,13 +557,17 @@ def test_validate_schedule_rejects_stage1_capacity_violations():
     with pytest.raises(ValueError, match="room pool .* capacity"):
         solvers.validate_schedule(p_pool_seats, [0, 0])
 
-    # Exceeds restricted pool room count (pool {R0} has 1 room < 2 sections).
+    # Exceeds restricted pool room count (pool {R0, R1} has 25 seats >= 15, but 2 rooms < 3).
     p_pool_rooms = solvers.ProblemData(
-        [make_exam(0, 2, ["R0"], TIMESTAMPS), make_exam(1, 2, ["R0"], TIMESTAMPS)],
-        [solvers.Room("R0", 10), solvers.Room("R1", 50)],
+        [
+            make_exam(0, 2, ["R0", "R1"], TIMESTAMPS),
+            make_exam(1, 2, ["R0", "R1"], TIMESTAMPS),
+            make_exam(2, 2, ["R0", "R1"], TIMESTAMPS),
+        ],
+        [solvers.Room("R0", 5), solvers.Room("R1", 20), solvers.Room("R2", 50)],
     )
     with pytest.raises(ValueError, match="room pool .* room count"):
-        solvers.validate_schedule(p_pool_rooms, [0, 0])
+        solvers.validate_schedule(p_pool_rooms, [0, 0, 0])
 
 
 def test_validate_schedule_rejects_nested_superset_room_pool_overload():
@@ -579,17 +583,85 @@ def test_validate_schedule_rejects_nested_superset_room_pool_overload():
     with pytest.raises(ValueError, match="room pool .* capacity"):
         solvers.validate_schedule(problem_seats, [0, 0])
 
-    # Room count overload across nested pools: 1 + 1 + 1 = 3 rooms > 2 rooms in {R0, R1}.
+    # Nested room-count overload: min seats 5*3 = 15 <= 25, but 3 rooms > 2 in {R0, R1}.
     problem_rooms = solvers.ProblemData(
         [
             make_exam(0, 2, ["R0"], TIMESTAMPS),
             make_exam(1, 2, ["R0", "R1"], TIMESTAMPS),
             make_exam(2, 2, ["R0", "R1"], TIMESTAMPS),
         ],
-        [solvers.Room("R0", 10), solvers.Room("R1", 10), solvers.Room("R2", 50)],
+        [solvers.Room("R0", 5), solvers.Room("R1", 20), solvers.Room("R2", 50)],
     )
     with pytest.raises(ValueError, match="room pool .* room count"):
         solvers.validate_schedule(problem_rooms, [0, 0, 0])
+
+
+def test_validate_schedule_enforces_exact_min_seat_and_room_demands():
+    # Single-room discrete seat footprint: rooms [30, 30, 45] (105 seats).
+    # Sections (12, 42, 35) have raw students = 89 <= 105, but exact min seats = 30 + 45 + 45 = 120.
+    single_room_gap = solvers.ProblemData(
+        [
+            make_exam(0, 12, ["R0", "R1", "R2"], TIMESTAMPS),
+            make_exam(1, 42, ["R0", "R1", "R2"], TIMESTAMPS),
+            make_exam(2, 35, ["R0", "R1", "R2"], TIMESTAMPS),
+        ],
+        [solvers.Room("R0", 30), solvers.Room("R1", 30), solvers.Room("R2", 45)],
+    )
+    with pytest.raises(ValueError, match="total room capacity"):
+        solvers.validate_schedule(single_room_gap, [0, 0, 0])
+
+    # Exact fit (12, 30, 42) has exact min seats = 30 + 30 + 45 = 105 <= 105 and passes Stage 1.
+    single_room_fit = solvers.ProblemData(
+        [
+            make_exam(0, 12, ["R0", "R1", "R2"], TIMESTAMPS),
+            make_exam(1, 30, ["R0", "R1", "R2"], TIMESTAMPS),
+            make_exam(2, 42, ["R0", "R1", "R2"], TIMESTAMPS),
+        ],
+        [solvers.Room("R0", 30), solvers.Room("R1", 30), solvers.Room("R2", 45)],
+    )
+    solvers.validate_schedule(single_room_fit, [0, 0, 0])
+
+    # Multi-room subset-sum footprint: rooms [30, 30, 30, 50] (140 seats, 4 rooms).
+    # Sections (52, 31, 31) have raw students = 114 <= 140 and min_rooms = 2 + 1 + 1 = 4 <= 4,
+    # but exact min seats = 60 (30+30) + 50 + 50 = 160 > 140.
+    multi_room_gap = solvers.ProblemData(
+        [
+            make_exam(0, 52, ["R0", "R1", "R2", "R3"], TIMESTAMPS),
+            make_exam(1, 31, ["R0", "R1", "R2", "R3"], TIMESTAMPS),
+            make_exam(2, 31, ["R0", "R1", "R2", "R3"], TIMESTAMPS),
+        ],
+        [
+            solvers.Room("R0", 30),
+            solvers.Room("R1", 30),
+            solvers.Room("R2", 30),
+            solvers.Room("R3", 50),
+        ],
+    )
+    with pytest.raises(ValueError, match="total room capacity"):
+        solvers.validate_schedule(multi_room_gap, [0, 0, 0])
+
+    # Exact min_rooms on heterogeneous rooms [50, 10, 10] (70 seats, 3 rooms):
+    # 65 students needs all 3 rooms (50 + 10 < 65), so pairing with a 5-student section is rejected,
+    # whereas 55 + 5 fits in (50+10) + 10 = 70 seats and 2 + 1 = 3 rooms.
+    heterogeneous_rooms = [solvers.Room("R0", 50), solvers.Room("R1", 10), solvers.Room("R2", 10)]
+    tight_rooms_infeasible = solvers.ProblemData(
+        [
+            make_exam(0, 65, ["R0", "R1", "R2"], TIMESTAMPS),
+            make_exam(1, 5, ["R0", "R1", "R2"], TIMESTAMPS),
+        ],
+        heterogeneous_rooms,
+    )
+    with pytest.raises(ValueError, match="total room capacity"):
+        solvers.validate_schedule(tight_rooms_infeasible, [0, 0])
+
+    tight_rooms_feasible = solvers.ProblemData(
+        [
+            make_exam(0, 55, ["R0", "R1", "R2"], TIMESTAMPS),
+            make_exam(1, 5, ["R0", "R1", "R2"], TIMESTAMPS),
+        ],
+        heterogeneous_rooms,
+    )
+    solvers.validate_schedule(tight_rooms_feasible, [0, 0])
 
 
 @pytest.mark.parametrize(
