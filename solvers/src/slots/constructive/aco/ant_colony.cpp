@@ -251,9 +251,7 @@ auto solve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  validate_stopping_condition(
-      params.num_iterations().has_value(), budget, bool(callback), "ACO.num_iterations"
-  );
+  params.validate_stopping(budget, bool(callback));
   const evaluation::SlotEvaluator evaluator(problem, evaluation_params);
   SearchRun run(budget, callback);
   return AntColony(evaluator, params, base_seed).run(run);

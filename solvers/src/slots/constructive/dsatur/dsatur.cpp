@@ -153,9 +153,7 @@ auto construct_slots(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  validate_stopping_condition(
-      params.max_retries().has_value(), budget, bool(callback), "Construction.max_retries"
-  );
+  params.validate_stopping(budget, bool(callback));
 
   const evaluation::SlotEvaluator evaluator(problem, evaluation_params);
   SlotState state(evaluator);

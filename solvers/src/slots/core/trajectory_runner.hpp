@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <optional>
 #include <random>
-#include <string_view>
 #include <utility>
 
 #include "domain/problem_data.hpp"
@@ -32,7 +31,6 @@ inline constexpr PollingOptions DEFAULT_TRAJECTORY_POLLING{
 struct SingleSampleOptions {
   MoveProbabilities move_probabilities;
   std::optional<int> num_iterations;
-  std::string_view num_iterations_label;
 };
 
 /** Initial state passed to a single-sample acceptance policy factory after pre-loop guards. */
@@ -166,9 +164,10 @@ void run_single_sample_loop(
  * Shared single-sample acceptance loop for trajectory improvers (`SimulatedAnnealing`,
  * `GreatDeluge`, `LateAcceptance`).
  *
- * Handles stopping validation, zero-iteration/pre-loop budget guards, neighborhood sampling,
- * consistent `budget_progress(iteration, num_iterations)` horizon indexing, incumbent recording,
- * and callback polling, delegating only acceptance and schedule/history updates to `make_policy`.
+ * Handles zero-iteration/pre-loop budget guards, neighborhood sampling, consistent
+ * `budget_progress(iteration, num_iterations)` horizon indexing, incumbent recording, and callback
+ * polling, delegating stopping validation to callers and acceptance/history updates to
+ * `make_policy`.
  */
 template <std::invocable<SingleSampleInitialState> PolicyFactory>
 [[nodiscard]] auto run_single_sample_trajectory(
@@ -181,9 +180,6 @@ template <std::invocable<SingleSampleInitialState> PolicyFactory>
     const SingleSampleOptions& options,
     PolicyFactory&& make_policy
 ) -> SlotResult {
-  validate_stopping_condition(
-      options.num_iterations.has_value(), budget, bool(callback), options.num_iterations_label
-  );
   return run_trajectory_search(
       problem,
       schedule,

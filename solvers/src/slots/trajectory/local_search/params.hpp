@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "slots/core/move_probabilities.hpp"
+#include "slots/core/search_budget.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::local_search {
@@ -30,6 +31,13 @@ public:
   void set_patience(std::optional<int> patience) {
     require_optional_non_negative(patience, "LS.patience");
     patience_ = patience;
+  }
+
+  void validate_stopping(const SearchBudget& budget, bool has_callback) const {
+    const bool may_search = !max_improvements_.has_value() || *max_improvements_ > 0;
+    validate_stopping_condition(
+        patience_.has_value() || !may_search, budget, has_callback, "LS.patience"
+    );
   }
 
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;

@@ -1,4 +1,4 @@
-"""Multi-seed Stage-1 and Stage-2 CETP benchmark execution engine and JSONL persistence."""
+"""Multi-seed Stage-1 and Stage-2 CETP benchmark execution engine and suite orchestration."""
 
 from __future__ import annotations
 
@@ -13,6 +13,15 @@ from pathlib import Path
 from typing import Any
 
 import solvers
+from benchmarks.catalog import (
+    DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
+    STANDARD_ALGORITHM_NAMES,
+    AlgorithmConfig,
+    build_standard_algorithms,
+    select_standard_algorithms,
+    serialize_algorithm,
+)
+from benchmarks.resume import ResumeState, RunKey, prepare_resume_state
 from benchmarks.store import (
     DEFAULT_RESULTS_DIRECTORY,
     BenchmarkRecord,
@@ -22,21 +31,9 @@ from benchmarks.store import (
 from benchmarks.synthetic import SyntheticInstance
 from benchmarks.uet_dataset import OfficialBaseline, UetDataset
 
-DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION = 0.5
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 _PENALTY_RELATIVE_TOLERANCE = 1e-9
 _PENALTY_ABSOLUTE_TOLERANCE = 1e-9
-
-RunKey = tuple[str, str, int]
-
-
-@dataclass(frozen=True, slots=True)
-class ResumeState:
-    """Summary of completed runs recovered from an existing JSONL output file."""
-
-    completed_keys: frozenset[RunKey]
-    existing_record_count: int
-    repaired_truncated_tail: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,49 +76,6 @@ class BenchmarkInstance:
             dataset_metadata=instance.metadata.to_dict(),
             baseline=None,
         )
-
-
-@dataclass(frozen=True, slots=True)
-class AlgorithmConfig:
-    """Named Stage-1a + optional Stage-1b solver configuration."""
-
-    name: str
-    constructor: solvers.SlotConstructorConfig
-    improver: solvers.SlotImproverConfig | None = None
-    stage_1a_time_fraction: float | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize algorithm identity and solver parameters into a JSON-compatible dict."""
-        return _serialize_algorithm(
-            self.name,
-            self.constructor,
-            self.improver,
-            self.stage_1a_time_fraction,
-        )
-
-
-def _serialize_algorithm(
-    name: str,
-    constructor: solvers.SlotConstructorConfig,
-    improver: solvers.SlotImproverConfig | None,
-    stage_1a_time_fraction: float | None,
-) -> dict[str, Any]:
-    return {
-        "name": name,
-        "constructor": {
-            "type": type(constructor).__name__,
-            "params": constructor.to_dict(),
-        },
-        "improver": (
-            {
-                "type": type(improver).__name__,
-                "params": improver.to_dict(),
-            }
-            if improver is not None
-            else None
-        ),
-        "stage_1a_time_fraction": stage_1a_time_fraction,
-    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,132 +140,6 @@ class SuiteCompletedEvent:
 
 BenchmarkSuiteEvent = SuitePreparedEvent | RunStartedEvent | RunCompletedEvent | SuiteCompletedEvent
 SuiteProgressCallback = Callable[[BenchmarkSuiteEvent], None]
-
-
-def build_standard_algorithms(
-    *,
-    stage_1a_time_fraction: float = DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
-    time_budgeted: bool = True,
-) -> tuple[AlgorithmConfig, ...]:
-    """Return the standard pure and hybrid Stage-1 algorithm suite for thesis benchmarks."""
-    solvers.validate_stage_1a_time_fraction(stage_1a_time_fraction)
-    tabu_iterations = None if time_budgeted else 500
-    trajectory_iterations = None if time_budgeted else 10000
-    ant_colony_iterations = None if time_budgeted else 100
-    local_search_improvements = None if time_budgeted else 10
-    local_search_patience = None if time_budgeted else 100
-    # Horizon cooling activates in C++ SimulatedAnnealing when cooling_rate is None.
-    annealing_cooling_rate = None if time_budgeted else 0.999
-
-    return (
-        AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction()),
-        AlgorithmConfig(
-            name="DSATUR+LS",
-            constructor=solvers.DsaturConstruction(),
-            improver=solvers.LocalSearch(
-                max_improvements=local_search_improvements,
-                patience=local_search_patience,
-            ),
-        ),
-        AlgorithmConfig(
-            name="DSATUR+TS",
-            constructor=solvers.DsaturConstruction(),
-            improver=solvers.TabuSearch(num_iterations=tabu_iterations),
-        ),
-        AlgorithmConfig(
-            name="DSATUR+SA",
-            constructor=solvers.DsaturConstruction(),
-            improver=solvers.SimulatedAnnealing(
-                num_iterations=trajectory_iterations,
-                cooling_rate=annealing_cooling_rate,
-            ),
-        ),
-        AlgorithmConfig(
-            name="DSATUR+LAHC",
-            constructor=solvers.DsaturConstruction(),
-            improver=solvers.LateAcceptance(num_iterations=trajectory_iterations),
-        ),
-        AlgorithmConfig(
-            name="DSATUR+GD",
-            constructor=solvers.DsaturConstruction(),
-            improver=solvers.GreatDeluge(num_iterations=trajectory_iterations),
-        ),
-        AlgorithmConfig(
-            name="ACO",
-            constructor=solvers.AntColonyOptimization(
-                num_iterations=ant_colony_iterations,
-                num_workers=1,
-            ),
-        ),
-        AlgorithmConfig(
-            name="ACO+LS",
-            constructor=solvers.AntColonyOptimization(
-                num_iterations=ant_colony_iterations,
-                num_workers=1,
-            ),
-            improver=solvers.LocalSearch(
-                max_improvements=local_search_improvements,
-                patience=local_search_patience,
-            ),
-            stage_1a_time_fraction=stage_1a_time_fraction,
-        ),
-        AlgorithmConfig(
-            name="ACO+TS",
-            constructor=solvers.AntColonyOptimization(
-                num_iterations=ant_colony_iterations,
-                num_workers=1,
-            ),
-            improver=solvers.TabuSearch(num_iterations=tabu_iterations),
-            stage_1a_time_fraction=stage_1a_time_fraction,
-        ),
-        AlgorithmConfig(
-            name="ACO+SA",
-            constructor=solvers.AntColonyOptimization(
-                num_iterations=ant_colony_iterations,
-                num_workers=1,
-            ),
-            improver=solvers.SimulatedAnnealing(
-                num_iterations=trajectory_iterations,
-                cooling_rate=annealing_cooling_rate,
-            ),
-            stage_1a_time_fraction=stage_1a_time_fraction,
-        ),
-    )
-
-
-STANDARD_ALGORITHM_NAMES: tuple[str, ...] = tuple(
-    algorithm.name for algorithm in build_standard_algorithms()
-)
-
-
-def select_standard_algorithms(
-    selected_names: Sequence[str],
-    *,
-    stage_1a_time_fraction: float = DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
-    time_budgeted: bool = True,
-) -> tuple[AlgorithmConfig, ...]:
-    """Validate, deduplicate, and return standard AlgorithmConfig entries for selected names."""
-    if not selected_names:
-        raise ValueError("selected_names must specify at least one algorithm name")
-    catalog = {
-        algorithm.name: algorithm
-        for algorithm in build_standard_algorithms(
-            stage_1a_time_fraction=stage_1a_time_fraction,
-            time_budgeted=time_budgeted,
-        )
-    }
-    unknown = [name for name in selected_names if name not in catalog]
-    if unknown:
-        valid_names = ", ".join(catalog)
-        raise ValueError(f"Unknown algorithm name(s) {unknown}; expected subset of [{valid_names}]")
-
-    deduplicated: list[AlgorithmConfig] = []
-    seen: set[str] = set()
-    for name in selected_names:
-        if name not in seen:
-            seen.add(name)
-            deduplicated.append(catalog[name])
-    return tuple(deduplicated)
 
 
 def resolve_git_commit(repository_directory: Path | None = None) -> str | None:
@@ -474,7 +302,7 @@ def _execute_benchmark_run(
         instance_name=instance.name,
         dataset_metadata=copy.deepcopy(dict(instance.dataset_metadata)),
         baseline=instance.baseline.to_dict() if instance.baseline is not None else None,
-        algorithm=_serialize_algorithm(
+        algorithm=serialize_algorithm(
             algorithm_name,
             plan.constructor,
             plan.improver,
@@ -518,132 +346,6 @@ def run_benchmark_run(
         run_config=config,
         store=target_store,
         git_commit=git_commit,
-    )
-
-
-def _is_positive_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and float(value) > 0.0
-
-
-def _values_match(left: Any, right: Any) -> bool:
-    if left is None or right is None:
-        return left is right
-    if isinstance(left, bool) or isinstance(right, bool):
-        return isinstance(left, bool) and isinstance(right, bool) and left is right
-    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
-        return math.isclose(float(left), float(right), rel_tol=1e-9, abs_tol=1e-9)
-    return bool(left == right)
-
-
-def _require_matching_field(
-    field_name: str,
-    existing_value: Any,
-    current_value: Any,
-    *,
-    line_number: int,
-    output_path: Path,
-) -> None:
-    if not _values_match(existing_value, current_value):
-        raise ValueError(
-            f"Cannot resume {output_path}: record at line {line_number} used "
-            f"{field_name}={existing_value!r}, but current run uses {current_value!r}"
-        )
-
-
-def _verify_record_resume_compatibility(
-    record: BenchmarkRecord,
-    *,
-    expected_budget: Mapping[str, Any],
-    expected_evaluation_params: Mapping[str, Any],
-    default_evaluation_params: Mapping[str, Any],
-    line_number: int,
-    output_path: Path,
-) -> None:
-    for field_name in sorted(set(expected_budget.keys()) | set(record.budget.keys())):
-        if field_name not in expected_budget:
-            raise ValueError(
-                f"Cannot resume {output_path}: record at line {line_number} has unexpected "
-                f"budget key {field_name!r}={record.budget[field_name]!r}"
-            )
-        _require_matching_field(
-            field_name,
-            record.budget.get(field_name),
-            expected_budget[field_name],
-            line_number=line_number,
-            output_path=output_path,
-        )
-
-    existing_evaluation_params = record.evaluation_params
-    active_weight = expected_evaluation_params.get("high_load_penalty_weight", 0.0)
-    existing_weight = existing_evaluation_params.get(
-        "high_load_penalty_weight",
-        default_evaluation_params.get("high_load_penalty_weight", 0.0),
-    )
-    high_load_active = _is_positive_number(active_weight) or _is_positive_number(existing_weight)
-
-    for field_name in sorted(
-        set(expected_evaluation_params.keys()) | set(existing_evaluation_params.keys())
-    ):
-        if field_name not in expected_evaluation_params:
-            raise ValueError(
-                f"Cannot resume {output_path}: record at line {line_number} has unexpected "
-                f"evaluation_params key {field_name!r}={existing_evaluation_params[field_name]!r}"
-            )
-        if field_name == "penalty_decay_base" and field_name not in existing_evaluation_params:
-            continue
-        if field_name == "high_load_threshold" and not high_load_active:
-            continue
-        existing_value = existing_evaluation_params.get(
-            field_name, default_evaluation_params.get(field_name)
-        )
-        _require_matching_field(
-            field_name,
-            existing_value,
-            expected_evaluation_params[field_name],
-            line_number=line_number,
-            output_path=output_path,
-        )
-
-
-def _prepare_resume_state(
-    store: BenchmarkStore,
-    *,
-    algorithms: Sequence[AlgorithmConfig],
-    run_config: BenchmarkRunConfig,
-    evaluation_params: solvers.EvaluationParams,
-) -> ResumeState:
-    repair_result = store.load_and_repair_tail()
-    algorithms_by_name = {algorithm.name: algorithm for algorithm in algorithms}
-    expected_evaluation_params = evaluation_params.to_dict()
-    default_evaluation_params = solvers.EvaluationParams().to_dict()
-
-    completed_keys: set[RunKey] = set()
-    for entry in repair_result.entries:
-        record = entry.record
-        algorithm_name = record.algorithm.get("name")
-        if not isinstance(algorithm_name, str):
-            raise ValueError(f"Existing record in {store.path} is missing algorithm.name")
-        matching_algorithm = algorithms_by_name.get(algorithm_name)
-        expected_fraction = (
-            matching_algorithm.stage_1a_time_fraction
-            if matching_algorithm is not None
-            else record.algorithm.get("stage_1a_time_fraction")
-        )
-        expected_budget = run_config.to_budget_dict(stage_1a_time_fraction=expected_fraction)
-        _verify_record_resume_compatibility(
-            record,
-            expected_budget=expected_budget,
-            expected_evaluation_params=expected_evaluation_params,
-            default_evaluation_params=default_evaluation_params,
-            line_number=entry.line_number,
-            output_path=store.path,
-        )
-        completed_keys.add((record.instance_name, algorithm_name, record.base_seed))
-
-    return ResumeState(
-        completed_keys=frozenset(completed_keys),
-        existing_record_count=len(repair_result.entries),
-        repaired_truncated_tail=repair_result.repaired_truncated_tail,
     )
 
 
@@ -693,10 +395,10 @@ def run_benchmark_suite(
     )
     if resume:
         assert target_store is not None
-        resume_state = _prepare_resume_state(
+        resume_state = prepare_resume_state(
             target_store,
             algorithms=algorithms,
-            run_config=config,
+            budget_policy=config,
             evaluation_params=effective_evaluation_params,
         )
     else:

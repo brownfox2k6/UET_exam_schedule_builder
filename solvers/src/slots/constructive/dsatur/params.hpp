@@ -2,6 +2,7 @@
 
 #include <optional>
 
+#include "slots/core/search_budget.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots {
@@ -20,6 +21,12 @@ public:
   void set_max_retries(std::optional<int> max_retries) {
     require_optional_positive(max_retries, "Construction.max_retries");
     max_retries_ = max_retries;
+  }
+
+  void validate_stopping(const SearchBudget& budget, bool has_callback) const {
+    validate_stopping_condition(
+        max_retries_.has_value(), budget, has_callback, "Construction.max_retries"
+    );
   }
 
   friend auto operator==(const ConstructionParams&, const ConstructionParams&) noexcept

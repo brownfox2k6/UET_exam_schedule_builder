@@ -11,10 +11,13 @@ from types import MappingProxyType
 from typing import Literal
 
 import solvers
-from benchmarks.runner import (
+from benchmarks.catalog import (
     DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
-    DEFAULT_RESULTS_DIRECTORY,
     STANDARD_ALGORITHM_NAMES,
+    select_standard_algorithms,
+)
+from benchmarks.runner import (
+    DEFAULT_RESULTS_DIRECTORY,
     BenchmarkInstance,
     BenchmarkRecord,
     BenchmarkRunConfig,
@@ -25,7 +28,6 @@ from benchmarks.runner import (
     SuitePreparedEvent,
     SuiteProgressCallback,
     run_benchmark_suite,
-    select_standard_algorithms,
 )
 from benchmarks.synthetic import SyntheticTier, generate_synthetic_instance
 from benchmarks.uet_dataset import evaluate_official_baseline, load_uet_dataset

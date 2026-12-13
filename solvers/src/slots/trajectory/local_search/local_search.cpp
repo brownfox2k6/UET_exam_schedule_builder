@@ -103,10 +103,7 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  const bool may_search = !params.max_improvements().has_value() || *params.max_improvements() > 0;
-  validate_stopping_condition(
-      params.patience().has_value() || !may_search, budget, bool(callback), "LS.patience"
-  );
+  params.validate_stopping(budget, bool(callback));
   return run_trajectory_search(
       problem,
       schedule,

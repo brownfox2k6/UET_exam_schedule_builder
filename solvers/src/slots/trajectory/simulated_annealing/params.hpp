@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "slots/core/move_probabilities.hpp"
+#include "slots/core/search_budget.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::simulated_annealing {
@@ -42,6 +43,12 @@ public:
     require_positive_bounds(min_temp, initial_temp, TEMP_BOUNDS);
     min_temp_ = min_temp;
     initial_temp_ = initial_temp;
+  }
+
+  void validate_stopping(const SearchBudget& budget, bool has_callback) const {
+    validate_stopping_condition(
+        num_iterations_.has_value(), budget, has_callback, "SA.num_iterations"
+    );
   }
 
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;

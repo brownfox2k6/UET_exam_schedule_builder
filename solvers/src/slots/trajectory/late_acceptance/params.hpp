@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "slots/core/move_probabilities.hpp"
+#include "slots/core/search_budget.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::late_acceptance {
@@ -26,6 +27,12 @@ public:
   void set_history_length(int history_length) {
     require_positive(history_length, "LAHC.history_length");
     history_length_ = history_length;
+  }
+
+  void validate_stopping(const SearchBudget& budget, bool has_callback) const {
+    validate_stopping_condition(
+        num_iterations_.has_value(), budget, has_callback, "LAHC.num_iterations"
+    );
   }
 
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;

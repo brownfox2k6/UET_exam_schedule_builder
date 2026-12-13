@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "slots/core/move_probabilities.hpp"
+#include "slots/core/search_budget.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::tabu_search {
@@ -38,6 +39,12 @@ public:
   void set_candidate_list_size(int candidate_list_size) {
     require_positive(candidate_list_size, "Tabu.candidate_list_size");
     candidate_list_size_ = candidate_list_size;
+  }
+
+  void validate_stopping(const SearchBudget& budget, bool has_callback) const {
+    validate_stopping_condition(
+        num_iterations_.has_value(), budget, has_callback, "Tabu.num_iterations"
+    );
   }
 
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;

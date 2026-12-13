@@ -59,10 +59,10 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
+  params.validate_stopping(budget, bool(callback));
   const SingleSampleOptions options{
       .move_probabilities = params.move_probabilities(),
       .num_iterations = params.num_iterations(),
-      .num_iterations_label = "GD.num_iterations",
   };
   return run_single_sample_trajectory(
       problem,

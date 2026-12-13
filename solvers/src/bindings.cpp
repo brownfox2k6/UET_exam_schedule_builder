@@ -208,6 +208,19 @@ auto make_progress_callback(const nb::object& python_callback) -> slots::SlotPro
   };
 }
 
+template <typename Params>
+void bind_stopping_validator(nb::module_& module) {
+  module.def(
+      "validate_stopping_condition",
+      [](const Params& params, const slots::SearchBudget& budget, bool has_callback) -> void {
+        params.validate_stopping(budget, has_callback);
+      },
+      "params"_a,
+      "budget"_a = slots::SearchBudget(),
+      "has_callback"_a = false
+  );
+}
+
 template <typename Params, typename SolveFunction>
 void bind_slot_constructor(
     nb::module_& module,
@@ -253,6 +266,7 @@ void bind_slot_constructor(
         "callback"_a = nb::none()
     );
   }
+  bind_stopping_validator<Params>(module);
 }
 
 template <typename Params, typename ImproveFunction>
@@ -304,6 +318,7 @@ void bind_slot_improver(
         "callback"_a = nb::none()
     );
   }
+  bind_stopping_validator<Params>(module);
 }
 
 template <typename Params, typename ToDict>

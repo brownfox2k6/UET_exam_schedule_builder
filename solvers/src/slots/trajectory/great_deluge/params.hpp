@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "slots/core/move_probabilities.hpp"
+#include "slots/core/search_budget.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::great_deluge {
@@ -28,6 +29,12 @@ public:
   void set_initial_level_factor(double initial_level_factor) {
     require_finite_at_least(initial_level_factor, 1.0, "GD.initial_level_factor");
     initial_level_factor_ = initial_level_factor;
+  }
+
+  void validate_stopping(const SearchBudget& budget, bool has_callback) const {
+    validate_stopping_condition(
+        num_iterations_.has_value(), budget, has_callback, "GD.num_iterations"
+    );
   }
 
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;

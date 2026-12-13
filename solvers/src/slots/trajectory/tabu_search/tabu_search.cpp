@@ -271,9 +271,7 @@ auto improve(
     uint64_t base_seed,
     const SlotProgressCallback& callback
 ) -> SlotResult {
-  validate_stopping_condition(
-      params.num_iterations().has_value(), budget, bool(callback), "Tabu.num_iterations"
-  );
+  params.validate_stopping(budget, bool(callback));
   return run_trajectory_search(
       problem,
       schedule,

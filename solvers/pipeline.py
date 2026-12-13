@@ -26,6 +26,7 @@ from .cetp_solvers import (
     assign_rooms,
     construct_slots,
     improve_slots,
+    validate_stopping_condition,
 )
 
 DEFAULT_BASE_SEED = 42
@@ -75,90 +76,9 @@ def _format_config_type_names(config_union: object) -> str:
     return ", ".join(names[:-1]) + f", or {names[-1]}"
 
 
-_ITERATION_IMPROVER_LABELS: tuple[tuple[type[Any], str], ...] = (
-    (TabuSearch, "Tabu.num_iterations"),
-    (SimulatedAnnealing, "SA.num_iterations"),
-    (LateAcceptance, "LAHC.num_iterations"),
-    (GreatDeluge, "GD.num_iterations"),
-)
-
-
 def _validate_callback(callback: ProgressCallback | None) -> None:
     if callback is not None and not callable(callback):
         raise TypeError("callback must be callable or None")
-
-
-def _validate_stage_stopping(
-    has_finite_limit: bool,
-    budget: SearchBudget,
-    has_callback: bool,
-    parameter_label: str,
-) -> None:
-    if not has_finite_limit and budget.time_limit is None and not has_callback:
-        raise ValueError(
-            f"{parameter_label}=None requires SearchBudget.time_limit or a cancellation callback"
-        )
-
-
-def _validate_constructor_stopping(
-    constructor: SlotConstructorConfig,
-    budget: SearchBudget,
-    has_callback: bool,
-) -> None:
-    if isinstance(constructor, DsaturConstruction):
-        _validate_stage_stopping(
-            constructor.max_retries is not None,
-            budget,
-            has_callback,
-            "Construction.max_retries",
-        )
-        return
-    _validate_stage_stopping(
-        constructor.num_iterations is not None,
-        budget,
-        has_callback,
-        "ACO.num_iterations",
-    )
-
-
-def _validate_improver_stopping(
-    improver: SlotImproverConfig,
-    budget: SearchBudget,
-    has_callback: bool,
-) -> None:
-    if isinstance(improver, LocalSearch):
-        may_search = improver.max_improvements is None or improver.max_improvements > 0
-        _validate_stage_stopping(
-            improver.patience is not None or not may_search,
-            budget,
-            has_callback,
-            "LS.patience",
-        )
-        return
-    for improver_type, parameter_label in _ITERATION_IMPROVER_LABELS:
-        if isinstance(improver, improver_type):
-            _validate_stage_stopping(
-                improver.num_iterations is not None,
-                budget,
-                has_callback,
-                parameter_label,
-            )
-            return
-    raise TypeError(f"Unsupported Stage-1b improver config: {type(improver).__name__}")
-
-
-def _validate_plan_stopping(
-    constructor: SlotConstructorConfig,
-    improver: SlotImproverConfig | None,
-    budget: SearchBudget,
-    improver_budget: SearchBudget | None,
-    stage_1a_budget: SearchBudget,
-    has_callback: bool,
-) -> None:
-    _validate_constructor_stopping(constructor, stage_1a_budget, has_callback)
-    if improver is not None:
-        stage_1b_budget = improver_budget if improver_budget is not None else budget
-        _validate_improver_stopping(improver, stage_1b_budget, has_callback)
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,6 +189,14 @@ class TimetablePlan:
         """Return a defensive copy of the resolved Stage-1a search budget."""
         return copy.copy(self._stage_1a_budget)
 
+    def _validate_stopping(self, has_callback: bool) -> None:
+        validate_stopping_condition(self._constructor, self._stage_1a_budget, has_callback)
+        if self._improver is not None:
+            stage_1b_budget = (
+                self._improver_budget if self._improver_budget is not None else self._budget
+            )
+            validate_stopping_condition(self._improver, stage_1b_budget, has_callback)
+
     def run_slots(
         self,
         problem: ProblemData,
@@ -279,14 +207,7 @@ class TimetablePlan:
         """Execute Stage-1a slot construction and optional Stage-1b improvement."""
         _validate_callback(callback)
         if callback is None:
-            _validate_plan_stopping(
-                self._constructor,
-                self._improver,
-                self._budget,
-                self._improver_budget,
-                self._stage_1a_budget,
-                False,
-            )
+            self._validate_stopping(False)
 
         cancelled = False
 
@@ -439,16 +360,7 @@ def prepare_timetable_plan(
         else slot_budget
     )
 
-    _validate_plan_stopping(
-        constructor_snapshot,
-        improver_snapshot,
-        slot_budget,
-        explicit_improver_budget,
-        stage_1a_budget,
-        has_callback,
-    )
-
-    return TimetablePlan(
+    plan = TimetablePlan(
         _constructor=constructor_snapshot,
         _evaluation_params=evaluation_snapshot,
         _improver=improver_snapshot,
@@ -458,6 +370,8 @@ def prepare_timetable_plan(
         _stage_1a_time_fraction=validated_stage_1a_fraction,
         _stage_1a_budget=stage_1a_budget,
     )
+    plan._validate_stopping(has_callback)
+    return plan
 
 
 def solve_slots(

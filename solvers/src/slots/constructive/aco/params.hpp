@@ -2,6 +2,7 @@
 
 #include <optional>
 
+#include "slots/core/search_budget.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::aco {
@@ -63,6 +64,12 @@ public:
   void set_num_workers(int num_workers) {
     require_positive(num_workers, "ACO.num_workers");
     num_workers_ = num_workers;
+  }
+
+  void validate_stopping(const SearchBudget& budget, bool has_callback) const {
+    validate_stopping_condition(
+        num_iterations_.has_value(), budget, has_callback, "ACO.num_iterations"
+    );
   }
 
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
