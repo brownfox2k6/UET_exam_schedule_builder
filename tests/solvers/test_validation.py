@@ -123,8 +123,9 @@ def test_construction_rejects_nonpositive_counts_without_mutating(field, value):
 
 @pytest.mark.parametrize(
     ("field", "value"),
-    [("prob_1_move", value) for value in (-0.1, 1.1, float("nan"), float("inf"))]
-    + [("prob_kempe", value) for value in (-0.1, 0.6, 1.1, float("nan"), float("inf"))]
+    [("weight_1_move", value) for value in (-0.1, float("nan"), float("inf"))]
+    + [("weight_kempe", value) for value in (-0.1, float("nan"), float("inf"))]
+    + [("weight_2_swap", value) for value in (-0.1, float("nan"), float("inf"))]
     + [("max_improvements", -1), ("patience", -1)],
 )
 def test_local_search_rejects_invalid_parameters_without_mutating(field, value):
@@ -133,14 +134,6 @@ def test_local_search_rejects_invalid_parameters_without_mutating(field, value):
     with pytest.raises(ValueError, match=field):
         setattr(params, field, value)
     assert getattr(params, field) == previous
-
-
-def test_local_search_set_move_probs_rejects_sum_above_one_without_mutating():
-    params = solvers.LocalSearch()
-    params.set_move_probs(0.25, 0.5)
-    with pytest.raises(ValueError, match="sum to <= 1.0"):
-        params.set_move_probs(0.6, 0.5)
-    assert (params.prob_1_move, params.prob_kempe) == (0.25, 0.5)
 
 
 @pytest.mark.parametrize(
@@ -153,8 +146,9 @@ def test_local_search_set_move_probs_rejects_sum_above_one_without_mutating():
         ("candidate_list_size", 0),
         ("candidate_list_size", -1),
     ]
-    + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
-    + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],
+    + [("weight_1_move", value) for value in (-0.1, float("nan"), float("inf"))]
+    + [("weight_kempe", value) for value in (-0.1, float("nan"), float("inf"))]
+    + [("weight_2_swap", value) for value in (-0.1, float("nan"), float("inf"))],
 )
 def test_tabu_params_rejects_invalid_values_without_mutating(field, value):
     params = solvers.TabuSearch()
@@ -173,22 +167,15 @@ def test_tabu_set_tenure_bounds_rejects_invalid_ranges_without_mutating(bounds):
     assert (params.min_tenure, params.max_tenure) == (4, 9)
 
 
-def test_tabu_set_move_probs_rejects_sum_above_one_without_mutating():
-    params = solvers.TabuSearch()
-    params.set_move_probs(0.3, 0.5)
-    with pytest.raises(ValueError, match="sum to <= 1.0"):
-        params.set_move_probs(0.6, 0.5)
-    assert (params.prob_1_move, params.prob_kempe) == (0.3, 0.5)
-
-
 @pytest.mark.parametrize(
     ("field", "value"),
     [("num_iterations", -1)]
     + [("initial_temp", value) for value in (0.0, -1.0, 1e-4, float("nan"), float("inf"))]
     + [("cooling_rate", value) for value in (0.0, -0.1, 1.0, 1.1, float("nan"), float("inf"))]
     + [("min_temp", value) for value in (0.0, -1.0, 200.0, float("nan"), float("inf"))]
-    + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
-    + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],
+    + [("weight_1_move", value) for value in (-0.1, float("nan"), float("inf"))]
+    + [("weight_kempe", value) for value in (-0.1, float("nan"), float("inf"))]
+    + [("weight_2_swap", value) for value in (-0.1, float("nan"), float("inf"))],
 )
 def test_sa_params_rejects_invalid_values_without_mutating(field, value):
     params = solvers.SimulatedAnnealing()
@@ -216,19 +203,12 @@ def test_sa_set_temp_bounds_rejects_invalid_ranges_without_mutating(bounds):
     assert (params.min_temp, params.initial_temp) == (0.5, 50.0)
 
 
-def test_sa_set_move_probs_rejects_sum_above_one_without_mutating():
-    params = solvers.SimulatedAnnealing()
-    params.set_move_probs(0.3, 0.5)
-    with pytest.raises(ValueError, match="sum to <= 1.0"):
-        params.set_move_probs(0.6, 0.5)
-    assert (params.prob_1_move, params.prob_kempe) == (0.3, 0.5)
-
-
 @pytest.mark.parametrize(
     ("field", "value"),
     [("num_iterations", -1), ("history_length", 0), ("history_length", -5)]
-    + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
-    + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],
+    + [("weight_1_move", value) for value in (-0.1, float("nan"), float("inf"))]
+    + [("weight_kempe", value) for value in (-0.1, float("nan"), float("inf"))]
+    + [("weight_2_swap", value) for value in (-0.1, float("nan"), float("inf"))],
 )
 def test_lahc_params_rejects_invalid_values_without_mutating(field, value):
     params = solvers.LateAcceptance()
@@ -238,20 +218,13 @@ def test_lahc_params_rejects_invalid_values_without_mutating(field, value):
     assert getattr(params, field) == previous
 
 
-def test_lahc_set_move_probs_rejects_sum_above_one_without_mutating():
-    params = solvers.LateAcceptance()
-    params.set_move_probs(0.3, 0.5)
-    with pytest.raises(ValueError, match="sum to <= 1.0"):
-        params.set_move_probs(0.6, 0.5)
-    assert (params.prob_1_move, params.prob_kempe) == (0.3, 0.5)
-
-
 @pytest.mark.parametrize(
     ("field", "value"),
     [("num_iterations", -1)]
     + [("initial_level_factor", value) for value in (0.99, 0.0, -1.0, float("nan"), float("inf"))]
-    + [("prob_1_move", value) for value in (-0.1, 0.9, 1.1, float("nan"), float("inf"))]
-    + [("prob_kempe", value) for value in (-0.1, 0.4, 1.1, float("nan"), float("inf"))],
+    + [("weight_1_move", value) for value in (-0.1, float("nan"), float("inf"))]
+    + [("weight_kempe", value) for value in (-0.1, float("nan"), float("inf"))]
+    + [("weight_2_swap", value) for value in (-0.1, float("nan"), float("inf"))],
 )
 def test_gd_params_rejects_invalid_values_without_mutating(field, value):
     params = solvers.GreatDeluge()
@@ -261,12 +234,34 @@ def test_gd_params_rejects_invalid_values_without_mutating(field, value):
     assert getattr(params, field) == previous
 
 
-def test_gd_set_move_probs_rejects_sum_above_one_without_mutating():
-    params = solvers.GreatDeluge()
-    params.set_move_probs(0.3, 0.5)
-    with pytest.raises(ValueError, match="sum to <= 1.0"):
-        params.set_move_probs(0.6, 0.5)
-    assert (params.prob_1_move, params.prob_kempe) == (0.3, 0.5)
+@pytest.mark.parametrize(
+    "params_class",
+    [
+        solvers.LocalSearch,
+        solvers.TabuSearch,
+        solvers.SimulatedAnnealing,
+        solvers.LateAcceptance,
+        solvers.GreatDeluge,
+    ],
+)
+def test_trajectory_set_move_weights_rejects_invalid_weights_without_mutating(params_class):
+    params = params_class()
+    params.set_move_weights(3.0, 5.0, 2.0)
+    for bad_weights, pattern in [
+        ((0.0, 0.0, 0.0), "finite positive sum"),
+        ((-0.1, 0.5, 0.5), "finite and non-negative"),
+        ((float("nan"), 0.5, 0.5), "finite and non-negative"),
+        ((1e308, 1e308, 0.0), "finite positive sum"),
+    ]:
+        with pytest.raises(ValueError, match=pattern):
+            params.set_move_weights(*bad_weights)
+    assert (params.weight_1_move, params.weight_2_swap, params.weight_kempe) == (0.3, 0.5, 0.2)
+
+    # Zeroing out the sole remaining positive weight must fail without mutating.
+    params.set_move_weights(1.0, 0.0, 0.0)
+    with pytest.raises(ValueError, match="finite positive sum"):
+        params.weight_1_move = 0.0
+    assert (params.weight_1_move, params.weight_2_swap, params.weight_kempe) == (1.0, 0.0, 0.0)
 
 
 @pytest.mark.parametrize(
@@ -771,7 +766,10 @@ def test_evaluate_schedule_rejects_invalid_schedules():
         (lambda: solvers.DsaturConstruction(max_retries=0), "max_retries"),
         (lambda: solvers.AntColonyOptimization(num_iterations=0), "num_iterations"),
         (lambda: solvers.AntColonyOptimization(tau_min=2.0, tau_max=1.0), "tau_"),
-        (lambda: solvers.LocalSearch(prob_1_move=0.7, prob_kempe=0.5), "sum to <= 1.0"),
+        (
+            lambda: solvers.LocalSearch(weight_1_move=0.0, weight_kempe=0.0, weight_2_swap=0.0),
+            "finite positive sum",
+        ),
         (lambda: solvers.LocalSearch(patience=-1), "patience"),
         (lambda: solvers.RoomAssignmentParams(slot_time_limit=0.0), "slot_time_limit"),
         (lambda: solvers.RoomAssignmentParams(num_workers=0), "num_workers"),

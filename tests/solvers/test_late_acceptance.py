@@ -52,8 +52,20 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
     local_minimum_schedule = [2, 3, 5, 0]
 
     for ls_params in (
-        solvers.LocalSearch(prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=1000),
-        solvers.LocalSearch(prob_1_move=0.5, prob_kempe=0.25, max_improvements=100, patience=1000),
+        solvers.LocalSearch(
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
+            max_improvements=100,
+            patience=1000,
+        ),
+        solvers.LocalSearch(
+            weight_1_move=0.5,
+            weight_kempe=0.25,
+            weight_2_swap=0.25,
+            max_improvements=100,
+            patience=1000,
+        ),
     ):
         greedy = solvers.improve_slots(
             problem, initial_schedule, ls_params, evaluation_params, base_seed=42
@@ -67,7 +79,11 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
         problem,
         initial_schedule,
         solvers.LateAcceptance(
-            num_iterations=500, history_length=1, prob_1_move=1.0, prob_kempe=0.0
+            num_iterations=500,
+            history_length=1,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         evaluation_params,
         base_seed=42,
@@ -82,7 +98,11 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
         problem,
         initial_schedule,
         solvers.LateAcceptance(
-            num_iterations=500, history_length=40, prob_1_move=1.0, prob_kempe=0.0
+            num_iterations=500,
+            history_length=40,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         evaluation_params,
         base_seed=42,
@@ -101,7 +121,11 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
         problem,
         local_minimum_schedule,
         solvers.LateAcceptance(
-            num_iterations=500, history_length=40, prob_1_move=1.0, prob_kempe=0.0
+            num_iterations=500,
+            history_length=40,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         evaluation_params,
         base_seed=42,
@@ -144,7 +168,13 @@ def test_lahc_history_length_one_accepts_neutral_plateau_moves():
     strict_downhill = solvers.improve_slots(
         problem,
         initial_schedule,
-        solvers.LocalSearch(prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=500),
+        solvers.LocalSearch(
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
+            max_improvements=100,
+            patience=500,
+        ),
         evaluation_params,
         base_seed=42,
     )
@@ -156,7 +186,11 @@ def test_lahc_history_length_one_accepts_neutral_plateau_moves():
         problem,
         initial_schedule,
         solvers.LateAcceptance(
-            num_iterations=300, history_length=1, prob_1_move=1.0, prob_kempe=0.0
+            num_iterations=300,
+            history_length=1,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         evaluation_params,
         base_seed=42,
@@ -199,8 +233,9 @@ def test_late_acceptance_handles_zero_initial_penalty():
         solvers.LateAcceptance(
             num_iterations=50,
             history_length=10,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         solvers.EvaluationParams(),
         base_seed=42,
@@ -226,8 +261,9 @@ def test_lahc_fully_locked_problem_and_history_longer_than_iterations():
         solvers.LateAcceptance(
             num_iterations=5,
             history_length=50,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         evaluation_params,
         base_seed=42,
@@ -252,8 +288,9 @@ def test_lahc_escapes_local_minimum_with_time_budget():
         solvers.LateAcceptance(
             num_iterations=None,
             history_length=40,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         evaluation_params,
         budget=solvers.SearchBudget(time_limit=0.05),
@@ -276,8 +313,9 @@ def test_lahc_escapes_local_minimum_in_callback_only_mode():
         solvers.LateAcceptance(
             num_iterations=None,
             history_length=40,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         evaluation_params,
         base_seed=42,

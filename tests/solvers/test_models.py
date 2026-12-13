@@ -4,6 +4,8 @@ import copy
 import json
 from typing import Any, Protocol
 
+import pytest
+
 import solvers
 from tests.solvers.helpers import DAY
 
@@ -71,11 +73,12 @@ def test_solver_param_defaults_and_public_exports():
         aco_params.num_workers,
     ) == (100, 10, 1.0, 2.0, 0.1, 0.01, 1.0, 100, 1)
     assert (
-        local_search_params.prob_1_move,
-        local_search_params.prob_kempe,
+        local_search_params.weight_1_move,
+        local_search_params.weight_kempe,
+        local_search_params.weight_2_swap,
         local_search_params.max_improvements,
         local_search_params.patience,
-    ) == (0.5, 0.0, 10, 100)
+    ) == (0.5, 0.0, 0.5, 10, 100)
     assert (room_params.slot_time_limit, room_params.num_workers) == (5.0, 1)
     assert budget.time_limit is None
     assert not hasattr(solvers, "Hyperparams")
@@ -128,16 +131,17 @@ def test_solver_param_kwargs_and_copy_isolation():
     ) == (12, 2.0, 3.0, 2)
 
     local_search_custom = solvers.LocalSearch(
-        prob_1_move=0.2, prob_kempe=0.8, max_improvements=5, patience=20
+        weight_1_move=2.0, weight_kempe=8.0, weight_2_swap=0.0, max_improvements=5, patience=20
     )
     local_search_copy = copy.deepcopy(local_search_custom)
-    local_search_custom.set_move_probs(1.0, 0.0)
+    local_search_custom.set_move_weights(1.0, 0.0, 0.0)
     assert (
-        local_search_copy.prob_1_move,
-        local_search_copy.prob_kempe,
+        local_search_copy.weight_1_move,
+        local_search_copy.weight_kempe,
+        local_search_copy.weight_2_swap,
         local_search_copy.max_improvements,
         local_search_copy.patience,
-    ) == (0.2, 0.8, 5, 20)
+    ) == (0.2, 0.8, 0.0, 5, 20)
 
     custom_construction = solvers.DsaturConstruction(candidate_list_size=3, max_retries=7)
     copied_construction = copy.copy(custom_construction)
@@ -178,9 +182,10 @@ def test_tabu_params_defaults_kwargs_and_copying():
         tabu_params.min_tenure,
         tabu_params.max_tenure,
         tabu_params.candidate_list_size,
-        tabu_params.prob_1_move,
-        tabu_params.prob_kempe,
-    ) == (500, 7, 15, 64, 0.7, 0.15)
+        tabu_params.weight_1_move,
+        tabu_params.weight_kempe,
+        tabu_params.weight_2_swap,
+    ) == (500, 7, 15, 64, 0.7, 0.15, 0.15)
     assert "TabuSearch" in solvers.__all__
     assert "solve_slots_tabu" not in solvers.__all__
     assert not hasattr(solvers, "solve_slots_tabu")
@@ -191,23 +196,25 @@ def test_tabu_params_defaults_kwargs_and_copying():
         min_tenure=2,
         max_tenure=4,
         candidate_list_size=16,
-        prob_1_move=0.6,
-        prob_kempe=0.2,
+        weight_1_move=0.6,
+        weight_kempe=0.2,
+        weight_2_swap=0.2,
     )
     tabu_copy = copy.copy(tabu_custom)
     tabu_deep_copy = copy.deepcopy(tabu_custom)
     tabu_custom.num_iterations = 999
     tabu_custom.set_tenure_bounds(10, 20)
-    tabu_custom.set_move_probs(0.1, 0.1)
+    tabu_custom.set_move_weights(0.1, 0.8, 0.1)
     for copied in (tabu_copy, tabu_deep_copy):
         assert (
             copied.num_iterations,
             copied.min_tenure,
             copied.max_tenure,
             copied.candidate_list_size,
-            copied.prob_1_move,
-            copied.prob_kempe,
-        ) == (50, 2, 4, 16, 0.6, 0.2)
+            copied.weight_1_move,
+            copied.weight_kempe,
+            copied.weight_2_swap,
+        ) == (50, 2, 4, 16, 0.6, 0.2, 0.2)
 
 
 def test_sa_params_defaults_kwargs_and_copying():
@@ -217,9 +224,10 @@ def test_sa_params_defaults_kwargs_and_copying():
         sa_params.initial_temp,
         sa_params.cooling_rate,
         sa_params.min_temp,
-        sa_params.prob_1_move,
-        sa_params.prob_kempe,
-    ) == (10_000, 100.0, 0.999, 1e-3, 0.7, 0.15)
+        sa_params.weight_1_move,
+        sa_params.weight_kempe,
+        sa_params.weight_2_swap,
+    ) == (10_000, 100.0, 0.999, 1e-3, 0.7, 0.15, 0.15)
     assert {"SimulatedAnnealing", "improve_slots"}.issubset(solvers.__all__)
     assert not hasattr(solvers, "improve_slots_sa")
 
@@ -236,23 +244,25 @@ def test_sa_params_defaults_kwargs_and_copying():
         initial_temp=25.0,
         cooling_rate=0.95,
         min_temp=0.05,
-        prob_1_move=0.6,
-        prob_kempe=0.2,
+        weight_1_move=0.6,
+        weight_kempe=0.2,
+        weight_2_swap=0.2,
     )
     sa_copy = copy.copy(sa_custom)
     sa_deep_copy = copy.deepcopy(sa_custom)
     sa_custom.num_iterations = 999
     sa_custom.set_temp_bounds(1.0, 50.0)
-    sa_custom.set_move_probs(0.1, 0.1)
+    sa_custom.set_move_weights(0.1, 0.8, 0.1)
     for copied in (sa_copy, sa_deep_copy):
         assert (
             copied.num_iterations,
             copied.initial_temp,
             copied.cooling_rate,
             copied.min_temp,
-            copied.prob_1_move,
-            copied.prob_kempe,
-        ) == (250, 25.0, 0.95, 0.05, 0.6, 0.2)
+            copied.weight_1_move,
+            copied.weight_kempe,
+            copied.weight_2_swap,
+        ) == (250, 25.0, 0.95, 0.05, 0.6, 0.2, 0.2)
 
 
 def test_lahc_params_defaults_kwargs_and_copying():
@@ -260,30 +270,33 @@ def test_lahc_params_defaults_kwargs_and_copying():
     assert (
         lahc_params.num_iterations,
         lahc_params.history_length,
-        lahc_params.prob_1_move,
-        lahc_params.prob_kempe,
-    ) == (10_000, 50, 0.7, 0.15)
+        lahc_params.weight_1_move,
+        lahc_params.weight_kempe,
+        lahc_params.weight_2_swap,
+    ) == (10_000, 50, 0.7, 0.15, 0.15)
     assert {"LateAcceptance", "improve_slots"}.issubset(solvers.__all__)
     assert not hasattr(solvers, "improve_slots_lahc")
 
     lahc_custom = solvers.LateAcceptance(
         num_iterations=250,
         history_length=25,
-        prob_1_move=0.6,
-        prob_kempe=0.2,
+        weight_1_move=0.6,
+        weight_kempe=0.2,
+        weight_2_swap=0.2,
     )
     lahc_copy = copy.copy(lahc_custom)
     lahc_deep_copy = copy.deepcopy(lahc_custom)
     lahc_custom.num_iterations = 999
     lahc_custom.history_length = 100
-    lahc_custom.set_move_probs(0.1, 0.1)
+    lahc_custom.set_move_weights(0.1, 0.8, 0.1)
     for copied in (lahc_copy, lahc_deep_copy):
         assert (
             copied.num_iterations,
             copied.history_length,
-            copied.prob_1_move,
-            copied.prob_kempe,
-        ) == (250, 25, 0.6, 0.2)
+            copied.weight_1_move,
+            copied.weight_kempe,
+            copied.weight_2_swap,
+        ) == (250, 25, 0.6, 0.2, 0.2)
 
 
 def test_gd_params_defaults_kwargs_and_copying():
@@ -291,9 +304,10 @@ def test_gd_params_defaults_kwargs_and_copying():
     assert (
         gd_params.num_iterations,
         gd_params.initial_level_factor,
-        gd_params.prob_1_move,
-        gd_params.prob_kempe,
-    ) == (10_000, 1.05, 0.7, 0.15)
+        gd_params.weight_1_move,
+        gd_params.weight_kempe,
+        gd_params.weight_2_swap,
+    ) == (10_000, 1.05, 0.7, 0.15, 0.15)
     assert {"GreatDeluge", "improve_slots"}.issubset(solvers.__all__)
     assert not hasattr(solvers, "improve_slots_gd")
 
@@ -303,21 +317,23 @@ def test_gd_params_defaults_kwargs_and_copying():
     gd_custom = solvers.GreatDeluge(
         num_iterations=250,
         initial_level_factor=1.25,
-        prob_1_move=0.6,
-        prob_kempe=0.2,
+        weight_1_move=0.6,
+        weight_kempe=0.2,
+        weight_2_swap=0.2,
     )
     gd_copy = copy.copy(gd_custom)
     gd_deep_copy = copy.deepcopy(gd_custom)
     gd_custom.num_iterations = 999
     gd_custom.initial_level_factor = 2.0
-    gd_custom.set_move_probs(0.1, 0.1)
+    gd_custom.set_move_weights(0.1, 0.8, 0.1)
     for copied in (gd_copy, gd_deep_copy):
         assert (
             copied.num_iterations,
             copied.initial_level_factor,
-            copied.prob_1_move,
-            copied.prob_kempe,
-        ) == (250, 1.25, 0.6, 0.2)
+            copied.weight_1_move,
+            copied.weight_kempe,
+            copied.weight_2_swap,
+        ) == (250, 1.25, 0.6, 0.2, 0.2)
 
 
 def test_returned_collections_are_defensive_copies():
@@ -469,7 +485,9 @@ def test_config_classes_support_repr_eq_and_json_to_dict():
         ),
         (
             solvers.LocalSearch(),
-            solvers.LocalSearch(prob_1_move=0.6, prob_kempe=0.2, max_improvements=5),
+            solvers.LocalSearch(
+                weight_1_move=0.6, weight_kempe=0.2, weight_2_swap=0.2, max_improvements=5
+            ),
             "LocalSearch",
         ),
         (
@@ -598,3 +616,26 @@ def test_result_types_support_repr_eq_and_json_to_dict():
     assert infeasible_dict["found"] is False
     assert infeasible_dict["status"] == "INFEASIBLE"
     assert json.loads(json.dumps(infeasible_dict, allow_nan=False)) == infeasible_dict
+
+
+def test_trajectory_move_weights_normalize_on_save_and_serialize_to_dict():
+    scaled = solvers.SimulatedAnnealing(weight_1_move=7.0, weight_kempe=1.5, weight_2_swap=1.5)
+    canonical = solvers.SimulatedAnnealing(weight_1_move=0.7, weight_kempe=0.15, weight_2_swap=0.15)
+    assert scaled == canonical
+    assert scaled.to_dict()["weight_1_move"] == pytest.approx(0.7)
+    assert scaled.to_dict()["weight_kempe"] == pytest.approx(0.15)
+    assert scaled.to_dict()["weight_2_swap"] == pytest.approx(0.15)
+
+    equal_weights = solvers.LocalSearch(weight_1_move=1.0, weight_kempe=1.0, weight_2_swap=1.0)
+    assert equal_weights.weight_1_move == pytest.approx(1.0 / 3.0)
+    assert equal_weights.weight_kempe == pytest.approx(1.0 / 3.0)
+    assert equal_weights.weight_2_swap == pytest.approx(1.0 / 3.0)
+
+    # Single-property mutation renormalizes immediately without order-dependent failures.
+    local_search = solvers.LocalSearch()
+    local_search.weight_1_move = 0.0
+    assert (
+        local_search.weight_1_move,
+        local_search.weight_kempe,
+        local_search.weight_2_swap,
+    ) == (0.0, 0.0, 1.0)

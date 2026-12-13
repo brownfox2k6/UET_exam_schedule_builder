@@ -325,14 +325,30 @@ auto bind_trajectory_params_class(nb::module_& module, const char* name, ExtraFi
     -> nb::class_<Params> {
   auto to_dict = [extra_fields = std::move(extra_fields)](const Params& self) -> nb::dict {
     nb::dict result = extra_fields(self);
-    result["prob_1_move"] = self.prob_1_move();
-    result["prob_kempe"] = self.prob_kempe();
+    result["weight_1_move"] = self.weight_1_move();
+    result["weight_2_swap"] = self.weight_2_swap();
+    result["weight_kempe"] = self.weight_kempe();
     return result;
   };
   auto bound = bind_params_class<Params>(module, name, std::move(to_dict));
-  bound.def_prop_rw("prob_1_move", &Params::prob_1_move, &Params::set_prob_1_move);
-  bound.def_prop_rw("prob_kempe", &Params::prob_kempe, &Params::set_prob_kempe);
-  bound.def("set_move_probs", &Params::set_move_probs, "prob_1_move"_a, "prob_kempe"_a);
+  bound.def_prop_rw("weight_1_move", &Params::weight_1_move, &Params::set_weight_1_move);
+  bound.def_prop_rw("weight_2_swap", &Params::weight_2_swap, &Params::set_weight_2_swap);
+  bound.def_prop_rw("weight_kempe", &Params::weight_kempe, &Params::set_weight_kempe);
+  bound.def(
+      "set_move_weights",
+      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+      [](Params& self, double weight_1_move, double weight_2_swap, double weight_kempe) -> void {
+        // NOLINTEND(bugprone-easily-swappable-parameters)
+        self.set_move_weights({
+            .weight_1_move = weight_1_move,
+            .weight_2_swap = weight_2_swap,
+            .weight_kempe = weight_kempe,
+        });
+      },
+      "weight_1_move"_a,
+      "weight_2_swap"_a,
+      "weight_kempe"_a
+  );
   return bound;
 }
 
@@ -559,20 +575,26 @@ void bind_local_search_params(nb::module_& module) {
   bound.def(
       // NOLINTBEGIN(bugprone-easily-swappable-parameters)
       nb::new_(
-          [](double prob_1_move,
-             double prob_kempe,
+          [](double weight_1_move,
+             double weight_2_swap,
+             double weight_kempe,
              std::optional<int> max_improvements,
              std::optional<int> patience) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
-            params.set_move_probs(prob_1_move, prob_kempe);
+            params.set_move_weights({
+                .weight_1_move = weight_1_move,
+                .weight_2_swap = weight_2_swap,
+                .weight_kempe = weight_kempe,
+            });
             params.set_max_improvements(max_improvements);
             params.set_patience(patience);
             return params;
           }
       ),
-      "prob_1_move"_a = defaults.prob_1_move(),
-      "prob_kempe"_a = defaults.prob_kempe(),
+      "weight_1_move"_a = defaults.weight_1_move(),
+      "weight_2_swap"_a = defaults.weight_2_swap(),
+      "weight_kempe"_a = defaults.weight_kempe(),
       "max_improvements"_a = defaults.max_improvements(),
       "patience"_a = defaults.patience()
   );
@@ -600,14 +622,19 @@ void bind_tabu_params(nb::module_& module) {
              int min_tenure,
              int max_tenure,
              int candidate_list_size,
-             double prob_1_move,
-             double prob_kempe) -> Params {
+             double weight_1_move,
+             double weight_2_swap,
+             double weight_kempe) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
             params.set_num_iterations(num_iterations);
             params.set_tenure_bounds(min_tenure, max_tenure);
             params.set_candidate_list_size(candidate_list_size);
-            params.set_move_probs(prob_1_move, prob_kempe);
+            params.set_move_weights({
+                .weight_1_move = weight_1_move,
+                .weight_2_swap = weight_2_swap,
+                .weight_kempe = weight_kempe,
+            });
             return params;
           }
       ),
@@ -615,8 +642,9 @@ void bind_tabu_params(nb::module_& module) {
       "min_tenure"_a = defaults.min_tenure(),
       "max_tenure"_a = defaults.max_tenure(),
       "candidate_list_size"_a = defaults.candidate_list_size(),
-      "prob_1_move"_a = defaults.prob_1_move(),
-      "prob_kempe"_a = defaults.prob_kempe()
+      "weight_1_move"_a = defaults.weight_1_move(),
+      "weight_2_swap"_a = defaults.weight_2_swap(),
+      "weight_kempe"_a = defaults.weight_kempe()
   );
   bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw("min_tenure", &Params::min_tenure, &Params::set_min_tenure);
@@ -647,14 +675,19 @@ void bind_simulated_annealing_params(nb::module_& module) {
              double initial_temp,
              std::optional<double> cooling_rate,
              double min_temp,
-             double prob_1_move,
-             double prob_kempe) -> Params {
+             double weight_1_move,
+             double weight_2_swap,
+             double weight_kempe) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
             params.set_num_iterations(num_iterations);
             params.set_temp_bounds(min_temp, initial_temp);
             params.set_cooling_rate(cooling_rate);
-            params.set_move_probs(prob_1_move, prob_kempe);
+            params.set_move_weights({
+                .weight_1_move = weight_1_move,
+                .weight_2_swap = weight_2_swap,
+                .weight_kempe = weight_kempe,
+            });
             return params;
           }
       ),
@@ -662,8 +695,9 @@ void bind_simulated_annealing_params(nb::module_& module) {
       "initial_temp"_a = defaults.initial_temp(),
       "cooling_rate"_a = defaults.cooling_rate(),
       "min_temp"_a = defaults.min_temp(),
-      "prob_1_move"_a = defaults.prob_1_move(),
-      "prob_kempe"_a = defaults.prob_kempe()
+      "weight_1_move"_a = defaults.weight_1_move(),
+      "weight_2_swap"_a = defaults.weight_2_swap(),
+      "weight_kempe"_a = defaults.weight_kempe()
   );
   bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw("initial_temp", &Params::initial_temp, &Params::set_initial_temp);
@@ -688,20 +722,26 @@ void bind_late_acceptance_params(nb::module_& module) {
       nb::new_(
           [](std::optional<int> num_iterations,
              int history_length,
-             double prob_1_move,
-             double prob_kempe) -> Params {
+             double weight_1_move,
+             double weight_2_swap,
+             double weight_kempe) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
             params.set_num_iterations(num_iterations);
             params.set_history_length(history_length);
-            params.set_move_probs(prob_1_move, prob_kempe);
+            params.set_move_weights({
+                .weight_1_move = weight_1_move,
+                .weight_2_swap = weight_2_swap,
+                .weight_kempe = weight_kempe,
+            });
             return params;
           }
       ),
       "num_iterations"_a = defaults.num_iterations(),
       "history_length"_a = defaults.history_length(),
-      "prob_1_move"_a = defaults.prob_1_move(),
-      "prob_kempe"_a = defaults.prob_kempe()
+      "weight_1_move"_a = defaults.weight_1_move(),
+      "weight_2_swap"_a = defaults.weight_2_swap(),
+      "weight_kempe"_a = defaults.weight_kempe()
   );
   bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw("history_length", &Params::history_length, &Params::set_history_length);
@@ -723,20 +763,26 @@ void bind_great_deluge_params(nb::module_& module) {
       nb::new_(
           [](std::optional<int> num_iterations,
              double initial_level_factor,
-             double prob_1_move,
-             double prob_kempe) -> Params {
+             double weight_1_move,
+             double weight_2_swap,
+             double weight_kempe) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
             params.set_num_iterations(num_iterations);
             params.set_initial_level_factor(initial_level_factor);
-            params.set_move_probs(prob_1_move, prob_kempe);
+            params.set_move_weights({
+                .weight_1_move = weight_1_move,
+                .weight_2_swap = weight_2_swap,
+                .weight_kempe = weight_kempe,
+            });
             return params;
           }
       ),
       "num_iterations"_a = defaults.num_iterations(),
       "initial_level_factor"_a = defaults.initial_level_factor(),
-      "prob_1_move"_a = defaults.prob_1_move(),
-      "prob_kempe"_a = defaults.prob_kempe()
+      "weight_1_move"_a = defaults.weight_1_move(),
+      "weight_2_swap"_a = defaults.weight_2_swap(),
+      "weight_kempe"_a = defaults.weight_kempe()
   );
   bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw(

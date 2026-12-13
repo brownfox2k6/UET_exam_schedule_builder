@@ -35,8 +35,20 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
     initial_schedule = [1, 2]
 
     for ls_params in (
-        solvers.LocalSearch(prob_1_move=1.0, prob_kempe=0.0, max_improvements=100, patience=1000),
-        solvers.LocalSearch(prob_1_move=0.5, prob_kempe=0.25, max_improvements=100, patience=1000),
+        solvers.LocalSearch(
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
+            max_improvements=100,
+            patience=1000,
+        ),
+        solvers.LocalSearch(
+            weight_1_move=0.5,
+            weight_kempe=0.25,
+            weight_2_swap=0.25,
+            max_improvements=100,
+            patience=1000,
+        ),
     ):
         stuck = solvers.improve_slots(
             problem, initial_schedule, ls_params, evaluation_params, base_seed=42
@@ -52,8 +64,9 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
         solvers.GreatDeluge(
             num_iterations=500,
             initial_level_factor=1.5,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         evaluation_params,
         base_seed=42,
@@ -70,8 +83,9 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
         solvers.GreatDeluge(
             num_iterations=500,
             initial_level_factor=2.2,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         evaluation_params,
         base_seed=42,
@@ -96,8 +110,9 @@ def test_gd_handles_time_budget_decay():
         solvers.GreatDeluge(
             num_iterations=None,
             initial_level_factor=2.2,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         evaluation_params,
         budget=solvers.SearchBudget(time_limit=0.05),
@@ -149,8 +164,9 @@ def test_gd_callback_only_mode_decays_water_level_and_escapes():
         solvers.GreatDeluge(
             num_iterations=None,
             initial_level_factor=2.2,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         evaluation_params,
         base_seed=42,
@@ -207,8 +223,9 @@ def test_great_deluge_handles_zero_initial_penalty():
         solvers.GreatDeluge(
             num_iterations=50,
             initial_level_factor=1.2,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         solvers.EvaluationParams(),
         base_seed=42,
@@ -229,8 +246,9 @@ def test_gd_dual_budget_respects_time_limit():
         solvers.GreatDeluge(
             num_iterations=10_000_000,
             initial_level_factor=2.2,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         evaluation_params,
         budget=solvers.SearchBudget(time_limit=0.02),
@@ -278,8 +296,9 @@ def test_gd_accepts_neutral_plateau_moves_at_unit_level_factor():
         solvers.GreatDeluge(
             num_iterations=300,
             initial_level_factor=1.0,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         evaluation_params,
         base_seed=42,

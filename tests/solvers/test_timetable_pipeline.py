@@ -344,7 +344,7 @@ def test_valid_parameter_boundaries_work_through_the_pipeline(probability, defau
     params.aco.beta = 0.0
     params.aco.rho = probability
     params.aco.set_tau_bounds(2.0, 3.0)
-    params.ls.prob_1_move = probability
+    params.ls.set_move_weights(probability, 1.0 - probability, 0.0)
     params.ls.max_improvements = 0
     params.ls.patience = 0
     exam = solvers.Exam("E", 3, [solvers.ExamSection("S", ["student"], ["R0"])], [0])

@@ -420,7 +420,13 @@ def test_local_search_kempe_chain_rejects_ineligible_mid_chain_slot():
     result = solvers.improve_slots(
         problem,
         [1, 0, 1, 2],
-        solvers.LocalSearch(prob_1_move=0.0, prob_kempe=1.0, max_improvements=10, patience=100),
+        solvers.LocalSearch(
+            weight_1_move=0.0,
+            weight_kempe=1.0,
+            weight_2_swap=0.0,
+            max_improvements=10,
+            patience=100,
+        ),
         solvers.EvaluationParams(),
         base_seed=42,
     )
@@ -442,7 +448,13 @@ def test_local_search_kempe_chain_respects_stage1_pool_capacity():
     result = solvers.improve_slots(
         problem,
         [0, 1, 1, 2],
-        solvers.LocalSearch(prob_1_move=0.0, prob_kempe=1.0, max_improvements=10, patience=100),
+        solvers.LocalSearch(
+            weight_1_move=0.0,
+            weight_kempe=1.0,
+            weight_2_swap=0.0,
+            max_improvements=10,
+            patience=100,
+        ),
         solvers.EvaluationParams(),
         base_seed=42,
     )
@@ -462,21 +474,33 @@ def test_local_search_kempe_operator_escapes_1_move_and_2_swap_dead_end():
     problem = solvers.ProblemData(exams, rooms)
     evaluation_params = solvers.EvaluationParams()
 
-    # Neither 1-move nor 2-swap can improve [1, 0, 1, 2], so default LS (prob_kempe=0.0) stalls.
+    # Neither 1-move nor 2-swap can improve [1, 0, 1, 2], so default LS (weight_kempe=0.0) stalls.
     stalled = solvers.improve_slots(
         problem,
         [1, 0, 1, 2],
-        solvers.LocalSearch(prob_1_move=0.5, prob_kempe=0.0, max_improvements=10, patience=100),
+        solvers.LocalSearch(
+            weight_1_move=0.5,
+            weight_kempe=0.0,
+            weight_2_swap=0.5,
+            max_improvements=10,
+            patience=100,
+        ),
         evaluation_params,
         base_seed=42,
     )
     assert stalled.schedule == [1, 0, 1, 2]
 
-    # With prob_kempe=1.0, Kempe chain moves {E0->0, E1->1, E2->0} strictly improving the penalty.
+    # With weight_kempe=1.0, Kempe chain moves {E0->0, E1->1, E2->0} strictly improving the penalty.
     improved = solvers.improve_slots(
         problem,
         [1, 0, 1, 2],
-        solvers.LocalSearch(prob_1_move=0.0, prob_kempe=1.0, max_improvements=10, patience=100),
+        solvers.LocalSearch(
+            weight_1_move=0.0,
+            weight_kempe=1.0,
+            weight_2_swap=0.0,
+            max_improvements=10,
+            patience=100,
+        ),
         evaluation_params,
         base_seed=42,
     )
@@ -503,7 +527,7 @@ def test_local_search_mixed_kempe_maintains_exact_penalty_and_determinism_on_lar
     assert initial.found
 
     ls_params = solvers.LocalSearch(
-        prob_1_move=0.3, prob_kempe=0.4, max_improvements=200, patience=500
+        weight_1_move=0.3, weight_kempe=0.4, weight_2_swap=0.3, max_improvements=200, patience=500
     )
     improved = solvers.improve_slots(
         problem, initial.schedule, ls_params, helper_params.eval, base_seed=99
@@ -776,9 +800,15 @@ def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
     )
 
     for improver in (
-        solvers.LocalSearch(prob_1_move=0.4, prob_kempe=0.3, max_improvements=10, patience=30),
-        solvers.TabuSearch(num_iterations=25, prob_1_move=0.4, prob_kempe=0.3),
-        solvers.SimulatedAnnealing(num_iterations=50, prob_1_move=0.4, prob_kempe=0.3),
+        solvers.LocalSearch(
+            weight_1_move=0.4, weight_kempe=0.3, weight_2_swap=0.3, max_improvements=10, patience=30
+        ),
+        solvers.TabuSearch(
+            num_iterations=25, weight_1_move=0.4, weight_kempe=0.3, weight_2_swap=0.3
+        ),
+        solvers.SimulatedAnnealing(
+            num_iterations=50, weight_1_move=0.4, weight_kempe=0.3, weight_2_swap=0.3
+        ),
     ):
         improved = solvers.improve_slots(
             larger_problem,
@@ -797,7 +827,9 @@ def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
     one_move_improved = solvers.improve_slots(
         problem,
         [0, 0],
-        solvers.LocalSearch(prob_1_move=1.0, prob_kempe=0.0, max_improvements=5, patience=20),
+        solvers.LocalSearch(
+            weight_1_move=1.0, weight_kempe=0.0, weight_2_swap=0.0, max_improvements=5, patience=20
+        ),
         evaluation_params,
         base_seed=42,
     )
@@ -844,7 +876,9 @@ def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
     swap_improved = solvers.improve_slots(
         swap_problem,
         [0, 0, 1, 1],
-        solvers.LocalSearch(prob_1_move=0.0, prob_kempe=0.0, max_improvements=5, patience=40),
+        solvers.LocalSearch(
+            weight_1_move=0.0, weight_kempe=0.0, weight_2_swap=1.0, max_improvements=5, patience=40
+        ),
         evaluation_params,
         base_seed=42,
     )
@@ -903,7 +937,9 @@ def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
     kempe_improved = solvers.improve_slots(
         kempe_problem,
         [0, 0, 1, 1],
-        solvers.LocalSearch(prob_1_move=0.0, prob_kempe=1.0, max_improvements=5, patience=40),
+        solvers.LocalSearch(
+            weight_1_move=0.0, weight_kempe=1.0, weight_2_swap=0.0, max_improvements=5, patience=40
+        ),
         evaluation_params,
         base_seed=42,
     )
@@ -957,7 +993,7 @@ def test_local_search_1_move_improves_schedule_and_matches_exact_penalty():
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
     ls = solvers.LocalSearch()
-    ls.prob_1_move = 1.0
+    ls.set_move_weights(1.0, 0.0, 0.0)
     ls.max_improvements = 10
     ls.patience = 100
     eval_p = solvers.EvaluationParams()
@@ -981,7 +1017,7 @@ def test_local_search_2_swap_improves_conflicting_exams():
     ]
     problem = solvers.ProblemData(exams, rooms)
     ls = solvers.LocalSearch()
-    ls.prob_1_move = 0.0
+    ls.set_move_weights(0.0, 1.0, 0.0)
     ls.max_improvements = 10
     ls.patience = 200
     eval_p = solvers.EvaluationParams()
@@ -1008,7 +1044,7 @@ def test_local_search_2_swap_improves_non_conflicting_exams():
     ]
     problem = solvers.ProblemData(exams, rooms)
     ls = solvers.LocalSearch()
-    ls.prob_1_move = 0.0
+    ls.set_move_weights(0.0, 1.0, 0.0)
     ls.max_improvements = 10
     ls.patience = 200
     eval_p = solvers.EvaluationParams()
@@ -1043,7 +1079,7 @@ def test_local_search_respects_stage1_capacity_in_moves_and_swaps():
     ]
     p_move = solvers.ProblemData(exams_move, rooms)
     ls_move = solvers.LocalSearch()
-    ls_move.prob_1_move = 1.0
+    ls_move.set_move_weights(1.0, 0.0, 0.0)
     ls_move.max_improvements = 20
     ls_move.patience = 100
     res_move = solvers.improve_slots(
@@ -1067,7 +1103,7 @@ def test_local_search_respects_stage1_capacity_in_moves_and_swaps():
     ]
     p_swap = solvers.ProblemData(exams_swap, rooms_swap)
     ls_swap = solvers.LocalSearch()
-    ls_swap.prob_1_move = 0.0
+    ls_swap.set_move_weights(0.0, 1.0, 0.0)
     ls_swap.max_improvements = 20
     ls_swap.patience = 200
     res_swap = solvers.improve_slots(
@@ -1077,15 +1113,15 @@ def test_local_search_respects_stage1_capacity_in_moves_and_swaps():
     assert_valid_schedule(p_swap, exams_swap, res_swap.schedule)
 
 
-@pytest.mark.parametrize("prob_1_move", [1.0, 0.0])
-def test_local_search_rejects_flat_zero_delta_moves(prob_1_move):
+@pytest.mark.parametrize("move_weights", [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0)])
+def test_local_search_rejects_flat_zero_delta_moves(move_weights):
     exams = [
         solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0", "R1"])], [0, DAY]),
         solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["b"], ["R0", "R1"])], [0, DAY]),
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)])
     ls = solvers.LocalSearch()
-    ls.prob_1_move = prob_1_move
+    ls.set_move_weights(*move_weights)
     ls.max_improvements = 20
     ls.patience = 50
     eval_p = solvers.EvaluationParams()
@@ -1101,7 +1137,7 @@ def test_local_search_maintains_exact_penalty_and_determinism_on_large_problem(
     exams, _, rooms, hp = large_problem_data
     hp.aco.num_ants = 20
     hp.aco.num_iterations = 2
-    hp.ls.prob_1_move = 0.5
+    hp.ls.set_move_weights(0.5, 0.5, 0.0)
     hp.ls.max_improvements = 200
     hp.ls.patience = 500
 
@@ -1137,7 +1173,7 @@ def test_local_search_2_swap_rejects_swaps_violating_third_party_conflicts_or_fe
     ]
     problem_conflict = solvers.ProblemData(exams_conflict, rooms)
     ls = solvers.LocalSearch()
-    ls.prob_1_move = 0.0
+    ls.set_move_weights(0.0, 1.0, 0.0)
     ls.max_improvements = 10
     ls.patience = 200
     eval_p = solvers.EvaluationParams()
@@ -1178,7 +1214,7 @@ def test_local_search_respects_budget_limits_and_single_exam_swap_edge_case():
     )
 
     ls_one = solvers.LocalSearch()
-    ls_one.prob_1_move = 1.0
+    ls_one.set_move_weights(1.0, 0.0, 0.0)
     ls_one.max_improvements = 1
     ls_one.patience = 200
     res_one = solvers.improve_slots(problem, [0, 1, 0, 1], ls_one, eval_p, base_seed=1)
@@ -1193,7 +1229,7 @@ def test_local_search_respects_budget_limits_and_single_exam_swap_edge_case():
         [solvers.Room("R0", 10)],
     )
     ls_swap = solvers.LocalSearch()
-    ls_swap.prob_1_move = 0.0
+    ls_swap.set_move_weights(0.0, 1.0, 0.0)
     ls_swap.patience = 10
     res_single = solvers.improve_slots(single, [0], ls_swap, eval_p, base_seed=1)
     assert res_single.schedule == [0]
@@ -1294,7 +1330,7 @@ def test_penalty_decay_base_steers_local_search_direction():
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
     ls = solvers.LocalSearch()
-    ls.prob_1_move = 1.0
+    ls.set_move_weights(1.0, 0.0, 0.0)
     ls.max_improvements = 10
     ls.patience = 100
 
@@ -1342,7 +1378,7 @@ def test_local_search_patience_zero_performs_no_improvements():
     ]
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
     ls = solvers.LocalSearch()
-    ls.prob_1_move = 1.0
+    ls.set_move_weights(1.0, 0.0, 0.0)
     ls.max_improvements = 10
     ls.patience = 0
     eval_p = solvers.EvaluationParams()
@@ -1433,7 +1469,7 @@ def test_improve_slots_tabu_escapes_strict_local_minimum():
     initial_schedule = [0, 1, 3]
 
     greedy_params = solvers.LocalSearch(
-        prob_1_move=1.0, prob_kempe=0.0, max_improvements=20, patience=100
+        weight_1_move=1.0, weight_kempe=0.0, weight_2_swap=0.0, max_improvements=20, patience=100
     )
     greedy_result = solvers.improve_slots(
         problem, initial_schedule, greedy_params, evaluation_params, base_seed=42
@@ -1445,8 +1481,9 @@ def test_improve_slots_tabu_escapes_strict_local_minimum():
         min_tenure=2,
         max_tenure=2,
         candidate_list_size=32,
-        prob_1_move=1.0,
-        prob_kempe=0.0,
+        weight_1_move=1.0,
+        weight_kempe=0.0,
+        weight_2_swap=0.0,
     )
     tabu_result = solvers.improve_slots(
         problem, initial_schedule, tabu_params, evaluation_params, base_seed=42
@@ -1491,8 +1528,9 @@ def test_improve_slots_tabu_overrides_tabu_via_aspiration_criterion():
         min_tenure=20,
         max_tenure=20,
         candidate_list_size=32,
-        prob_1_move=1.0,
-        prob_kempe=0.0,
+        weight_1_move=1.0,
+        weight_kempe=0.0,
+        weight_2_swap=0.0,
     )
     result = solvers.improve_slots(problem, [0, 1, 3], tabu_params, evaluation_params, base_seed=42)
     assert result.found
@@ -1520,8 +1558,9 @@ def test_improve_slots_tabu_two_swap_and_kempe_neighborhoods():
         min_tenure=2,
         max_tenure=3,
         candidate_list_size=16,
-        prob_1_move=0.0,
-        prob_kempe=0.0,
+        weight_1_move=0.0,
+        weight_kempe=0.0,
+        weight_2_swap=1.0,
     )
     swap_result = solvers.improve_slots(
         problem_swap, [1, 0, 2], swap_only, evaluation_params, base_seed=7
@@ -1547,8 +1586,9 @@ def test_improve_slots_tabu_two_swap_and_kempe_neighborhoods():
         min_tenure=2,
         max_tenure=3,
         candidate_list_size=16,
-        prob_1_move=0.0,
-        prob_kempe=1.0,
+        weight_1_move=0.0,
+        weight_kempe=1.0,
+        weight_2_swap=0.0,
     )
     kempe_result = solvers.improve_slots(
         problem_kempe, [1, 0, 2], kempe_only, evaluation_params, base_seed=7
@@ -1568,7 +1608,9 @@ def test_random_1_move_and_kempe_sampling_exclude_current_slot():
     ]
     move_problem = solvers.ProblemData(move_exams, [solvers.Room("R0", 10)])
     evaluation_params = solvers.EvaluationParams()
-    ls_params = solvers.LocalSearch(prob_1_move=1.0, prob_kempe=0.0, max_improvements=1, patience=1)
+    ls_params = solvers.LocalSearch(
+        weight_1_move=1.0, weight_kempe=0.0, weight_2_swap=0.0, max_improvements=1, patience=1
+    )
 
     for seed in range(20):
         result = solvers.improve_slots(
@@ -1600,7 +1642,7 @@ def test_random_1_move_and_kempe_sampling_exclude_current_slot():
     ]
     kempe_problem = solvers.ProblemData(kempe_exams, kempe_rooms)
     kempe_params = solvers.LocalSearch(
-        prob_1_move=0.0, prob_kempe=1.0, max_improvements=1, patience=1
+        weight_1_move=0.0, weight_kempe=1.0, weight_2_swap=0.0, max_improvements=1, patience=1
     )
 
     for seed in range(20):
@@ -1624,7 +1666,11 @@ def test_improve_slots_tabu_kempe_only_maintains_exact_penalty_and_determinism_o
     assert construction.found
 
     tabu_params = solvers.TabuSearch(
-        num_iterations=25, candidate_list_size=32, prob_1_move=0.0, prob_kempe=1.0
+        num_iterations=25,
+        candidate_list_size=32,
+        weight_1_move=0.0,
+        weight_kempe=1.0,
+        weight_2_swap=0.0,
     )
     first = solvers.improve_slots(
         problem, construction.schedule, tabu_params, helper_params.eval, base_seed=91
@@ -1667,7 +1713,9 @@ def test_local_search_does_not_mark_stopped_early_on_final_allowed_improvement()
     finished = solvers.improve_slots(
         single_pair,
         [0, 1],
-        solvers.LocalSearch(prob_1_move=1.0, max_improvements=1, patience=100),
+        solvers.LocalSearch(
+            weight_1_move=1.0, weight_kempe=0.0, weight_2_swap=0.0, max_improvements=1, patience=100
+        ),
         evaluation_params,
         budget=solvers.SearchBudget(time_limit=0.005),
         base_seed=1,
@@ -1698,7 +1746,9 @@ def test_local_search_does_not_mark_stopped_early_on_final_allowed_improvement()
     truncated = solvers.improve_slots(
         two_pairs,
         [0, 1, 0, 1],
-        solvers.LocalSearch(prob_1_move=1.0, max_improvements=2, patience=100),
+        solvers.LocalSearch(
+            weight_1_move=1.0, weight_kempe=0.0, weight_2_swap=0.0, max_improvements=2, patience=100
+        ),
         evaluation_params,
         budget=solvers.SearchBudget(time_limit=0.005),
         base_seed=1,
@@ -1874,8 +1924,9 @@ def test_tabu_handles_int_max_tenure_without_overflow():
         min_tenure=int_max,
         max_tenure=int_max,
         candidate_list_size=16,
-        prob_1_move=1.0,
-        prob_kempe=0.0,
+        weight_1_move=1.0,
+        weight_kempe=0.0,
+        weight_2_swap=0.0,
     )
 
     result = solvers.improve_slots(
@@ -1902,8 +1953,9 @@ def test_tabu_full_kempe_chain_tabu_determinism(large_problem_data):
         min_tenure=5,
         max_tenure=10,
         candidate_list_size=32,
-        prob_1_move=0.5,
-        prob_kempe=0.3,
+        weight_1_move=0.5,
+        weight_kempe=0.3,
+        weight_2_swap=0.2,
     )
     first = solvers.improve_slots(
         problem, initial.schedule, params, helper_params.eval, base_seed=77
@@ -1941,8 +1993,9 @@ def test_tabu_all_tabu_fallback_and_periodic_penalty_recompute():
             min_tenure=10,
             max_tenure=10,
             candidate_list_size=8,
-            prob_1_move=1.0,
-            prob_kempe=0.0,
+            weight_1_move=1.0,
+            weight_kempe=0.0,
+            weight_2_swap=0.0,
         ),
         evaluation_params,
         base_seed=42,

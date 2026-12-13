@@ -33,15 +33,24 @@ SLOT_IMPROVERS = [
     pytest.param(
         SlotImproverSpec(
             fast_params=lambda: solvers.LocalSearch(
-                prob_1_move=0.5, prob_kempe=0.2, max_improvements=40, patience=150
+                weight_1_move=0.5,
+                weight_kempe=0.2,
+                weight_2_swap=0.3,
+                max_improvements=40,
+                patience=150,
             ),
             stochastic_params=lambda: solvers.LocalSearch(
-                prob_1_move=0.5, prob_kempe=0.2, max_improvements=60, patience=200
+                weight_1_move=0.5,
+                weight_kempe=0.2,
+                weight_2_swap=0.3,
+                max_improvements=60,
+                patience=200,
             ),
             long_params=lambda: solvers.LocalSearch(max_improvements=100_000, patience=100_000),
             unbounded_params=lambda: solvers.LocalSearch(
-                prob_1_move=0.5,
-                prob_kempe=0.2,
+                weight_1_move=0.5,
+                weight_kempe=0.2,
+                weight_2_swap=0.3,
                 max_improvements=None,
                 patience=None,
             ),

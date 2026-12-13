@@ -184,10 +184,12 @@ auto NeighborhoodSampler::sample(
     std::mt19937& random_engine
 ) -> std::optional<NeighborhoodMove> {
   const double draw = random_double(random_engine, 0.0, 1.0);
-  if (draw < probabilities.prob_1_move) {
+  if (draw < probabilities.weight_1_move
+      || (probabilities.weight_kempe == 0.0 && probabilities.weight_2_swap == 0.0)) {
     return sample_single_move(state, random_engine);
   }
-  if (draw < probabilities.prob_1_move + probabilities.prob_kempe) {
+  if (draw < probabilities.weight_1_move + probabilities.weight_kempe
+      || probabilities.weight_2_swap == 0.0) {
     return sample_kempe_move(state, random_engine);
   }
   return sample_swap_move(state, random_engine);
