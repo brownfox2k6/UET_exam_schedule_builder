@@ -35,7 +35,8 @@ SlotConstructorConfig = DsaturConstruction | AntColonyOptimization
 SlotImproverConfig = LocalSearch | TabuSearch | SimulatedAnnealing | LateAcceptance | GreatDeluge
 
 
-def _validate_stage_1a_time_fraction(fraction: Any) -> float:
+def validate_stage_1a_time_fraction(fraction: Any) -> float:
+    """Validate that a Stage-1a split time fraction lies strictly in (0.0, 1.0)."""
     if (
         isinstance(fraction, bool)
         or not isinstance(fraction, (int, float))
@@ -45,6 +46,26 @@ def _validate_stage_1a_time_fraction(fraction: Any) -> float:
     ):
         raise ValueError(f"stage_1a_time_fraction must lie in (0.0, 1.0), got {fraction!r}")
     return float(fraction)
+
+
+def validate_split_stage_1_budget(
+    *,
+    stage_1a_time_fraction: Any,
+    has_improver: bool,
+    has_improver_budget: bool,
+    has_time_limit: bool,
+) -> float | None:
+    """Validate split Stage-1a/1b budget constraints and return the normalized fraction."""
+    if stage_1a_time_fraction is None:
+        return None
+    validated_fraction = validate_stage_1a_time_fraction(stage_1a_time_fraction)
+    if not has_improver:
+        raise ValueError("stage_1a_time_fraction requires an improver config")
+    if has_improver_budget:
+        raise ValueError("stage_1a_time_fraction cannot be combined with improver_budget")
+    if not has_time_limit:
+        raise ValueError("stage_1a_time_fraction requires a finite budget.time_limit")
+    return validated_fraction
 
 
 def _format_config_type_names(config_union: object) -> str:
@@ -137,15 +158,12 @@ def solve_slots(
     if improver is None and improver_budget is not None:
         raise ValueError("improver_budget requires an improver config")
 
-    validated_stage_1a_fraction: float | None = None
-    if stage_1a_time_fraction is not None:
-        validated_stage_1a_fraction = _validate_stage_1a_time_fraction(stage_1a_time_fraction)
-        if improver is None:
-            raise ValueError("stage_1a_time_fraction requires an improver config")
-        if improver_budget is not None:
-            raise ValueError("stage_1a_time_fraction cannot be combined with improver_budget")
-        if budget is None or budget.time_limit is None:
-            raise ValueError("stage_1a_time_fraction requires a finite budget.time_limit")
+    validated_stage_1a_fraction = validate_split_stage_1_budget(
+        stage_1a_time_fraction=stage_1a_time_fraction,
+        has_improver=improver is not None,
+        has_improver_budget=improver_budget is not None,
+        has_time_limit=budget is not None and budget.time_limit is not None,
+    )
 
     constructor_snapshot = (
         copy.copy(constructor) if constructor is not None else DsaturConstruction()

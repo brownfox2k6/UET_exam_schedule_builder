@@ -13,14 +13,12 @@ from benchmarks.runner import (
     DEFAULT_RESULTS_DIRECTORY,
     AlgorithmConfig,
     BenchmarkInstance,
-    BenchmarkRecord,
     BenchmarkRunConfig,
-    append_benchmark_record,
     build_standard_algorithms,
-    load_benchmark_records,
     run_benchmark_run,
     run_benchmark_suite,
 )
+from benchmarks.store import BenchmarkStore
 from benchmarks.synthetic import SyntheticGeneratorConfig, generate_synthetic_instance
 from benchmarks.uet_dataset import evaluate_official_baseline, load_uet_dataset
 
@@ -97,7 +95,7 @@ def test_standard_suite_runs_end_to_end_with_monotone_history(tmp_path: Path):
         assert record.stage_1["found"] is True
         history_penalties = [point["penalty"] for point in record.stage_1["history"]]
         assert all(left >= right for left, right in zip(history_penalties, history_penalties[1:]))
-    assert load_benchmark_records(output_path) == records
+    assert BenchmarkStore(output_path).load() == records
 
 
 def test_stage_1_only_and_two_stage_execution_with_jsonl_round_trip(tmp_path: Path):
@@ -156,7 +154,7 @@ def test_stage_1_only_and_two_stage_execution_with_jsonl_round_trip(tmp_path: Pa
     assert two_stage_record.algorithm["stage_1a_time_fraction"] == pytest.approx(0.5)
 
     # Append-only JSONL should contain all 3 records and round-trip cleanly.
-    loaded = load_benchmark_records(output_path)
+    loaded = BenchmarkStore(output_path).load()
     assert loaded == [*stage_1_records, *two_stage_records]
 
     # Mutating to_dict() must not mutate the frozen record.
@@ -182,7 +180,7 @@ def test_uet_instance_persists_dataset_metadata_and_baseline(tmp_path: Path):
     assert record.instance_name == "UET_242_1"
     assert record.dataset_metadata == dataset.metadata.to_dict()
     assert record.baseline == baseline.to_dict()
-    assert load_benchmark_records(output_path) == [record]
+    assert BenchmarkStore(output_path).load() == [record]
 
 
 def test_repeated_runs_with_same_seed_are_deterministic():
@@ -282,7 +280,7 @@ def test_infeasible_stage_1_records_stage_2_none_and_persists_strict_json(
     assert record.stage_1["found"] is False
     assert record.stage_1["penalty"] is None
     assert record.stage_2 is None
-    assert load_benchmark_records(output_path) == [record]
+    assert BenchmarkStore(output_path).load() == [record]
 
 
 def test_invalid_schedule_and_penalty_mismatch_abort_without_writing_jsonl(
@@ -432,9 +430,25 @@ def test_single_thread_policy_and_parameter_validation(tmp_path: Path):
     bad_jsonl = tmp_path / "bad.jsonl"
     bad_jsonl.write_text(json.dumps({"instance_name": "incomplete"}) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="missing required fields"):
-        load_benchmark_records(bad_jsonl)
+        BenchmarkStore(bad_jsonl).load()
 
-    # Direct append helper also works standalone.
-    valid_path = tmp_path / "direct.jsonl"
-    append_benchmark_record(valid_path, parallel_record)
-    assert isinstance(load_benchmark_records(valid_path)[0], BenchmarkRecord)
+    # Direct BenchmarkStore instance can be passed to run_benchmark_run and rejects ambiguity.
+    direct_store = BenchmarkStore(tmp_path / "direct_store.jsonl")
+    direct_record = run_benchmark_run(
+        instance,
+        AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction()),
+        base_seed=9,
+        run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
+        store=direct_store,
+    )
+    assert direct_store.load() == [direct_record]
+
+    with pytest.raises(ValueError, match="either output_path or store"):
+        run_benchmark_run(
+            instance,
+            AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction()),
+            base_seed=10,
+            run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
+            output_path=tmp_path / "ambiguous.jsonl",
+            store=direct_store,
+        )

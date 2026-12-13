@@ -6,15 +6,16 @@ from pathlib import Path
 
 import pytest
 
+import solvers
 from benchmarks.cli import (
     BENCHMARK_PRESETS,
     _format_run_completion,
     get_benchmark_preset,
     main,
-    prepare_resume_state,
     run_cli,
 )
-from benchmarks.runner import BenchmarkRecord, BenchmarkRunConfig, load_benchmark_records
+from benchmarks.runner import BenchmarkRecord, BenchmarkRunConfig
+from benchmarks.store import BenchmarkStore
 
 
 def test_named_presets_cover_all_required_configurations():
@@ -49,7 +50,7 @@ def test_quick_preset_executes_and_writes_valid_jsonl(tmp_path: Path):
     exit_code = main(["--preset", "quick", "--output", str(output_path)])
 
     assert exit_code == 0
-    records = load_benchmark_records(output_path)
+    records = BenchmarkStore(output_path).load()
     quick = get_benchmark_preset("quick")
     assert len(records) == len(quick.default_algorithms) * len(quick.default_seeds)
     assert all(record.instance_name == "UET_242_1" for record in records)
@@ -79,7 +80,7 @@ def test_filter_and_override_flags_are_reflected_in_metadata_and_deduplicate_see
     )
 
     assert len(records) == 4
-    assert load_benchmark_records(output_path) == records
+    assert BenchmarkStore(output_path).load() == records
     assert {(record.algorithm["name"], record.base_seed) for record in records} == {
         ("DSATUR", 101),
         ("DSATUR", 202),
@@ -146,7 +147,7 @@ def test_resume_skips_completed_runs_and_repairs_truncated_trailing_line(
     assert "truncated trailing JSONL line" in stderr_output
     # Only the 3 missing runs should execute; (UET_242_1, DSATUR, 1) was skipped.
     assert len(resumed_records) == 3
-    all_records = load_benchmark_records(output_path)
+    all_records = BenchmarkStore(output_path).load()
     assert len(all_records) == 4
     keys = [
         (record.instance_name, record.algorithm["name"], record.base_seed) for record in all_records
@@ -174,7 +175,7 @@ def test_resume_skips_completed_runs_and_repairs_truncated_trailing_line(
         ]
     )
     assert no_op_records == []
-    assert len(load_benchmark_records(output_path)) == 4
+    assert len(BenchmarkStore(output_path).load()) == 4
 
 
 def test_resume_repairs_single_truncated_line_file(tmp_path: Path):
@@ -199,7 +200,7 @@ def test_resume_repairs_single_truncated_line_file(tmp_path: Path):
     )
 
     assert len(records) == 1
-    assert load_benchmark_records(output_path) == records
+    assert BenchmarkStore(output_path).load() == records
 
 
 def test_resume_rejects_mismatched_budget_and_mid_file_corruption(tmp_path: Path):
@@ -258,10 +259,15 @@ def test_resume_rejects_mismatched_budget_and_mid_file_corruption(tmp_path: Path
     corrupt_path = tmp_path / "mid_corrupt.jsonl"
     valid_line = output_path.read_text(encoding="utf-8").splitlines()[0]
     corrupt_path.write_text(f"{{corrupt\n{valid_line}\n", encoding="utf-8")
+    default_evaluation_params = solvers.EvaluationParams().to_dict()
     with pytest.raises(ValueError, match="Corrupt non-final JSONL record"):
-        prepare_resume_state(
-            corrupt_path,
-            BenchmarkRunConfig(stage_1_time_limit=0.2, run_stage_2=False),
+        BenchmarkStore(corrupt_path).prepare_resume(
+            expected_budget=BenchmarkRunConfig(
+                stage_1_time_limit=0.2,
+                run_stage_2=False,
+            ).to_budget_dict(stage_1a_time_fraction=0.5),
+            expected_evaluation_params=default_evaluation_params,
+            default_evaluation_params=default_evaluation_params,
         )
 
 

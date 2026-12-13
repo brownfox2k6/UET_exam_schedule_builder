@@ -205,27 +205,6 @@ def _load_preset_instances(
     return tuple(instances)
 
 
-def prepare_resume_state(
-    output_path: Path,
-    run_config: BenchmarkRunConfig,
-    *,
-    stage_1a_time_fraction: float = DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
-) -> ResumeState:
-    """Inspect an existing JSONL file for --resume, atomically repairing a truncated tail."""
-    default_evaluation_params = solvers.EvaluationParams()
-    active_evaluation_params = (
-        run_config.evaluation_params
-        if run_config.evaluation_params is not None
-        else default_evaluation_params
-    )
-    expected_budget = run_config.to_budget_dict(stage_1a_time_fraction=stage_1a_time_fraction)
-    return BenchmarkStore(output_path).prepare_resume(
-        expected_budget=expected_budget,
-        expected_evaluation_params=active_evaluation_params.to_dict(),
-        default_evaluation_params=default_evaluation_params.to_dict(),
-    )
-
-
 def build_argument_parser() -> argparse.ArgumentParser:
     """Create the argument parser for the CETP benchmark CLI."""
     parser = argparse.ArgumentParser(
@@ -379,10 +358,12 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
     )
 
     resume_state = (
-        prepare_resume_state(
-            store.path,
-            run_config,
-            stage_1a_time_fraction=stage_1a_time_fraction,
+        store.prepare_resume(
+            expected_budget=run_config.to_budget_dict(
+                stage_1a_time_fraction=stage_1a_time_fraction
+            ),
+            expected_evaluation_params=evaluation_params.to_dict(),
+            default_evaluation_params=solvers.EvaluationParams().to_dict(),
         )
         if parsed.resume
         else ResumeState(
@@ -453,7 +434,7 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
             algorithm,
             base_seed=seed,
             run_config=run_config,
-            output_path=store.path,
+            store=store,
             git_commit=commit_sha,
         )
         print(_format_run_completion(record), flush=True)
@@ -486,6 +467,5 @@ __all__ = [
     "build_argument_parser",
     "get_benchmark_preset",
     "main",
-    "prepare_resume_state",
     "run_cli",
 ]

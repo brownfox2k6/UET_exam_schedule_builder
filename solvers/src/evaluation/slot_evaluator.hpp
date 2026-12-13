@@ -13,6 +13,12 @@ namespace cetp::evaluation {
 
 struct ScheduleDiagnostics;
 
+/** Read-only view of an active Stage-1 schedule paired with its precomputed slot loads. */
+struct SlotScheduleView {
+  Span<const int> schedule;
+  const Matrix<SlotLoad>* slot_loads = nullptr;
+};
+
 /** Input subset and destination slots for `SlotEvaluator::delta_symmetric_reassignments`. */
 struct SymmetricReassignment {
   Span<const int> exams;
@@ -33,12 +39,6 @@ public:
   SlotEvaluator(const ProblemData& problem, const Params& params);
 
   [[nodiscard]] auto problem() const noexcept -> const ProblemData& { return *problem_; }
-  [[nodiscard]] auto proximity_penalty(int slot_1, int slot_2) const noexcept -> double {
-    return proximity_penalties_[slot_1, slot_2];
-  }
-  [[nodiscard]] auto conflict_weights(int exam) const -> Span<const double> {
-    return conflict_weights_[exam];
-  }
 
   /** Computes the exact total Stage-1 penalty (proximity + soft high-load) for a schedule. */
   [[nodiscard]] auto evaluate_schedule(Span<const int> schedule) const -> double;
@@ -47,34 +47,20 @@ public:
    * Computes the exact total Stage-1 penalty reusing precomputed per-slot room-pool loads
    * (zero heap allocations).
    */
-  [[nodiscard]] auto evaluate_schedule(
-      Span<const int> schedule,
-      const Matrix<SlotLoad>& slot_loads
-  ) const -> double;
+  [[nodiscard]] auto evaluate_schedule(SlotScheduleView state) const -> double;
 
   /** Computes the total Stage-1 penalty change of assigning or moving `exam` to `new_slot`. */
-  [[nodiscard]] auto delta_move(
-      Span<const int> schedule,
-      const Matrix<SlotLoad>& slot_loads,
-      int exam,
-      int new_slot
-  ) const -> double;
+  [[nodiscard]] auto delta_move(SlotScheduleView state, int exam, int new_slot) const -> double;
 
   /** Computes the total Stage-1 penalty change of swapping the slots of `exam_1` and `exam_2`. */
-  [[nodiscard]] auto delta_swap(
-      Span<const int> schedule,
-      const Matrix<SlotLoad>& slot_loads,
-      int exam_1,
-      int exam_2
-  ) const -> double;
+  [[nodiscard]] auto delta_swap(SlotScheduleView state, int exam_1, int exam_2) const -> double;
 
   /**
    * Computes the total Stage-1 penalty change of a two-slot symmetric reassignment (such as a
    * Kempe chain) whose internal edges preserve pairwise time distance.
    */
   [[nodiscard]] auto delta_symmetric_reassignments(
-      Span<const int> schedule,
-      const Matrix<SlotLoad>& slot_loads,
+      SlotScheduleView state,
       SymmetricReassignment reassignment
   ) const -> double;
 
@@ -116,25 +102,24 @@ private:
 
   [[nodiscard]] auto delta_single(Span<const int> schedule, SingleMoveQuery query) const -> double;
 
-  [[nodiscard]] auto delta_swap_high_load(
-      Span<const int> schedule,
-      const Matrix<SlotLoad>& slot_loads,
-      int exam_1,
-      int exam_2
-  ) const -> double;
+  [[nodiscard]] auto delta_swap_high_load(SlotScheduleView state, int exam_1, int exam_2) const
+      -> double;
 
   [[nodiscard]] auto delta_symmetric_high_load(
-      Span<const int> schedule,
-      const Matrix<SlotLoad>& slot_loads,
+      SlotScheduleView state,
       SymmetricReassignment reassignment
   ) const -> double;
 
   [[nodiscard]] auto evaluate_two_slot_high_load_delta(
-      Span<const int> schedule,
-      const Matrix<SlotLoad>& slot_loads,
+      SlotScheduleView state,
       SymmetricReassignment reassignment,
       TwoSlotLoadScratch scratch
   ) const -> double;
+
+  void diagnose_conflicts_and_proximity(
+      Span<const int> schedule,
+      ScheduleDiagnostics& diagnostics
+  ) const;
 
   void diagnose_pool_loads(Span<const int> schedule, ScheduleDiagnostics& diagnostics) const;
 

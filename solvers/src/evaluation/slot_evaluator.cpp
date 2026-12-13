@@ -91,33 +91,6 @@ auto build_slot_loads(const ProblemData& problem, Span<const int> schedule) -> M
   return slot_loads;
 }
 
-void diagnose_conflicts_and_proximity(
-    const ProblemData& problem,
-    const SlotEvaluator& evaluator,
-    Span<const int> schedule,
-    ScheduleDiagnostics& diagnostics
-) {
-  for (int exam : problem.exams()) {
-    const int slot = schedule[exam];
-    const auto [conflict_exams, shared_counts] = problem.conflicts_csr[exam];
-    const Span<const double> weights = evaluator.conflict_weights(exam);
-    for (int neighbor_index = 0; neighbor_index < conflict_exams.size(); ++neighbor_index) {
-      const int neighbor = conflict_exams[neighbor_index];
-      if (neighbor <= exam) {
-        continue;
-      }
-      const int neighbor_slot = schedule[neighbor];
-      if (slot == neighbor_slot) {
-        diagnostics.student_conflicts += shared_counts[neighbor_index];
-        ++diagnostics.student_conflict_pairs;
-      } else {
-        diagnostics.proximity_penalty +=
-            weights[neighbor_index] * evaluator.proximity_penalty(slot, neighbor_slot);
-      }
-    }
-  }
-}
-
 }  // namespace
 
 SlotEvaluator::SlotEvaluator(const ProblemData& problem, const Params& params)
@@ -202,13 +175,11 @@ auto SlotEvaluator::evaluate_schedule(Span<const int> schedule) const -> double 
   return total;
 }
 
-auto SlotEvaluator::evaluate_schedule(
-    Span<const int> schedule,
-    const Matrix<SlotLoad>& slot_loads
-) const -> double {
-  double total = evaluate_proximity_penalty(schedule);
+auto SlotEvaluator::evaluate_schedule(SlotScheduleView state) const -> double {
+  assert(state.slot_loads != nullptr);
+  double total = evaluate_proximity_penalty(state.schedule);
   if (has_high_load_penalty()) {
-    total += evaluate_high_load_penalty(slot_loads);
+    total += evaluate_high_load_penalty(*state.slot_loads);
   }
   return total;
 }
@@ -241,66 +212,43 @@ auto SlotEvaluator::delta_single(Span<const int> schedule, SingleMoveQuery query
   return delta;
 }
 
-auto SlotEvaluator::delta_move(
-    Span<const int> schedule,
-    const Matrix<SlotLoad>& slot_loads,
-    int exam,
-    int new_slot
-) const -> double {
-  const int current_slot = schedule[exam];
+auto SlotEvaluator::delta_move(SlotScheduleView state, int exam, int new_slot) const -> double {
+  assert(state.slot_loads != nullptr);
+  const int current_slot = state.schedule[exam];
   if (new_slot == current_slot) {
     return 0.0;
   }
-  double delta = delta_single(schedule, {.exam = exam, .new_slot = new_slot, .ignore_exam = -1});
+  double delta =
+      delta_single(state.schedule, {.exam = exam, .new_slot = new_slot, .ignore_exam = -1});
   if (!has_high_load_penalty()) {
     return delta;
   }
   for (const PoolDemand& demand : problem_->exam_pool_demands[exam]) {
-    delta += pool_load_delta(slot_loads, new_slot, demand.pool, demand.load);
+    delta += pool_load_delta(*state.slot_loads, new_slot, demand.pool, demand.load);
     if (current_slot != -1) {
-      delta += pool_load_delta(slot_loads, current_slot, demand.pool, -demand.load);
+      delta += pool_load_delta(*state.slot_loads, current_slot, demand.pool, -demand.load);
     }
   }
   return delta;
 }
 
-auto SlotEvaluator::delta_swap_high_load(
-    Span<const int> schedule,
-    const Matrix<SlotLoad>& slot_loads,
-    int exam_1,
-    int exam_2
-) const -> double {
-  const int slot_1 = schedule[exam_1];
-  const int slot_2 = schedule[exam_2];
-  const Span<const PoolDemand> demands_1 = problem_->exam_pool_demands[exam_1];
-  const Span<const PoolDemand> demands_2 = problem_->exam_pool_demands[exam_2];
-  int index_1 = 0;
-  int index_2 = 0;
+auto SlotEvaluator::delta_swap_high_load(SlotScheduleView state, int exam_1, int exam_2) const
+    -> double {
+  const int slot_1 = state.schedule[exam_1];
+  const int slot_2 = state.schedule[exam_2];
   double delta = 0.0;
-
-  while (index_1 < demands_1.size() || index_2 < demands_2.size()) {
-    const int pool_1 =
-        index_1 < demands_1.size() ? demands_1[index_1].pool : problem_->num_room_pools;
-    const int pool_2 =
-        index_2 < demands_2.size() ? demands_2[index_2].pool : problem_->num_room_pools;
-    const int pool = std::min(pool_1, pool_2);
-    const SlotLoad outgoing_load = pool_1 == pool ? demands_1[index_1++].load : SlotLoad{};
-    const SlotLoad incoming_load = pool_2 == pool ? demands_2[index_2++].load : SlotLoad{};
-    const SlotLoad load_delta = incoming_load - outgoing_load;
-    delta += pool_load_delta(slot_loads, slot_1, pool, load_delta);
-    delta += pool_load_delta(slot_loads, slot_2, pool, -load_delta);
-  }
+  for_each_swap_pool_delta(*problem_, exam_1, exam_2, [&](int pool, SlotLoad load_delta) -> bool {
+    delta += pool_load_delta(*state.slot_loads, slot_1, pool, load_delta);
+    delta += pool_load_delta(*state.slot_loads, slot_2, pool, -load_delta);
+    return true;
+  });
   return delta;
 }
 
-auto SlotEvaluator::delta_swap(
-    Span<const int> schedule,
-    const Matrix<SlotLoad>& slot_loads,
-    int exam_1,
-    int exam_2
-) const -> double {
-  const int slot_1 = schedule[exam_1];
-  const int slot_2 = schedule[exam_2];
+auto SlotEvaluator::delta_swap(SlotScheduleView state, int exam_1, int exam_2) const -> double {
+  assert(state.slot_loads != nullptr);
+  const int slot_1 = state.schedule[exam_1];
+  const int slot_2 = state.schedule[exam_2];
   assert(slot_1 >= 0 && slot_2 >= 0);
   if (slot_1 == slot_2) {
     return 0.0;
@@ -308,27 +256,26 @@ auto SlotEvaluator::delta_swap(
 
   // Ignore the partner exam on both sides: their mutual time distance is symmetric and unchanged.
   double delta =
-      delta_single(schedule, {.exam = exam_1, .new_slot = slot_2, .ignore_exam = exam_2})
-      + delta_single(schedule, {.exam = exam_2, .new_slot = slot_1, .ignore_exam = exam_1});
+      delta_single(state.schedule, {.exam = exam_1, .new_slot = slot_2, .ignore_exam = exam_2})
+      + delta_single(state.schedule, {.exam = exam_2, .new_slot = slot_1, .ignore_exam = exam_1});
   if (has_high_load_penalty()) {
-    delta += delta_swap_high_load(schedule, slot_loads, exam_1, exam_2);
+    delta += delta_swap_high_load(state, exam_1, exam_2);
   }
   return delta;
 }
 
 auto SlotEvaluator::evaluate_two_slot_high_load_delta(
-    Span<const int> schedule,
-    const Matrix<SlotLoad>& slot_loads,
+    SlotScheduleView state,
     SymmetricReassignment reassignment,
     TwoSlotLoadScratch scratch
 ) const -> double {
-  const int source_slot = schedule[reassignment.exams[0]];
+  const int source_slot = state.schedule[reassignment.exams[0]];
   const int target_slot = reassignment.new_slots[0];
   int touched_count = 0;
 
   for (int index = 0; index < reassignment.exams.size(); ++index) {
     const int exam = reassignment.exams[index];
-    const int old_slot = schedule[exam];
+    const int old_slot = state.schedule[exam];
     assert(
         (old_slot == source_slot && reassignment.new_slots[index] == target_slot)
         || (old_slot == target_slot && reassignment.new_slots[index] == source_slot)
@@ -348,21 +295,20 @@ auto SlotEvaluator::evaluate_two_slot_high_load_delta(
   for (int index = 0; index < touched_count; ++index) {
     const int pool = scratch.touched_pools[index];
     const SlotLoad load_delta = scratch.pool_deltas[pool];
-    delta += pool_load_delta(slot_loads, target_slot, pool, load_delta);
-    delta += pool_load_delta(slot_loads, source_slot, pool, -load_delta);
+    delta += pool_load_delta(*state.slot_loads, target_slot, pool, load_delta);
+    delta += pool_load_delta(*state.slot_loads, source_slot, pool, -load_delta);
   }
   return delta;
 }
 
 auto SlotEvaluator::delta_symmetric_high_load(
-    Span<const int> schedule,
-    const Matrix<SlotLoad>& slot_loads,
+    SlotScheduleView state,
     SymmetricReassignment reassignment
 ) const -> double {
   if (!has_high_load_penalty() || reassignment.exams.empty()) {
     return 0.0;
   }
-  const int source_slot = schedule[reassignment.exams[0]];
+  const int source_slot = state.schedule[reassignment.exams[0]];
   const int target_slot = reassignment.new_slots[0];
   if (source_slot == target_slot) {
     return 0.0;
@@ -373,8 +319,7 @@ auto SlotEvaluator::delta_symmetric_high_load(
     std::array<uint8_t, std::size_t(INLINE_POOL_CAPACITY)> pool_touched{};
     std::array<int, std::size_t(INLINE_POOL_CAPACITY)> touched_pools{};
     return evaluate_two_slot_high_load_delta(
-        schedule,
-        slot_loads,
+        state,
         reassignment,
         {
             .pool_deltas = Span<SlotLoad>(pool_deltas.data(), num_pools),
@@ -387,8 +332,7 @@ auto SlotEvaluator::delta_symmetric_high_load(
   Vector<uint8_t> pool_touched(num_pools, 0);
   Vector<int> touched_pools(num_pools, 0);
   return evaluate_two_slot_high_load_delta(
-      schedule,
-      slot_loads,
+      state,
       reassignment,
       {
           .pool_deltas = pool_deltas,
@@ -399,15 +343,15 @@ auto SlotEvaluator::delta_symmetric_high_load(
 }
 
 auto SlotEvaluator::delta_symmetric_reassignments(
-    Span<const int> schedule,
-    const Matrix<SlotLoad>& slot_loads,
+    SlotScheduleView state,
     SymmetricReassignment reassignment
 ) const -> double {
+  assert(state.slot_loads != nullptr);
   assert(reassignment.exams.size() == reassignment.new_slots.size());
   double delta = 0.0;
   for (int index = 0; index < reassignment.exams.size(); ++index) {
     const int exam = reassignment.exams[index];
-    const int old_slot = schedule[exam];
+    const int old_slot = state.schedule[exam];
     const int new_slot = reassignment.new_slots[index];
     const Span<const int> conflict_exams = problem_->conflicts_csr[exam].indices;
     const Span<const double> weights = conflict_weights_[exam];
@@ -417,7 +361,7 @@ auto SlotEvaluator::delta_symmetric_reassignments(
       if (reassignment.in_subset[neighbor] != 0) {
         continue;
       }
-      const int neighbor_slot = schedule[neighbor];
+      const int neighbor_slot = state.schedule[neighbor];
       if (neighbor_slot == -1) {
         continue;
       }
@@ -426,7 +370,32 @@ auto SlotEvaluator::delta_symmetric_reassignments(
                   - proximity_penalties_[old_slot, neighbor_slot]);
     }
   }
-  return delta + delta_symmetric_high_load(schedule, slot_loads, reassignment);
+  return delta + delta_symmetric_high_load(state, reassignment);
+}
+
+void SlotEvaluator::diagnose_conflicts_and_proximity(
+    Span<const int> schedule,
+    ScheduleDiagnostics& diagnostics
+) const {
+  for (int exam : problem_->exams()) {
+    const int slot = schedule[exam];
+    const auto [conflict_exams, shared_counts] = problem_->conflicts_csr[exam];
+    const Span<const double> weights = conflict_weights_[exam];
+    for (int neighbor_index = 0; neighbor_index < conflict_exams.size(); ++neighbor_index) {
+      const int neighbor = conflict_exams[neighbor_index];
+      if (neighbor <= exam) {
+        continue;
+      }
+      const int neighbor_slot = schedule[neighbor];
+      if (slot == neighbor_slot) {
+        diagnostics.student_conflicts += shared_counts[neighbor_index];
+        ++diagnostics.student_conflict_pairs;
+      } else {
+        diagnostics.proximity_penalty +=
+            weights[neighbor_index] * proximity_penalties_[slot, neighbor_slot];
+      }
+    }
+  }
 }
 
 void SlotEvaluator::diagnose_pool_loads(
@@ -474,7 +443,7 @@ auto diagnose_schedule(
   }
 
   const SlotEvaluator evaluator(problem, params);
-  diagnose_conflicts_and_proximity(problem, evaluator, schedule, diagnostics);
+  evaluator.diagnose_conflicts_and_proximity(schedule, diagnostics);
   evaluator.diagnose_pool_loads(schedule, diagnostics);
   return diagnostics;
 }

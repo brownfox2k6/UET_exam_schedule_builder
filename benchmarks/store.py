@@ -199,6 +199,21 @@ def _require_matching_field(
         )
 
 
+def _parse_record_line(
+    stripped_line: str,
+    *,
+    output_path: Path,
+    line_number: int,
+) -> BenchmarkRecord:
+    try:
+        parsed = json.loads(stripped_line)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"Invalid JSON at {output_path}:{line_number}: {error}") from error
+    if not isinstance(parsed, Mapping):
+        raise ValueError(f"Expected JSON object at {output_path}:{line_number}")
+    return BenchmarkRecord.from_dict(parsed)
+
+
 def _verify_resume_compatibility(
     record: BenchmarkRecord,
     *,
@@ -208,7 +223,13 @@ def _verify_resume_compatibility(
     line_number: int,
     output_path: Path,
 ) -> None:
-    for field_name, current_value in expected_budget.items():
+    for field_name in sorted(set(expected_budget.keys()) | set(record.budget.keys())):
+        if field_name not in expected_budget:
+            raise ValueError(
+                f"Cannot resume {output_path}: record at line {line_number} has unexpected "
+                f"budget key {field_name!r}={record.budget[field_name]!r}"
+            )
+        current_value = expected_budget[field_name]
         existing_value = record.budget.get(field_name)
         if field_name == "stage_1a_time_fraction" and existing_value is None:
             continue
@@ -228,7 +249,15 @@ def _verify_resume_compatibility(
     )
     high_load_active = _is_positive_number(active_weight) or _is_positive_number(existing_weight)
 
-    for field_name, current_value in expected_evaluation_params.items():
+    for field_name in sorted(
+        set(expected_evaluation_params.keys()) | set(existing_evaluation_params.keys())
+    ):
+        if field_name not in expected_evaluation_params:
+            raise ValueError(
+                f"Cannot resume {output_path}: record at line {line_number} has unexpected "
+                f"evaluation_params key {field_name!r}={existing_evaluation_params[field_name]!r}"
+            )
+        current_value = expected_evaluation_params[field_name]
         if field_name == "penalty_decay_base" and field_name not in existing_evaluation_params:
             continue
         if field_name == "high_load_threshold" and not high_load_active:
@@ -274,15 +303,13 @@ class BenchmarkStore:
                 stripped = raw_line.strip()
                 if not stripped:
                     continue
-                try:
-                    parsed = json.loads(stripped)
-                except json.JSONDecodeError as error:
-                    raise ValueError(
-                        f"Invalid JSON at {self._path}:{line_number}: {error}"
-                    ) from error
-                if not isinstance(parsed, Mapping):
-                    raise ValueError(f"Expected JSON object at {self._path}:{line_number}")
-                records.append(BenchmarkRecord.from_dict(parsed))
+                records.append(
+                    _parse_record_line(
+                        stripped,
+                        output_path=self._path,
+                        line_number=line_number,
+                    )
+                )
         return records
 
     def prepare_resume(
@@ -322,11 +349,12 @@ class BenchmarkStore:
                 continue
             line_number = index + 1
             try:
-                parsed = json.loads(stripped)
-                if not isinstance(parsed, Mapping):
-                    raise ValueError(f"Expected JSON object at {self._path}:{line_number}")
-                record = BenchmarkRecord.from_dict(parsed)
-            except (json.JSONDecodeError, ValueError) as error:
+                record = _parse_record_line(
+                    stripped,
+                    output_path=self._path,
+                    line_number=line_number,
+                )
+            except ValueError as error:
                 if index == last_non_empty_index:
                     repaired_truncated_tail = True
                     break
@@ -364,23 +392,11 @@ class BenchmarkStore:
         )
 
 
-def append_benchmark_record(path: Path, record: BenchmarkRecord) -> None:
-    """Append a single BenchmarkRecord as one strict JSON line to an append-only JSONL file."""
-    BenchmarkStore(path).append(record)
-
-
-def load_benchmark_records(path: Path) -> list[BenchmarkRecord]:
-    """Load all BenchmarkRecord entries from a JSONL file."""
-    return BenchmarkStore(path).load()
-
-
 __all__ = [
     "DEFAULT_RESULTS_DIRECTORY",
     "BenchmarkRecord",
     "BenchmarkStore",
     "ResumeState",
     "RunKey",
-    "append_benchmark_record",
-    "load_benchmark_records",
     "validate_seed",
 ]

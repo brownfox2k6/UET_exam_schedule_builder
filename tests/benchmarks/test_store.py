@@ -8,12 +8,7 @@ from typing import Any
 
 import pytest
 
-from benchmarks.store import (
-    BenchmarkRecord,
-    BenchmarkStore,
-    append_benchmark_record,
-    load_benchmark_records,
-)
+from benchmarks.store import BenchmarkRecord, BenchmarkStore
 
 _DEFAULT_EVALUATION_PARAMS: dict[str, Any] = {
     "penalty_decay_base": 2.0,
@@ -67,10 +62,9 @@ def test_store_append_and_load_round_trip(tmp_path: Path):
     second = _make_record(algorithm_name="ACO+SA", base_seed=2)
 
     store.append(first)
-    append_benchmark_record(output_path, second)
+    store.append(second)
 
     assert store.load() == [first, second]
-    assert load_benchmark_records(output_path) == [first, second]
 
 
 def test_store_rejects_directory_path(tmp_path: Path):
@@ -286,6 +280,42 @@ def test_prepare_resume_enforces_active_high_load_threshold_hybrid_fraction_and_
     with pytest.raises(ValueError, match="high_load_penalty_weight"):
         malformed_store.prepare_resume(
             expected_budget=hybrid_budget,
+            expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
+            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
+        )
+
+
+def test_prepare_resume_rejects_unexpected_obsolete_or_renamed_keys_in_existing_records(
+    tmp_path: Path,
+):
+    expected_budget = {
+        "stage_1_time_limit": 10.0,
+        "stage_1a_time_fraction": 0.5,
+        "run_stage_2": False,
+        "enforce_single_thread": True,
+    }
+
+    # Unexpected/obsolete key in record.budget (including None value) must be rejected.
+    obsolete_budget_store = BenchmarkStore(tmp_path / "obsolete_budget.jsonl")
+    obsolete_budget_store.append(_make_record(budget={**expected_budget, "legacy_timeout": None}))
+    with pytest.raises(ValueError, match="unexpected budget key 'legacy_timeout'"):
+        obsolete_budget_store.prepare_resume(
+            expected_budget=expected_budget,
+            expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
+            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
+        )
+
+    # Unexpected/renamed key in record.evaluation_params must be rejected.
+    obsolete_evaluation_store = BenchmarkStore(tmp_path / "obsolete_evaluation.jsonl")
+    obsolete_evaluation_store.append(
+        _make_record(
+            budget=expected_budget,
+            evaluation_params={**_DEFAULT_EVALUATION_PARAMS, "renamed_weight": 1.0},
+        )
+    )
+    with pytest.raises(ValueError, match="unexpected evaluation_params key 'renamed_weight'"):
+        obsolete_evaluation_store.prepare_resume(
+            expected_budget=expected_budget,
             expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
             default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
         )

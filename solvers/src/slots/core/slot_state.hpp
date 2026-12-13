@@ -80,6 +80,7 @@ public:
   [[nodiscard]] auto delta_penalty(int exam, int new_slot) const -> double;
 
   [[nodiscard]] auto can_swap(int exam_1, int exam_2) const -> bool;
+
   [[nodiscard]] auto delta_swap(int exam_1, int exam_2) const -> double;
 
   /** Total Stage-1 penalty change of a two-slot symmetric reassignment. */
@@ -91,6 +92,9 @@ public:
   void apply_reassignments(Span<const ExamTransition> transitions, double precomputed_delta);
 
 private:
+  [[nodiscard]] auto schedule_view() const noexcept -> evaluation::SlotScheduleView {
+    return {.schedule = assigned_slots_, .slot_loads = &slot_loads_};
+  }
   [[nodiscard]] auto can_assign(int exam, int slot) const -> bool;
   void update_slot_tightness(int slot, int pool, SlotLoad previous_load, SlotLoad new_load);
   void place_exam(int exam, int slot);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <ranges>
 #include <string>
@@ -9,6 +10,7 @@
 #include "utils/csr_matrix.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/matrix.hpp"
+#include "utils/span.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp {
@@ -168,5 +170,33 @@ struct ProblemData {
   // Returns section indices belonging to the given `exam`
   [[nodiscard]] auto sections_of_exam(int exam) const noexcept -> std::ranges::iota_view<int, int>;
 };  // struct ProblemData
+
+/**
+ * Visits each room pool touched by swapping `exam_1` and `exam_2`, passing the pool index and net
+ * load delta applied to `exam_1`'s slot (`incoming - outgoing`). Stops early if `callback` returns
+ * `false`.
+ */
+template <typename Callback>
+auto for_each_swap_pool_delta(const ProblemData& problem, int exam_1, int exam_2, Callback callback)
+    -> bool {
+  const Span<const PoolDemand> demands_1 = problem.exam_pool_demands[exam_1];
+  const Span<const PoolDemand> demands_2 = problem.exam_pool_demands[exam_2];
+  int index_1 = 0;
+  int index_2 = 0;
+
+  while (index_1 < demands_1.size() || index_2 < demands_2.size()) {
+    const int pool_1 =
+        index_1 < demands_1.size() ? demands_1[index_1].pool : problem.num_room_pools;
+    const int pool_2 =
+        index_2 < demands_2.size() ? demands_2[index_2].pool : problem.num_room_pools;
+    const int pool = std::min(pool_1, pool_2);
+    const SlotLoad outgoing_load = pool_1 == pool ? demands_1[index_1++].load : SlotLoad{};
+    const SlotLoad incoming_load = pool_2 == pool ? demands_2[index_2++].load : SlotLoad{};
+    if (!callback(pool, incoming_load - outgoing_load)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 }  // namespace cetp

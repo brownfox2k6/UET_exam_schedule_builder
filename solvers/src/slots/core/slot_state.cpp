@@ -23,29 +23,6 @@ auto compute_pool_max_demands(const ProblemData& problem) -> Vector<SlotLoad> {
   return max_demands;
 }
 
-template <typename Callback>
-auto for_each_swap_pool_delta(const ProblemData& problem, int exam_1, int exam_2, Callback callback)
-    -> bool {
-  const Span<const PoolDemand> demands_1 = problem.exam_pool_demands[exam_1];
-  const Span<const PoolDemand> demands_2 = problem.exam_pool_demands[exam_2];
-  int index_1 = 0;
-  int index_2 = 0;
-
-  while (index_1 < demands_1.size() || index_2 < demands_2.size()) {
-    const int pool_1 =
-        index_1 < demands_1.size() ? demands_1[index_1].pool : problem.num_room_pools;
-    const int pool_2 =
-        index_2 < demands_2.size() ? demands_2[index_2].pool : problem.num_room_pools;
-    const int pool = std::min(pool_1, pool_2);
-    const SlotLoad outgoing_load = pool_1 == pool ? demands_1[index_1++].load : SlotLoad{};
-    const SlotLoad incoming_load = pool_2 == pool ? demands_2[index_2++].load : SlotLoad{};
-    if (!callback(pool, incoming_load - outgoing_load)) {
-      return false;
-    }
-  }
-  return true;
-}
-
 }  // namespace
 
 SlotState::SlotState(const evaluation::SlotEvaluator& evaluator)
@@ -85,7 +62,7 @@ void SlotState::load(const Vector<int>& schedule) {
   for (int exam : problem_->exams()) {
     place_exam(exam, schedule[exam]);
   }
-  penalty_ = evaluator_->evaluate_schedule(assigned_slots_, slot_loads_);
+  penalty_ = evaluator_->evaluate_schedule(schedule_view());
 }
 
 void SlotState::update_slot_tightness(
@@ -158,7 +135,7 @@ void SlotState::collect_feasible_slots(int exam, Vector<int>& feasible_slots) co
 }
 
 auto SlotState::delta_penalty(int exam, int new_slot) const -> double {
-  return evaluator_->delta_move(assigned_slots_, slot_loads_, exam, new_slot);
+  return evaluator_->delta_move(schedule_view(), exam, new_slot);
 }
 
 auto SlotState::can_swap_capacity(int exam_1, int exam_2) const -> bool {
@@ -194,12 +171,12 @@ auto SlotState::can_swap(int exam_1, int exam_2) const -> bool {
 }
 
 auto SlotState::delta_swap(int exam_1, int exam_2) const -> double {
-  return evaluator_->delta_swap(assigned_slots_, slot_loads_, exam_1, exam_2);
+  return evaluator_->delta_swap(schedule_view(), exam_1, exam_2);
 }
 
 auto SlotState::delta_symmetric_reassignments(evaluation::SymmetricReassignment reassignment) const
     -> double {
-  return evaluator_->delta_symmetric_reassignments(assigned_slots_, slot_loads_, reassignment);
+  return evaluator_->delta_symmetric_reassignments(schedule_view(), reassignment);
 }
 
 void SlotState::apply_reassignments(
@@ -221,7 +198,7 @@ void SlotState::record_penalty_delta(double delta) {
   penalty_ += delta;
   if (++mutation_count_ == RECOMPUTE_PENALTY_INTERVAL) {
     mutation_count_ = 0;
-    penalty_ = evaluator_->evaluate_schedule(assigned_slots_, slot_loads_);
+    penalty_ = evaluator_->evaluate_schedule(schedule_view());
   }
 }
 

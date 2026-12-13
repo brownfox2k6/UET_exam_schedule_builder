@@ -16,12 +16,11 @@ from benchmarks.store import (
     DEFAULT_RESULTS_DIRECTORY,
     BenchmarkRecord,
     BenchmarkStore,
-    append_benchmark_record,
-    load_benchmark_records,
     validate_seed,
 )
 from benchmarks.synthetic import SyntheticInstance
 from benchmarks.uet_dataset import OfficialBaseline, UetDataset
+from solvers.pipeline import validate_split_stage_1_budget, validate_stage_1a_time_fraction
 
 DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION = 0.5
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -140,7 +139,7 @@ def build_standard_algorithms(
     time_budgeted: bool = True,
 ) -> tuple[AlgorithmConfig, ...]:
     """Return the standard pure and hybrid Stage-1 algorithm suite for thesis benchmarks."""
-    _validate_time_fraction(stage_1a_time_fraction)
+    validate_stage_1a_time_fraction(stage_1a_time_fraction)
     tabu_iterations = None if time_budgeted else 500
     trajectory_iterations = None if time_budgeted else 10000
     ant_colony_iterations = None if time_budgeted else 100
@@ -246,18 +245,6 @@ def resolve_git_commit(repository_directory: Path | None = None) -> str | None:
     return commit_sha if commit_sha else None
 
 
-def _validate_time_fraction(fraction: Any) -> float:
-    if (
-        isinstance(fraction, bool)
-        or not isinstance(fraction, (int, float))
-        or not math.isfinite(fraction)
-        or fraction <= 0.0
-        or fraction >= 1.0
-    ):
-        raise ValueError(f"stage_1a_time_fraction must lie in (0.0, 1.0), got {fraction!r}")
-    return float(fraction)
-
-
 def _requires_time_limit(algorithm: AlgorithmConfig) -> bool:
     if (
         isinstance(algorithm.constructor, solvers.AntColonyOptimization)
@@ -287,12 +274,12 @@ def _validate_algorithm_config(algorithm: AlgorithmConfig, run_config: Benchmark
             "algorithm.improver must be a Stage-1b improver config or None, "
             f"got {type(algorithm.improver).__name__}"
         )
-    if algorithm.stage_1a_time_fraction is not None:
-        _validate_time_fraction(algorithm.stage_1a_time_fraction)
-        if algorithm.improver is None:
-            raise ValueError("stage_1a_time_fraction requires an improver config")
-        if run_config.stage_1_time_limit is None:
-            raise ValueError("stage_1a_time_fraction requires a finite stage_1_time_limit")
+    validate_split_stage_1_budget(
+        stage_1a_time_fraction=algorithm.stage_1a_time_fraction,
+        has_improver=algorithm.improver is not None,
+        has_improver_budget=False,
+        has_time_limit=run_config.stage_1_time_limit is not None,
+    )
     if run_config.stage_1_time_limit is None and _requires_time_limit(algorithm):
         raise ValueError(
             f"Algorithm {algorithm.name!r} has unbounded iterations and requires a finite "
@@ -368,6 +355,19 @@ def _verify_feasible_stage_1(
         )
 
 
+def _resolve_target_store(
+    output_path: Path | None,
+    store: BenchmarkStore | None,
+) -> BenchmarkStore | None:
+    if output_path is not None and store is not None:
+        raise ValueError("Pass either output_path or store, not both")
+    if store is not None:
+        return store
+    if output_path is not None:
+        return BenchmarkStore(output_path)
+    return None
+
+
 def run_benchmark_run(
     instance: BenchmarkInstance,
     algorithm: AlgorithmConfig,
@@ -375,6 +375,7 @@ def run_benchmark_run(
     base_seed: int = 42,
     run_config: BenchmarkRunConfig | None = None,
     output_path: Path | None = None,
+    store: BenchmarkStore | None = None,
     git_commit: str | None = None,
 ) -> BenchmarkRecord:
     """Execute one (instance, algorithm, seed) benchmark run, verify it, and optionally persist."""
@@ -382,6 +383,7 @@ def run_benchmark_run(
     config = run_config if run_config is not None else BenchmarkRunConfig()
     _validate_run_config(config)
     _validate_algorithm_config(algorithm, config)
+    target_store = _resolve_target_store(output_path, store)
 
     constructor_snapshot = copy.copy(algorithm.constructor)
     improver_snapshot = copy.copy(algorithm.improver) if algorithm.improver is not None else None
@@ -456,8 +458,8 @@ def run_benchmark_run(
         stage_2=room_assignment.to_dict() if room_assignment is not None else None,
     )
 
-    if output_path is not None:
-        BenchmarkStore(output_path).append(record)
+    if target_store is not None:
+        target_store.append(record)
 
     return record
 
@@ -469,6 +471,7 @@ def run_benchmark_suite(
     *,
     run_config: BenchmarkRunConfig | None = None,
     output_path: Path | None = None,
+    store: BenchmarkStore | None = None,
 ) -> list[BenchmarkRecord]:
     """Run all (instance, algorithm, seed) combinations and persist each record as it finishes."""
     if not instances:
@@ -483,6 +486,7 @@ def run_benchmark_suite(
     validated_seeds = [validate_seed(seed) for seed in seeds]
     for algorithm in algorithms:
         _validate_algorithm_config(algorithm, config)
+    target_store = _resolve_target_store(output_path, store)
 
     commit_sha = resolve_git_commit()
     records: list[BenchmarkRecord] = []
@@ -494,7 +498,7 @@ def run_benchmark_suite(
                     algorithm,
                     base_seed=seed,
                     run_config=config,
-                    output_path=output_path,
+                    store=target_store,
                     git_commit=commit_sha,
                 )
                 records.append(record)
@@ -508,9 +512,7 @@ __all__ = [
     "BenchmarkInstance",
     "BenchmarkRecord",
     "BenchmarkRunConfig",
-    "append_benchmark_record",
     "build_standard_algorithms",
-    "load_benchmark_records",
     "resolve_git_commit",
     "run_benchmark_run",
     "run_benchmark_suite",

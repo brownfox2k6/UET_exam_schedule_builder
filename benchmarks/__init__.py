@@ -7,7 +7,6 @@ from benchmarks.cli import (
     build_argument_parser,
     get_benchmark_preset,
     main,
-    prepare_resume_state,
     run_cli,
 )
 from benchmarks.runner import (
@@ -26,8 +25,6 @@ from benchmarks.store import (
     BenchmarkStore,
     ResumeState,
     RunKey,
-    append_benchmark_record,
-    load_benchmark_records,
 )
 from benchmarks.synthetic import (
     SYNTHETIC_TIERS,
@@ -73,17 +70,14 @@ __all__ = [
     "SyntheticTier",
     "UetDataset",
     "UetDatasetMetadata",
-    "append_benchmark_record",
     "build_argument_parser",
     "build_standard_algorithms",
     "evaluate_official_baseline",
     "generate_synthetic_instance",
     "get_benchmark_preset",
     "get_synthetic_tier_config",
-    "load_benchmark_records",
     "load_uet_dataset",
     "main",
-    "prepare_resume_state",
     "resolve_git_commit",
     "run_benchmark_run",
     "run_benchmark_suite",
