@@ -175,9 +175,7 @@ class SuiteCompletedEvent:
     elapsed_seconds: float
 
 
-BenchmarkSuiteEvent = (
-    SuitePreparedEvent | RunStartedEvent | RunCompletedEvent | SuiteCompletedEvent
-)
+BenchmarkSuiteEvent = SuitePreparedEvent | RunStartedEvent | RunCompletedEvent | SuiteCompletedEvent
 SuiteProgressCallback = Callable[[BenchmarkSuiteEvent], None]
 
 
@@ -528,9 +526,7 @@ def _build_expected_budget_resolver(
     def resolve_expected_budget(record: BenchmarkRecord) -> Mapping[str, Any]:
         algorithm_name = record.algorithm.get("name")
         matching_algorithm = (
-            algorithms_by_name.get(algorithm_name)
-            if isinstance(algorithm_name, str)
-            else None
+            algorithms_by_name.get(algorithm_name) if isinstance(algorithm_name, str) else None
         )
         expected_fraction = (
             matching_algorithm.stage_1a_time_fraction

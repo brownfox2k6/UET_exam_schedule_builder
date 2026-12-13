@@ -46,7 +46,11 @@ public:
   }
   [[nodiscard]] auto assigned_slot(int exam) const noexcept -> int { return assigned_slots_[exam]; }
   [[nodiscard]] auto penalty() const noexcept -> double { return penalty_; }
-  void sync_penalty(double exact_penalty) noexcept { penalty_ = exact_penalty; }
+  /**
+   * Evaluates the exact Stage-1 penalty via zero-allocation `SlotScheduleView`, updates internal
+   * penalty state, resets `mutation_count_` to 0, and returns the exact total penalty.
+   */
+  auto recompute_exact_penalty() -> double;
 
   [[nodiscard]] auto conflict_free_slots(int exam) const -> Span<const int> {
     return available_slots_by_exam_[exam];

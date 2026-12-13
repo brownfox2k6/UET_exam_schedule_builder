@@ -559,8 +559,7 @@ def test_run_benchmark_suite_resume_skips_completed_and_handles_no_op(tmp_path: 
     assert len(all_records) == 4
     assert all_records[0] == initial_records[0]
     actual_keys = {
-        (record.instance_name, record.algorithm["name"], record.base_seed)
-        for record in all_records
+        (record.instance_name, record.algorithm["name"], record.base_seed) for record in all_records
     }
     assert actual_keys == {
         ("fixture_small", "DSATUR", 1),

@@ -7,7 +7,6 @@
 #include <optional>
 #include <utility>
 
-#include "evaluation/slot_evaluator.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/slot_result.hpp"
 #include "slots/core/slot_state.hpp"
@@ -43,14 +42,12 @@ public:
   }
 
   SearchRun(
-      const evaluation::SlotEvaluator& evaluator,
       const SearchBudget& budget,
       const SlotProgressCallback& callback,
       PollingOptions polling = {}
   )
       : clock_(budget),
         callback_(&callback),
-        evaluator_(&evaluator),
         polling_(polling) {
     assert(polling_.clock_check_mask >= 0);
     assert((polling_.clock_check_mask & (polling_.clock_check_mask + 1)) == 0);
@@ -58,24 +55,7 @@ public:
     assert((polling_.callback_poll_mask & (polling_.callback_poll_mask + 1)) == 0);
   }
 
-  SearchRun(
-      const evaluation::SlotEvaluator&&,
-      const SearchBudget&,
-      const SlotProgressCallback&,
-      PollingOptions = {}
-  ) = delete;
-  SearchRun(
-      const evaluation::SlotEvaluator&,
-      const SearchBudget&,
-      const SlotProgressCallback&&,
-      PollingOptions = {}
-  ) = delete;
-  SearchRun(
-      const evaluation::SlotEvaluator&&,
-      const SearchBudget&,
-      const SlotProgressCallback&&,
-      PollingOptions = {}
-  ) = delete;
+  SearchRun(const SearchBudget&, const SlotProgressCallback&&, PollingOptions = {}) = delete;
 
   [[nodiscard]] auto clock() const noexcept -> const SearchClock& { return clock_; }
   [[nodiscard]] auto best_schedule() const noexcept -> const Vector<int>& { return best_schedule_; }
@@ -130,8 +110,7 @@ public:
 
   /** Records the initial schedule before search begins and syncs exact penalty on `state`. */
   void record_initial(SlotState& state) {
-    const double exact_penalty = evaluator_->evaluate_schedule(state.assigned_slots());
-    state.sync_penalty(exact_penalty);
+    const double exact_penalty = state.recompute_exact_penalty();
     best_schedule_ = state.assigned_slots();
     best_penalty_ = exact_penalty;
     history_.push_back({.elapsed_seconds = clock_.elapsed_seconds(), .penalty = best_penalty_});
@@ -139,7 +118,7 @@ public:
 
   /**
    * Evaluates a feasible candidate state against the current incumbent.
-   * Recomputes exact penalty via `evaluator_` and synchronizes `state` to prevent drift.
+   * Resynchronizes `state` via `SlotState::recompute_exact_penalty()` to prevent drift.
    */
   auto record_candidate(SlotState& state) -> bool {
     const bool is_first_incumbent = !has_incumbent();
@@ -147,8 +126,7 @@ public:
     if (!is_first_incumbent && state.penalty() >= best_penalty_ - tolerance) {
       return false;
     }
-    const double exact_penalty = evaluator_->evaluate_schedule(state.assigned_slots());
-    state.sync_penalty(exact_penalty);
+    const double exact_penalty = state.recompute_exact_penalty();
     if (!is_first_incumbent && exact_penalty >= best_penalty_ - tolerance) {
       return false;
     }
@@ -189,7 +167,6 @@ public:
 private:
   SearchClock clock_;
   const SlotProgressCallback* callback_ = nullptr;
-  const evaluation::SlotEvaluator* evaluator_ = nullptr;
   PollingOptions polling_;
 
   Vector<int> best_schedule_;

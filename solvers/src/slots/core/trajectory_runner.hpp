@@ -72,7 +72,7 @@ template <
   state.load(schedule);
   NeighborhoodSampler sampler(problem);
   std::mt19937 random_engine = make_random_engine(base_seed);
-  SearchRun run(evaluator, budget, callback, polling);
+  SearchRun run(budget, callback, polling);
   run.record_initial(state);
 
   std::forward<SearchFunction>(execute_search)(state, sampler, random_engine, run);

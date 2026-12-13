@@ -255,7 +255,7 @@ auto solve(
       params.num_iterations().has_value(), budget, bool(callback), "ACO.num_iterations"
   );
   const evaluation::SlotEvaluator evaluator(problem, evaluation_params);
-  SearchRun run(evaluator, budget, callback);
+  SearchRun run(budget, callback);
   return AntColony(evaluator, params, base_seed).run(run);
 }
 

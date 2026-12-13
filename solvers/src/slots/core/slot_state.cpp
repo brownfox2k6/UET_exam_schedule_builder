@@ -62,7 +62,7 @@ void SlotState::load(const Vector<int>& schedule) {
   for (int exam : problem_->exams()) {
     place_exam(exam, schedule[exam]);
   }
-  penalty_ = evaluator_->evaluate_schedule(schedule_view());
+  recompute_exact_penalty();
 }
 
 void SlotState::update_slot_tightness(
@@ -194,11 +194,16 @@ void SlotState::apply_reassignments(
   record_penalty_delta(precomputed_delta);
 }
 
+auto SlotState::recompute_exact_penalty() -> double {
+  mutation_count_ = 0;
+  penalty_ = evaluator_->evaluate_schedule(schedule_view());
+  return penalty_;
+}
+
 void SlotState::record_penalty_delta(double delta) {
   penalty_ += delta;
   if (++mutation_count_ == RECOMPUTE_PENALTY_INTERVAL) {
-    mutation_count_ = 0;
-    penalty_ = evaluator_->evaluate_schedule(schedule_view());
+    recompute_exact_penalty();
   }
 }
 
