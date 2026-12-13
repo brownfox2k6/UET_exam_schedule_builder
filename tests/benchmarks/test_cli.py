@@ -10,11 +10,12 @@ import solvers
 from benchmarks.cli import (
     BENCHMARK_PRESETS,
     _format_run_completion,
+    build_argument_parser,
     get_benchmark_preset,
     main,
     run_cli,
 )
-from benchmarks.runner import BenchmarkRecord, BenchmarkRunConfig
+from benchmarks.runner import BenchmarkRecord
 from benchmarks.store import BenchmarkStore
 
 
@@ -259,15 +260,22 @@ def test_resume_rejects_mismatched_budget_and_mid_file_corruption(tmp_path: Path
     corrupt_path = tmp_path / "mid_corrupt.jsonl"
     valid_line = output_path.read_text(encoding="utf-8").splitlines()[0]
     corrupt_path.write_text(f"{{corrupt\n{valid_line}\n", encoding="utf-8")
-    default_evaluation_params = solvers.EvaluationParams().to_dict()
     with pytest.raises(ValueError, match="Corrupt non-final JSONL record"):
-        BenchmarkStore(corrupt_path).prepare_resume(
-            expected_budget=BenchmarkRunConfig(
-                stage_1_time_limit=0.2,
-                run_stage_2=False,
-            ).to_budget_dict(stage_1a_time_fraction=None),
-            expected_evaluation_params=default_evaluation_params,
-            default_evaluation_params=default_evaluation_params,
+        run_cli(
+            [
+                "--preset",
+                "uet-242-1",
+                "--algorithms",
+                "DSATUR",
+                "--seeds",
+                "1",
+                "--time-limit",
+                "0.2",
+                "--skip-stage2",
+                "--output",
+                str(corrupt_path),
+                "--resume",
+            ]
         )
 
 
@@ -593,3 +601,14 @@ def test_cli_high_load_flags_banner_serialization_and_resume_guard(
                 "--resume",
             ]
         )
+
+
+def test_cli_evaluation_defaults_match_cpp_evaluation_params():
+    default_evaluation = solvers.EvaluationParams()
+    parsed = build_argument_parser().parse_args([])
+    assert parsed.max_penalty_days == default_evaluation.max_penalty_days
+    assert parsed.high_load_weight == default_evaluation.high_load_penalty_weight
+    assert parsed.high_load_threshold == default_evaluation.high_load_threshold
+
+    with pytest.raises(ValueError, match="must specify at least one algorithm name"):
+        run_cli(["--algorithms", " , "])

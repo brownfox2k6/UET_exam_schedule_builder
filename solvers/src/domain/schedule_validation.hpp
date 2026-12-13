@@ -16,10 +16,6 @@ struct Stage1FeasibilityReport {
   int infeasible_slot_assignments = 0;
 };
 
-/** Aggregates per-slot, per-room-pool demands across all assigned exams (`slot >= 0`). */
-[[nodiscard]] auto build_slot_loads(const ProblemData& problem, Span<const int> schedule)
-    -> Matrix<SlotLoad>;
-
 /** Checks a complete schedule against slot-length, feasible-slot, and student-conflict rules. */
 void validate_slot_conflicts(const ProblemData& problem, const Vector<int>& schedule);
 

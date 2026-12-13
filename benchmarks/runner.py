@@ -10,24 +10,45 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any
 
 import solvers
 from benchmarks.store import (
     DEFAULT_RESULTS_DIRECTORY,
     BenchmarkRecord,
     BenchmarkStore,
-    ResumeState,
     validate_seed,
 )
 from benchmarks.synthetic import SyntheticInstance
 from benchmarks.uet_dataset import OfficialBaseline, UetDataset
-from solvers.pipeline import validate_split_stage_1_budget, validate_stage_1a_time_fraction
 
 DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION = 0.5
+STANDARD_ALGORITHM_NAMES: tuple[str, ...] = (
+    "DSATUR",
+    "DSATUR+LS",
+    "DSATUR+TS",
+    "DSATUR+SA",
+    "DSATUR+LAHC",
+    "DSATUR+GD",
+    "ACO",
+    "ACO+LS",
+    "ACO+TS",
+    "ACO+SA",
+)
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 _PENALTY_RELATIVE_TOLERANCE = 1e-9
 _PENALTY_ABSOLUTE_TOLERANCE = 1e-9
+
+RunKey = tuple[str, str, int]
+
+
+@dataclass(frozen=True, slots=True)
+class ResumeState:
+    """Summary of completed runs recovered from an existing JSONL output file."""
+
+    completed_keys: frozenset[RunKey]
+    existing_record_count: int
+    repaired_truncated_tail: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,7 +206,7 @@ def build_standard_algorithms(
     time_budgeted: bool = True,
 ) -> tuple[AlgorithmConfig, ...]:
     """Return the standard pure and hybrid Stage-1 algorithm suite for thesis benchmarks."""
-    validate_stage_1a_time_fraction(stage_1a_time_fraction)
+    solvers.validate_stage_1a_time_fraction(stage_1a_time_fraction)
     tabu_iterations = None if time_budgeted else 500
     trajectory_iterations = None if time_budgeted else 10000
     ant_colony_iterations = None if time_budgeted else 100
@@ -270,6 +291,36 @@ def build_standard_algorithms(
     )
 
 
+def select_standard_algorithms(
+    selected_names: Sequence[str],
+    *,
+    stage_1a_time_fraction: float = DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
+    time_budgeted: bool = True,
+) -> tuple[AlgorithmConfig, ...]:
+    """Validate, deduplicate, and return standard AlgorithmConfig entries for selected names."""
+    if not selected_names:
+        raise ValueError("selected_names must specify at least one algorithm name")
+    catalog = {
+        algorithm.name: algorithm
+        for algorithm in build_standard_algorithms(
+            stage_1a_time_fraction=stage_1a_time_fraction,
+            time_budgeted=time_budgeted,
+        )
+    }
+    unknown = [name for name in selected_names if name not in catalog]
+    if unknown:
+        valid_names = ", ".join(catalog)
+        raise ValueError(f"Unknown algorithm name(s) {unknown}; expected subset of [{valid_names}]")
+
+    deduplicated: list[AlgorithmConfig] = []
+    seen: set[str] = set()
+    for name in selected_names:
+        if name not in seen:
+            seen.add(name)
+            deduplicated.append(catalog[name])
+    return tuple(deduplicated)
+
+
 def resolve_git_commit(repository_directory: Path | None = None) -> str | None:
     """Return the current Git HEAD commit SHA, or None if unavailable."""
     target_directory = (
@@ -291,20 +342,6 @@ def resolve_git_commit(repository_directory: Path | None = None) -> str | None:
     return commit_sha if commit_sha else None
 
 
-def _requires_time_limit(algorithm: AlgorithmConfig) -> bool:
-    if (
-        isinstance(algorithm.constructor, solvers.AntColonyOptimization)
-        and algorithm.constructor.num_iterations is None
-    ):
-        return True
-    improver = algorithm.improver
-    if improver is None:
-        return False
-    if isinstance(improver, solvers.LocalSearch):
-        return improver.max_improvements is None and improver.patience is None
-    return improver.num_iterations is None
-
-
 def _build_stage_1_budget(stage_1_time_limit: float | None) -> solvers.SearchBudget:
     if isinstance(stage_1_time_limit, bool):
         raise ValueError(
@@ -317,69 +354,53 @@ def _build_stage_1_budget(stage_1_time_limit: float | None) -> solvers.SearchBud
         raise ValueError(f"Invalid stage_1_time_limit={stage_1_time_limit!r}: {error}") from error
 
 
-def _validate_algorithm_config(
-    algorithm: AlgorithmConfig,
-    run_config: BenchmarkRunConfig,
-    slot_budget: solvers.SearchBudget,
-) -> None:
-    if not isinstance(algorithm.name, str) or not algorithm.name.strip():
-        raise ValueError("algorithm.name must be a non-empty string")
-    if not isinstance(algorithm.constructor, get_args(solvers.SlotConstructorConfig)):
-        raise ValueError(
-            "algorithm.constructor must be DsaturConstruction or AntColonyOptimization, "
-            f"got {type(algorithm.constructor).__name__}"
-        )
-    if algorithm.improver is not None and not isinstance(
-        algorithm.improver, get_args(solvers.SlotImproverConfig)
-    ):
-        raise ValueError(
-            "algorithm.improver must be a Stage-1b improver config or None, "
-            f"got {type(algorithm.improver).__name__}"
-        )
-    has_time_limit = slot_budget.time_limit is not None
-    validate_split_stage_1_budget(
-        stage_1a_time_fraction=algorithm.stage_1a_time_fraction,
-        has_improver=algorithm.improver is not None,
-        has_improver_budget=False,
-        has_time_limit=has_time_limit,
-    )
-    if not has_time_limit and _requires_time_limit(algorithm):
-        raise ValueError(
-            f"Algorithm {algorithm.name!r} has unbounded iterations and requires a finite "
-            "stage_1_time_limit"
-        )
-    if (
-        run_config.enforce_single_thread
-        and isinstance(algorithm.constructor, solvers.AntColonyOptimization)
-        and algorithm.constructor.num_workers != 1
-    ):
-        raise ValueError(
-            f"Algorithm {algorithm.name!r} has num_workers={algorithm.constructor.num_workers}, "
-            "which violates enforce_single_thread=True; pass enforce_single_thread=False "
-            "for parallel scaling experiments"
-        )
-
-
 def _validate_run_config(run_config: BenchmarkRunConfig) -> solvers.SearchBudget:
     slot_budget = _build_stage_1_budget(run_config.stage_1_time_limit)
-    if not isinstance(run_config.run_stage_2, bool):
-        raise ValueError(f"run_stage_2 must be a boolean, got {run_config.run_stage_2!r}")
     if not isinstance(run_config.enforce_single_thread, bool):
         raise ValueError(
             f"enforce_single_thread must be a boolean, got {run_config.enforce_single_thread!r}"
         )
+    return slot_budget
+
+
+def _prepare_algorithm_plan(
+    algorithm: AlgorithmConfig,
+    run_config: BenchmarkRunConfig,
+    slot_budget: solvers.SearchBudget,
+) -> solvers.TimetablePlan:
+    if not isinstance(algorithm.name, str) or not algorithm.name.strip():
+        raise ValueError("algorithm.name must be a non-empty string")
+    plan = solvers.prepare_timetable_plan(
+        algorithm.constructor,
+        run_config.evaluation_params,
+        improver=algorithm.improver,
+        room_params=run_config.room_params,
+        run_stage_2=run_config.run_stage_2,
+        budget=slot_budget,
+        stage_1a_time_fraction=algorithm.stage_1a_time_fraction,
+        has_callback=False,
+    )
     if (
         run_config.enforce_single_thread
-        and run_config.run_stage_2
-        and run_config.room_params is not None
-        and run_config.room_params.num_workers != 1
+        and isinstance(plan.constructor, solvers.AntColonyOptimization)
+        and plan.constructor.num_workers != 1
     ):
         raise ValueError(
-            f"room_params.num_workers={run_config.room_params.num_workers} violates "
+            f"Algorithm {algorithm.name!r} has num_workers={plan.constructor.num_workers}, "
+            "which violates enforce_single_thread=True; pass enforce_single_thread=False "
+            "for parallel scaling experiments"
+        )
+    if (
+        run_config.enforce_single_thread
+        and plan.room_params is not None
+        and plan.room_params.num_workers != 1
+    ):
+        raise ValueError(
+            f"room_params.num_workers={plan.room_params.num_workers} violates "
             "enforce_single_thread=True; pass enforce_single_thread=False "
             "for parallel scaling experiments"
         )
-    return slot_budget
+    return plan
 
 
 def _verify_feasible_stage_1(
@@ -421,6 +442,60 @@ def _resolve_target_store(
     return None
 
 
+def _execute_benchmark_run(
+    instance: BenchmarkInstance,
+    algorithm_name: str,
+    plan: solvers.TimetablePlan,
+    *,
+    base_seed: int,
+    run_config: BenchmarkRunConfig,
+    store: BenchmarkStore | None,
+    git_commit: str | None,
+) -> BenchmarkRecord:
+    if plan.room_params is not None:
+        timetable = plan.run_timetable(instance.problem, base_seed=base_seed)
+        slot_result = timetable.slots
+        room_assignment = timetable.rooms
+    else:
+        slot_result = plan.run_slots(instance.problem, base_seed=base_seed)
+        room_assignment = None
+
+    _verify_feasible_stage_1(
+        instance.problem,
+        slot_result,
+        plan.evaluation_params,
+        algorithm_name=algorithm_name,
+        instance_name=instance.name,
+        base_seed=base_seed,
+    )
+
+    resolved_commit = git_commit if git_commit is not None else resolve_git_commit()
+    record = BenchmarkRecord(
+        git_commit=resolved_commit,
+        timestamp=datetime.now(UTC).isoformat(),
+        instance_name=instance.name,
+        dataset_metadata=copy.deepcopy(dict(instance.dataset_metadata)),
+        baseline=instance.baseline.to_dict() if instance.baseline is not None else None,
+        algorithm=_serialize_algorithm(
+            algorithm_name,
+            plan.constructor,
+            plan.improver,
+            plan.stage_1a_time_fraction,
+        ),
+        evaluation_params=plan.evaluation_params.to_dict(),
+        room_params=plan.room_params.to_dict() if plan.room_params is not None else None,
+        base_seed=base_seed,
+        budget=run_config.to_budget_dict(stage_1a_time_fraction=plan.stage_1a_time_fraction),
+        stage_1=slot_result.to_dict(),
+        stage_2=room_assignment.to_dict() if room_assignment is not None else None,
+    )
+
+    if store is not None:
+        store.append(record)
+
+    return record
+
+
 def run_benchmark_run(
     instance: BenchmarkInstance,
     algorithm: AlgorithmConfig,
@@ -435,106 +510,142 @@ def run_benchmark_run(
     validated_seed = validate_seed(base_seed)
     config = run_config if run_config is not None else BenchmarkRunConfig()
     slot_budget = _validate_run_config(config)
-    _validate_algorithm_config(algorithm, config, slot_budget)
+    plan = _prepare_algorithm_plan(algorithm, config, slot_budget)
     target_store = _resolve_target_store(output_path, store)
-
-    constructor_snapshot = copy.copy(algorithm.constructor)
-    improver_snapshot = copy.copy(algorithm.improver) if algorithm.improver is not None else None
-    evaluation_snapshot = (
-        copy.copy(config.evaluation_params)
-        if config.evaluation_params is not None
-        else solvers.EvaluationParams()
-    )
-    room_snapshot = (
-        (
-            copy.copy(config.room_params)
-            if config.room_params is not None
-            else solvers.RoomAssignmentParams()
-        )
-        if config.run_stage_2
-        else None
-    )
-
-    if config.run_stage_2:
-        timetable = solvers.solve_timetable(
-            instance.problem,
-            constructor_snapshot,
-            evaluation_snapshot,
-            improver=improver_snapshot,
-            room_params=room_snapshot,
-            budget=slot_budget,
-            stage_1a_time_fraction=algorithm.stage_1a_time_fraction,
-            base_seed=validated_seed,
-        )
-        slot_result = timetable.slots
-        room_assignment = timetable.rooms
-    else:
-        slot_result = solvers.solve_slots(
-            instance.problem,
-            constructor_snapshot,
-            evaluation_snapshot,
-            improver=improver_snapshot,
-            budget=slot_budget,
-            stage_1a_time_fraction=algorithm.stage_1a_time_fraction,
-            base_seed=validated_seed,
-        )
-        room_assignment = None
-
-    _verify_feasible_stage_1(
-        instance.problem,
-        slot_result,
-        evaluation_snapshot,
-        algorithm_name=algorithm.name,
-        instance_name=instance.name,
+    return _execute_benchmark_run(
+        instance,
+        algorithm.name,
+        plan,
         base_seed=validated_seed,
+        run_config=config,
+        store=target_store,
+        git_commit=git_commit,
     )
 
-    resolved_commit = git_commit if git_commit is not None else resolve_git_commit()
-    record = BenchmarkRecord(
-        git_commit=resolved_commit,
-        timestamp=datetime.now(UTC).isoformat(),
-        instance_name=instance.name,
-        dataset_metadata=copy.deepcopy(dict(instance.dataset_metadata)),
-        baseline=instance.baseline.to_dict() if instance.baseline is not None else None,
-        algorithm=_serialize_algorithm(
-            algorithm.name,
-            constructor_snapshot,
-            improver_snapshot,
-            algorithm.stage_1a_time_fraction,
-        ),
-        evaluation_params=evaluation_snapshot.to_dict(),
-        room_params=room_snapshot.to_dict() if room_snapshot is not None else None,
-        base_seed=validated_seed,
-        budget=config.to_budget_dict(stage_1a_time_fraction=algorithm.stage_1a_time_fraction),
-        stage_1=slot_result.to_dict(),
-        stage_2=room_assignment.to_dict() if room_assignment is not None else None,
+
+def _is_positive_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and float(value) > 0.0
+
+
+def _values_match(left: Any, right: Any) -> bool:
+    if left is None or right is None:
+        return left is right
+    if isinstance(left, bool) or isinstance(right, bool):
+        return isinstance(left, bool) and isinstance(right, bool) and left is right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return math.isclose(float(left), float(right), rel_tol=1e-9, abs_tol=1e-9)
+    return bool(left == right)
+
+
+def _require_matching_field(
+    field_name: str,
+    existing_value: Any,
+    current_value: Any,
+    *,
+    line_number: int,
+    output_path: Path,
+) -> None:
+    if not _values_match(existing_value, current_value):
+        raise ValueError(
+            f"Cannot resume {output_path}: record at line {line_number} used "
+            f"{field_name}={existing_value!r}, but current run uses {current_value!r}"
+        )
+
+
+def _verify_record_resume_compatibility(
+    record: BenchmarkRecord,
+    *,
+    expected_budget: Mapping[str, Any],
+    expected_evaluation_params: Mapping[str, Any],
+    default_evaluation_params: Mapping[str, Any],
+    line_number: int,
+    output_path: Path,
+) -> None:
+    for field_name in sorted(set(expected_budget.keys()) | set(record.budget.keys())):
+        if field_name not in expected_budget:
+            raise ValueError(
+                f"Cannot resume {output_path}: record at line {line_number} has unexpected "
+                f"budget key {field_name!r}={record.budget[field_name]!r}"
+            )
+        _require_matching_field(
+            field_name,
+            record.budget.get(field_name),
+            expected_budget[field_name],
+            line_number=line_number,
+            output_path=output_path,
+        )
+
+    existing_evaluation_params = record.evaluation_params
+    active_weight = expected_evaluation_params.get("high_load_penalty_weight", 0.0)
+    existing_weight = existing_evaluation_params.get(
+        "high_load_penalty_weight",
+        default_evaluation_params.get("high_load_penalty_weight", 0.0),
     )
+    high_load_active = _is_positive_number(active_weight) or _is_positive_number(existing_weight)
 
-    if target_store is not None:
-        target_store.append(record)
+    for field_name in sorted(
+        set(expected_evaluation_params.keys()) | set(existing_evaluation_params.keys())
+    ):
+        if field_name not in expected_evaluation_params:
+            raise ValueError(
+                f"Cannot resume {output_path}: record at line {line_number} has unexpected "
+                f"evaluation_params key {field_name!r}={existing_evaluation_params[field_name]!r}"
+            )
+        if field_name == "penalty_decay_base" and field_name not in existing_evaluation_params:
+            continue
+        if field_name == "high_load_threshold" and not high_load_active:
+            continue
+        existing_value = existing_evaluation_params.get(
+            field_name, default_evaluation_params.get(field_name)
+        )
+        _require_matching_field(
+            field_name,
+            existing_value,
+            expected_evaluation_params[field_name],
+            line_number=line_number,
+            output_path=output_path,
+        )
 
-    return record
 
-
-def _build_expected_budget_resolver(
+def _prepare_resume_state(
+    store: BenchmarkStore,
+    *,
     algorithms: Sequence[AlgorithmConfig],
     run_config: BenchmarkRunConfig,
-) -> Callable[[BenchmarkRecord], Mapping[str, Any]]:
+    evaluation_params: solvers.EvaluationParams,
+) -> ResumeState:
+    repair_result = store.load_and_repair_tail()
     algorithms_by_name = {algorithm.name: algorithm for algorithm in algorithms}
+    expected_evaluation_params = evaluation_params.to_dict()
+    default_evaluation_params = solvers.EvaluationParams().to_dict()
 
-    def resolve_expected_budget(record: BenchmarkRecord) -> Mapping[str, Any]:
+    completed_keys: set[RunKey] = set()
+    for record, line_number in zip(repair_result.records, repair_result.line_numbers, strict=True):
         algorithm_name = record.algorithm.get("name")
-        matching_algorithm = (
-            algorithms_by_name.get(algorithm_name) if isinstance(algorithm_name, str) else None
-        )
+        if not isinstance(algorithm_name, str):
+            raise ValueError(f"Existing record in {store.path} is missing algorithm.name")
+        matching_algorithm = algorithms_by_name.get(algorithm_name)
         expected_fraction = (
             matching_algorithm.stage_1a_time_fraction
             if matching_algorithm is not None
             else record.algorithm.get("stage_1a_time_fraction")
         )
-        return run_config.to_budget_dict(stage_1a_time_fraction=expected_fraction)
+        expected_budget = run_config.to_budget_dict(stage_1a_time_fraction=expected_fraction)
+        _verify_record_resume_compatibility(
+            record,
+            expected_budget=expected_budget,
+            expected_evaluation_params=expected_evaluation_params,
+            default_evaluation_params=default_evaluation_params,
+            line_number=line_number,
+            output_path=store.path,
+        )
+        completed_keys.add((record.instance_name, algorithm_name, record.base_seed))
 
-    return resolve_expected_budget
+    return ResumeState(
+        completed_keys=frozenset(completed_keys),
+        existing_record_count=len(repair_result.records),
+        repaired_truncated_tail=repair_result.repaired_truncated_tail,
+    )
 
 
 def _emit_progress(
@@ -569,8 +680,9 @@ def run_benchmark_suite(
     config = run_config if run_config is not None else BenchmarkRunConfig()
     slot_budget = _validate_run_config(config)
     validated_seeds = [validate_seed(seed) for seed in seeds]
-    for algorithm in algorithms:
-        _validate_algorithm_config(algorithm, config, slot_budget)
+    plans_by_index = [
+        _prepare_algorithm_plan(algorithm, config, slot_budget) for algorithm in algorithms
+    ]
     target_store = _resolve_target_store(output_path, store)
     if resume and target_store is None:
         raise ValueError("resume=True requires output_path or store")
@@ -582,10 +694,11 @@ def run_benchmark_suite(
     )
     if resume:
         assert target_store is not None
-        resume_state = target_store.prepare_resume(
-            expected_budget=_build_expected_budget_resolver(algorithms, config),
-            expected_evaluation_params=effective_evaluation_params.to_dict(),
-            default_evaluation_params=solvers.EvaluationParams().to_dict(),
+        resume_state = _prepare_resume_state(
+            target_store,
+            algorithms=algorithms,
+            run_config=config,
+            evaluation_params=effective_evaluation_params,
         )
     else:
         resume_state = ResumeState(
@@ -595,14 +708,14 @@ def run_benchmark_suite(
         )
 
     planned_runs = [
-        (instance, algorithm, seed)
+        (instance, algorithm, plan, seed)
         for instance in instances
-        for algorithm in algorithms
+        for algorithm, plan in zip(algorithms, plans_by_index, strict=True)
         for seed in validated_seeds
     ]
     pending_runs = [
-        (instance, algorithm, seed)
-        for instance, algorithm, seed in planned_runs
+        (instance, algorithm, plan, seed)
+        for instance, algorithm, plan, seed in planned_runs
         if (instance.name, algorithm.name, seed) not in resume_state.completed_keys
     ]
     total_planned = len(planned_runs)
@@ -634,7 +747,7 @@ def run_benchmark_suite(
     commit_sha = resolve_git_commit()
     suite_start_time = time.monotonic()
     records: list[BenchmarkRecord] = []
-    for run_index, (instance, algorithm, seed) in enumerate(pending_runs, start=1):
+    for run_index, (instance, algorithm, plan, seed) in enumerate(pending_runs, start=1):
         _emit_progress(
             progress_callback,
             RunStartedEvent(
@@ -645,9 +758,10 @@ def run_benchmark_suite(
                 base_seed=seed,
             ),
         )
-        record = run_benchmark_run(
+        record = _execute_benchmark_run(
             instance,
-            algorithm,
+            algorithm.name,
+            plan,
             base_seed=seed,
             run_config=config,
             store=target_store,
@@ -679,12 +793,15 @@ def run_benchmark_suite(
 __all__ = [
     "DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION",
     "DEFAULT_RESULTS_DIRECTORY",
+    "STANDARD_ALGORITHM_NAMES",
     "AlgorithmConfig",
     "BenchmarkInstance",
     "BenchmarkRecord",
     "BenchmarkRunConfig",
     "BenchmarkSuiteEvent",
+    "ResumeState",
     "RunCompletedEvent",
+    "RunKey",
     "RunStartedEvent",
     "SuiteCompletedEvent",
     "SuitePreparedEvent",
@@ -693,4 +810,5 @@ __all__ = [
     "resolve_git_commit",
     "run_benchmark_run",
     "run_benchmark_suite",
+    "select_standard_algorithms",
 ]

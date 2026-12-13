@@ -11,6 +11,7 @@ import pytest
 import solvers
 from benchmarks.runner import (
     DEFAULT_RESULTS_DIRECTORY,
+    STANDARD_ALGORITHM_NAMES,
     AlgorithmConfig,
     BenchmarkInstance,
     BenchmarkRunConfig,
@@ -22,10 +23,12 @@ from benchmarks.runner import (
     build_standard_algorithms,
     run_benchmark_run,
     run_benchmark_suite,
+    select_standard_algorithms,
 )
 from benchmarks.store import BenchmarkStore
 from benchmarks.synthetic import SyntheticGeneratorConfig, generate_synthetic_instance
 from benchmarks.uet_dataset import evaluate_official_baseline, load_uet_dataset
+from solvers import pipeline
 
 
 def _make_small_fixture_bundle(seed: int = 7) -> tuple[BenchmarkInstance, list[int]]:
@@ -58,6 +61,7 @@ def test_build_standard_algorithms_covers_pure_and_hybrid_suite():
     algorithms = build_standard_algorithms(stage_1a_time_fraction=0.4, time_budgeted=True)
     names = [algorithm.name for algorithm in algorithms]
 
+    assert tuple(names) == STANDARD_ALGORITHM_NAMES
     assert names == [
         "DSATUR",
         "DSATUR+LS",
@@ -217,30 +221,51 @@ def test_hybrid_stage_1a_time_fraction_forwards_through_solve_slots_seam(
     planted_penalty = solvers.evaluate_schedule(instance.problem, planted)
     captured: dict[str, Any] = {}
 
-    def fake_solve_slots(
+    def fake_construct_slots(
         problem: solvers.ProblemData,
         constructor: Any,
         evaluation_params: solvers.EvaluationParams,
         *,
-        improver: Any = None,
-        budget: solvers.SearchBudget | None = None,
-        stage_1a_time_fraction: float | None = None,
+        budget: solvers.SearchBudget,
         base_seed: int = 42,
+        callback: Any = None,
     ) -> solvers.SlotResult:
-        del problem, constructor, evaluation_params, improver
-        captured["time_limit"] = budget.time_limit if budget is not None else None
-        captured["stage_1a_time_fraction"] = stage_1a_time_fraction
-        captured["base_seed"] = base_seed
+        del problem, constructor, evaluation_params, callback
+        captured["stage_1a_time_limit"] = budget.time_limit
+        captured["stage_1a_seed"] = base_seed
         return solvers.SlotResult(
             schedule=planted,
             penalty=planted_penalty,
-            elapsed_seconds=2.0,
-            iterations=30,
+            elapsed_seconds=1.5,
+            iterations=10,
             stopped_early=False,
             history=[solvers.ProgressPoint(elapsed_seconds=1.0, penalty=planted_penalty)],
         )
 
-    monkeypatch.setattr(solvers, "solve_slots", fake_solve_slots)
+    def fake_improve_slots(
+        problem: solvers.ProblemData,
+        schedule: list[int],
+        improver: Any,
+        evaluation_params: solvers.EvaluationParams,
+        *,
+        budget: solvers.SearchBudget,
+        base_seed: int = 42,
+        callback: Any = None,
+    ) -> solvers.SlotResult:
+        del problem, improver, evaluation_params, callback
+        captured["stage_1b_time_limit"] = budget.time_limit
+        captured["stage_1b_seed"] = base_seed
+        return solvers.SlotResult(
+            schedule=schedule,
+            penalty=planted_penalty,
+            elapsed_seconds=0.5,
+            iterations=20,
+            stopped_early=False,
+            history=[],
+        )
+
+    monkeypatch.setattr(pipeline, "construct_slots", fake_construct_slots)
+    monkeypatch.setattr(pipeline, "improve_slots", fake_improve_slots)
 
     algorithm = AlgorithmConfig(
         name="ACO+TS",
@@ -255,9 +280,10 @@ def test_hybrid_stage_1a_time_fraction_forwards_through_solve_slots_seam(
         run_config=BenchmarkRunConfig(stage_1_time_limit=10.0, run_stage_2=False),
     )
 
-    assert captured["time_limit"] == pytest.approx(10.0)
-    assert captured["stage_1a_time_fraction"] == pytest.approx(0.4)
-    assert captured["base_seed"] == 7
+    assert captured["stage_1a_time_limit"] == pytest.approx(4.0)
+    assert captured["stage_1b_time_limit"] == pytest.approx(8.5)
+    assert captured["stage_1a_seed"] == 7
+    assert captured["stage_1b_seed"] == 7
     assert record.stage_1["elapsed_seconds"] == pytest.approx(2.0)
     assert record.stage_1["iterations"] == 30
 
@@ -269,10 +295,10 @@ def test_infeasible_stage_1_records_stage_2_none_and_persists_strict_json(
     instance, _planted = _make_small_fixture_bundle()
     output_path = tmp_path / "infeasible.jsonl"
 
-    def fake_solve_timetable(*args: Any, **kwargs: Any) -> solvers.TimetableResult:
-        return solvers.TimetableResult(slots=solvers.SlotResult(), rooms=None)
+    def fake_infeasible_construct(*args: Any, **kwargs: Any) -> solvers.SlotResult:
+        return solvers.SlotResult()
 
-    monkeypatch.setattr(solvers, "solve_timetable", fake_solve_timetable)
+    monkeypatch.setattr(pipeline, "construct_slots", fake_infeasible_construct)
 
     record = run_benchmark_run(
         instance,
@@ -306,7 +332,7 @@ def test_invalid_schedule_and_penalty_mismatch_abort_without_writing_jsonl(
             history=[],
         )
 
-    monkeypatch.setattr(solvers, "solve_slots", fake_invalid_schedule)
+    monkeypatch.setattr(pipeline, "construct_slots", fake_invalid_schedule)
     with pytest.raises(ValueError, match=r"(?i)conflict|exceeds|capacity|room|slot"):
         run_benchmark_run(
             instance,
@@ -327,7 +353,7 @@ def test_invalid_schedule_and_penalty_mismatch_abort_without_writing_jsonl(
             history=[],
         )
 
-    monkeypatch.setattr(solvers, "solve_slots", fake_penalty_mismatch)
+    monkeypatch.setattr(pipeline, "construct_slots", fake_penalty_mismatch)
     with pytest.raises(RuntimeError, match="Stage-1 penalty mismatch"):
         run_benchmark_run(
             instance,
@@ -408,7 +434,7 @@ def test_single_thread_policy_and_parameter_validation(tmp_path: Path):
             run_config=BenchmarkRunConfig(stage_1_time_limit=0.0, run_stage_2=False),
         )
 
-    with pytest.raises(ValueError, match="unbounded iterations"):
+    with pytest.raises(ValueError, match="SearchBudget.time_limit"):
         run_benchmark_run(
             instance,
             AlgorithmConfig(
@@ -418,6 +444,39 @@ def test_single_thread_policy_and_parameter_validation(tmp_path: Path):
             ),
             run_config=BenchmarkRunConfig(stage_1_time_limit=None, run_stage_2=False),
         )
+
+    with pytest.raises(ValueError, match="Construction.max_retries=None"):
+        run_benchmark_run(
+            instance,
+            AlgorithmConfig(
+                name="DSATUR_UNBOUNDED",
+                constructor=solvers.DsaturConstruction(max_retries=None),
+            ),
+            run_config=BenchmarkRunConfig(stage_1_time_limit=None, run_stage_2=False),
+        )
+
+    with pytest.raises(ValueError, match="LS.patience=None"):
+        run_benchmark_run(
+            instance,
+            AlgorithmConfig(
+                name="DSATUR+LS_UNBOUNDED_PATIENCE",
+                constructor=solvers.DsaturConstruction(),
+                improver=solvers.LocalSearch(max_improvements=10, patience=None),
+            ),
+            run_config=BenchmarkRunConfig(stage_1_time_limit=None, run_stage_2=False),
+        )
+
+    # LocalSearch with max_improvements=0 never searches, so patience=None is permitted.
+    zero_improvement_record = run_benchmark_run(
+        instance,
+        AlgorithmConfig(
+            name="DSATUR+LS_ZERO",
+            constructor=solvers.DsaturConstruction(),
+            improver=solvers.LocalSearch(max_improvements=0, patience=None),
+        ),
+        run_config=BenchmarkRunConfig(stage_1_time_limit=None, run_stage_2=False),
+    )
+    assert zero_improvement_record.stage_1["found"] is True
 
     with pytest.raises(ValueError, match="stage_1a_time_fraction requires a finite"):
         run_benchmark_run(
@@ -846,3 +905,143 @@ def test_run_benchmark_suite_validates_resume_destination_and_bool_time_limit():
             dsatur,
             run_config=BenchmarkRunConfig(stage_1_time_limit=True, run_stage_2=False),
         )
+
+
+def test_run_benchmark_suite_resume_checks_legacy_inactive_threshold_and_corrupt_keys(
+    tmp_path: Path,
+):
+    instance, _planted = _make_small_fixture_bundle(seed=41)
+    dsatur = AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction())
+    run_config = BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False)
+
+    base_record = run_benchmark_run(
+        instance,
+        dsatur,
+        base_seed=1,
+        run_config=run_config,
+    )
+
+    # 1. Legacy record omitting penalty_decay_base and using a different inactive
+    # high_load_threshold.
+    legacy_path = tmp_path / "legacy.jsonl"
+    legacy_payload = base_record.to_dict()
+    legacy_payload["evaluation_params"] = {
+        "max_penalty_days": None,
+        "high_load_penalty_weight": 0.0,
+        "high_load_threshold": 0.5,
+    }
+    legacy_path.write_text(json.dumps(legacy_payload) + "\n", encoding="utf-8")
+    resumed = run_benchmark_suite(
+        [instance],
+        [dsatur],
+        [1, 2],
+        run_config=run_config,
+        output_path=legacy_path,
+        resume=True,
+    )
+    assert len(resumed) == 1
+    assert resumed[0].base_seed == 2
+
+    # 2. Active high_load_threshold mismatch is rejected; bool vs int budget mismatch is rejected.
+    active_path = tmp_path / "active_threshold.jsonl"
+    active_payload = base_record.to_dict()
+    active_payload["evaluation_params"] = {
+        "penalty_decay_base": 2.0,
+        "max_penalty_days": None,
+        "high_load_penalty_weight": 500.0,
+        "high_load_threshold": 0.75,
+    }
+    active_path.write_text(json.dumps(active_payload) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="high_load_threshold"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=BenchmarkRunConfig(
+                stage_1_time_limit=1.0,
+                run_stage_2=False,
+                evaluation_params=solvers.EvaluationParams(
+                    high_load_penalty_weight=500.0,
+                    high_load_threshold=0.8,
+                ),
+            ),
+            output_path=active_path,
+            resume=True,
+        )
+
+    bool_int_path = tmp_path / "bool_int.jsonl"
+    bool_int_payload = base_record.to_dict()
+    bool_int_payload["budget"]["run_stage_2"] = 0
+    bool_int_path.write_text(json.dumps(bool_int_payload) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="run_stage_2"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=run_config,
+            output_path=bool_int_path,
+            resume=True,
+        )
+
+    # 3. Malformed non-numeric weight raises ValueError (never TypeError).
+    malformed_path = tmp_path / "malformed_weight.jsonl"
+    malformed_payload = base_record.to_dict()
+    malformed_payload["evaluation_params"]["high_load_penalty_weight"] = "not_a_number"
+    malformed_path.write_text(json.dumps(malformed_payload) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="high_load_penalty_weight"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=run_config,
+            output_path=malformed_path,
+            resume=True,
+        )
+
+    # 4. Unexpected/obsolete budget or evaluation_params keys are rejected.
+    obsolete_budget_path = tmp_path / "obsolete_budget.jsonl"
+    obsolete_budget_payload = base_record.to_dict()
+    obsolete_budget_payload["budget"]["legacy_timeout"] = None
+    obsolete_budget_path.write_text(json.dumps(obsolete_budget_payload) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="unexpected budget key 'legacy_timeout'"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=run_config,
+            output_path=obsolete_budget_path,
+            resume=True,
+        )
+
+    obsolete_evaluation_path = tmp_path / "obsolete_evaluation.jsonl"
+    obsolete_evaluation_payload = base_record.to_dict()
+    obsolete_evaluation_payload["evaluation_params"]["renamed_weight"] = 1.0
+    obsolete_evaluation_path.write_text(
+        json.dumps(obsolete_evaluation_payload) + "\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="unexpected evaluation_params key 'renamed_weight'"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=run_config,
+            output_path=obsolete_evaluation_path,
+            resume=True,
+        )
+
+
+def test_select_standard_algorithms_deduplicates_and_validates():
+    selected = select_standard_algorithms(
+        ["ACO+TS", "DSATUR", "ACO+TS"],
+        stage_1a_time_fraction=0.35,
+        time_budgeted=True,
+    )
+    assert [algorithm.name for algorithm in selected] == ["ACO+TS", "DSATUR"]
+    assert selected[0].stage_1a_time_fraction == pytest.approx(0.35)
+    assert selected[1].stage_1a_time_fraction is None
+
+    with pytest.raises(ValueError, match="at least one algorithm name"):
+        select_standard_algorithms([])
+
+    with pytest.raises(ValueError, match="Unknown algorithm name"):
+        select_standard_algorithms(["NOT_A_REAL_ALGO"])

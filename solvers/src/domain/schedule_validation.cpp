@@ -1,6 +1,7 @@
 #include "domain/schedule_validation.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <format>
 #include <string>
 
@@ -13,7 +14,7 @@
 namespace cetp {
 namespace {
 
-enum class FeasibilityCheckMode { ThrowOnFirst, CollectAll };
+enum class FeasibilityCheckMode : std::int8_t { ThrowOnFirst, CollectAll };
 
 void validate_structural_schedule(
     const ProblemData& problem,
@@ -77,6 +78,20 @@ void check_slot_and_conflict_rules(
   }
 }
 
+auto build_slot_loads(const ProblemData& problem, Span<const int> schedule) -> Matrix<SlotLoad> {
+  Matrix<SlotLoad> slot_loads(problem.num_slots, problem.num_room_pools, SlotLoad{});
+  for (int exam : problem.exams()) {
+    const int slot = schedule[exam];
+    if (slot == -1) {
+      continue;
+    }
+    for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
+      slot_loads[slot, demand.pool] += demand.load;
+    }
+  }
+  return slot_loads;
+}
+
 void check_pool_capacity_rules(
     const ProblemData& problem,
     Span<const int> schedule,
@@ -128,20 +143,6 @@ auto run_stage_1_feasibility_checks(
 }
 
 }  // namespace
-
-auto build_slot_loads(const ProblemData& problem, Span<const int> schedule) -> Matrix<SlotLoad> {
-  Matrix<SlotLoad> slot_loads(problem.num_slots, problem.num_room_pools, SlotLoad{});
-  for (int exam : problem.exams()) {
-    const int slot = schedule[exam];
-    if (slot == -1) {
-      continue;
-    }
-    for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
-      slot_loads[slot, demand.pool] += demand.load;
-    }
-  }
-  return slot_loads;
-}
 
 void validate_slot_conflicts(const ProblemData& problem, const Vector<int>& schedule) {
   validate_structural_schedule(problem, schedule, FeasibilityCheckMode::ThrowOnFirst);

@@ -148,14 +148,6 @@ auto SlotEvaluator::evaluate_high_load_penalty(const Matrix<SlotLoad>& slot_load
   return total;
 }
 
-auto SlotEvaluator::evaluate_schedule(Span<const int> schedule) const -> double {
-  double total = evaluate_proximity_penalty(schedule);
-  if (has_high_load_penalty()) {
-    total += evaluate_high_load_penalty(cetp::build_slot_loads(*problem_, schedule));
-  }
-  return total;
-}
-
 auto SlotEvaluator::evaluate_schedule(SlotScheduleView state) const -> double {
   assert(state.slot_loads != nullptr);
   double total = evaluate_proximity_penalty(state.schedule);

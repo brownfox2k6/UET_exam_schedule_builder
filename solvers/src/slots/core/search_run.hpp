@@ -108,11 +108,13 @@ public:
     return std::max(fraction, time_progress());
   }
 
-  /** Records the initial schedule before search begins and syncs exact penalty on `state`. */
-  void record_initial(SlotState& state) {
-    const double exact_penalty = state.recompute_exact_penalty();
+  /**
+   * Records the initial schedule before search begins, reusing `state.penalty()` already
+   * synchronized by `SlotState::load`.
+   */
+  void record_initial(const SlotState& state) {
     best_schedule_ = state.assigned_slots();
-    best_penalty_ = exact_penalty;
+    best_penalty_ = state.penalty();
     history_.push_back({.elapsed_seconds = clock_.elapsed_seconds(), .penalty = best_penalty_});
   }
 

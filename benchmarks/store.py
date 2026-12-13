@@ -1,19 +1,17 @@
-"""Append-only JSONL benchmark result store with crash-tail repair and --resume checks."""
+"""Append-only JSONL benchmark result store with strict parsing and atomic tail repair."""
 
 from __future__ import annotations
 
 import copy
 import json
-import math
 import os
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 DEFAULT_RESULTS_DIRECTORY = Path("results")
-RunKey = tuple[str, str, int]
 
 _REQUIRED_RECORD_FIELDS = frozenset(
     {
@@ -143,11 +141,11 @@ class BenchmarkRecord:
 
 
 @dataclass(frozen=True, slots=True)
-class ResumeState:
-    """Summary of completed runs recovered from an existing JSONL output file."""
+class TailRepairResult:
+    """Validated JSONL records recovered from disk after optional trailing-line repair."""
 
-    completed_keys: frozenset[RunKey]
-    existing_record_count: int
+    records: tuple[BenchmarkRecord, ...]
+    line_numbers: tuple[int, ...]
     repaired_truncated_tail: bool
 
 
@@ -170,35 +168,6 @@ def _atomic_write_text(path: Path, content: str) -> None:
         raise
 
 
-def _is_positive_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and float(value) > 0.0
-
-
-def _values_match(left: Any, right: Any) -> bool:
-    if left is None or right is None:
-        return left is right
-    if isinstance(left, bool) or isinstance(right, bool):
-        return isinstance(left, bool) and isinstance(right, bool) and left is right
-    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
-        return math.isclose(float(left), float(right), rel_tol=1e-9, abs_tol=1e-9)
-    return bool(left == right)
-
-
-def _require_matching_field(
-    field_name: str,
-    existing_value: Any,
-    current_value: Any,
-    *,
-    line_number: int,
-    output_path: Path,
-) -> None:
-    if not _values_match(existing_value, current_value):
-        raise ValueError(
-            f"Cannot resume {output_path}: record at line {line_number} used "
-            f"{field_name}={existing_value!r}, but current run uses {current_value!r}"
-        )
-
-
 def _parse_record_line(
     stripped_line: str,
     *,
@@ -214,69 +183,8 @@ def _parse_record_line(
     return BenchmarkRecord.from_dict(parsed)
 
 
-def _verify_resume_compatibility(
-    record: BenchmarkRecord,
-    *,
-    expected_budget: Mapping[str, Any] | Callable[[BenchmarkRecord], Mapping[str, Any]],
-    expected_evaluation_params: Mapping[str, Any],
-    default_evaluation_params: Mapping[str, Any],
-    line_number: int,
-    output_path: Path,
-) -> None:
-    resolved_expected_budget = (
-        expected_budget(record) if callable(expected_budget) else expected_budget
-    )
-    for field_name in sorted(set(resolved_expected_budget.keys()) | set(record.budget.keys())):
-        if field_name not in resolved_expected_budget:
-            raise ValueError(
-                f"Cannot resume {output_path}: record at line {line_number} has unexpected "
-                f"budget key {field_name!r}={record.budget[field_name]!r}"
-            )
-        current_value = resolved_expected_budget[field_name]
-        existing_value = record.budget.get(field_name)
-        _require_matching_field(
-            field_name,
-            existing_value,
-            current_value,
-            line_number=line_number,
-            output_path=output_path,
-        )
-
-    existing_evaluation_params = record.evaluation_params
-    active_weight = expected_evaluation_params.get("high_load_penalty_weight", 0.0)
-    existing_weight = existing_evaluation_params.get(
-        "high_load_penalty_weight",
-        default_evaluation_params.get("high_load_penalty_weight", 0.0),
-    )
-    high_load_active = _is_positive_number(active_weight) or _is_positive_number(existing_weight)
-
-    for field_name in sorted(
-        set(expected_evaluation_params.keys()) | set(existing_evaluation_params.keys())
-    ):
-        if field_name not in expected_evaluation_params:
-            raise ValueError(
-                f"Cannot resume {output_path}: record at line {line_number} has unexpected "
-                f"evaluation_params key {field_name!r}={existing_evaluation_params[field_name]!r}"
-            )
-        current_value = expected_evaluation_params[field_name]
-        if field_name == "penalty_decay_base" and field_name not in existing_evaluation_params:
-            continue
-        if field_name == "high_load_threshold" and not high_load_active:
-            continue
-        existing_value = existing_evaluation_params.get(
-            field_name, default_evaluation_params.get(field_name)
-        )
-        _require_matching_field(
-            field_name,
-            existing_value,
-            current_value,
-            line_number=line_number,
-            output_path=output_path,
-        )
-
-
 class BenchmarkStore:
-    """Append-only JSONL benchmark store with atomic tail repair and structural resume checks."""
+    """Append-only JSONL benchmark store with strict parsing and atomic tail repair."""
 
     def __init__(self, path: Path) -> None:
         if path.exists() and path.is_dir():
@@ -313,18 +221,12 @@ class BenchmarkStore:
                 )
         return records
 
-    def prepare_resume(
-        self,
-        *,
-        expected_budget: Mapping[str, Any] | Callable[[BenchmarkRecord], Mapping[str, Any]],
-        expected_evaluation_params: Mapping[str, Any],
-        default_evaluation_params: Mapping[str, Any] | None = None,
-    ) -> ResumeState:
-        """Validate existing JSONL records for --resume, atomically repairing a truncated tail."""
+    def load_and_repair_tail(self) -> TailRepairResult:
+        """Load valid JSONL records, atomically repairing a crashed truncated trailing line."""
         if not self._path.exists():
-            return ResumeState(
-                completed_keys=frozenset(),
-                existing_record_count=0,
+            return TailRepairResult(
+                records=(),
+                line_numbers=(),
                 repaired_truncated_tail=False,
             )
 
@@ -332,15 +234,15 @@ class BenchmarkStore:
         raw_lines = raw_text.splitlines(keepends=True)
         non_empty_indices = [index for index, line in enumerate(raw_lines) if line.strip()]
         if not non_empty_indices:
-            return ResumeState(
-                completed_keys=frozenset(),
-                existing_record_count=0,
+            return TailRepairResult(
+                records=(),
+                line_numbers=(),
                 repaired_truncated_tail=False,
             )
 
-        defaults = default_evaluation_params if default_evaluation_params is not None else {}
         last_non_empty_index = non_empty_indices[-1]
         valid_records: list[BenchmarkRecord] = []
+        valid_line_numbers: list[int] = []
         valid_lines: list[str] = []
         repaired_truncated_tail = False
 
@@ -363,15 +265,8 @@ class BenchmarkStore:
                     f"Corrupt non-final JSONL record at {self._path}:{line_number}: {error}"
                 ) from error
 
-            _verify_resume_compatibility(
-                record,
-                expected_budget=expected_budget,
-                expected_evaluation_params=expected_evaluation_params,
-                default_evaluation_params=defaults,
-                line_number=line_number,
-                output_path=self._path,
-            )
             valid_records.append(record)
+            valid_line_numbers.append(line_number)
             valid_lines.append(raw_line if raw_line.endswith("\n") else raw_line + "\n")
 
         if repaired_truncated_tail or (
@@ -379,16 +274,9 @@ class BenchmarkStore:
         ):
             _atomic_write_text(self._path, "".join(valid_lines))
 
-        completed_keys: set[RunKey] = set()
-        for record in valid_records:
-            algorithm_name = record.algorithm.get("name")
-            if not isinstance(algorithm_name, str):
-                raise ValueError(f"Existing record in {self._path} is missing algorithm.name")
-            completed_keys.add((record.instance_name, algorithm_name, record.base_seed))
-
-        return ResumeState(
-            completed_keys=frozenset(completed_keys),
-            existing_record_count=len(valid_records),
+        return TailRepairResult(
+            records=tuple(valid_records),
+            line_numbers=tuple(valid_line_numbers),
             repaired_truncated_tail=repaired_truncated_tail,
         )
 
@@ -397,7 +285,6 @@ __all__ = [
     "DEFAULT_RESULTS_DIRECTORY",
     "BenchmarkRecord",
     "BenchmarkStore",
-    "ResumeState",
-    "RunKey",
+    "TailRepairResult",
     "validate_seed",
 ]

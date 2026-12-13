@@ -1533,3 +1533,99 @@ def test_solve_timetable_forwards_stage_1a_time_fraction_and_handles_overrun(mon
     assert timetable.slots.iterations == 3
     assert timetable.rooms is not None
     assert timetable.rooms.found
+
+
+@pytest.mark.parametrize(
+    ("constructor", "improver", "expected_message"),
+    [
+        (
+            solvers.DsaturConstruction(max_retries=None),
+            None,
+            "Construction.max_retries=None",
+        ),
+        (
+            solvers.AntColonyOptimization(num_iterations=None),
+            None,
+            "ACO.num_iterations=None",
+        ),
+        (
+            solvers.DsaturConstruction(),
+            solvers.LocalSearch(max_improvements=10, patience=None),
+            "LS.patience=None",
+        ),
+        (
+            solvers.DsaturConstruction(),
+            solvers.TabuSearch(num_iterations=None),
+            "Tabu.num_iterations=None",
+        ),
+        (
+            solvers.DsaturConstruction(),
+            solvers.SimulatedAnnealing(num_iterations=None),
+            "SA.num_iterations=None",
+        ),
+        (
+            solvers.DsaturConstruction(),
+            solvers.LateAcceptance(num_iterations=None),
+            "LAHC.num_iterations=None",
+        ),
+        (
+            solvers.DsaturConstruction(),
+            solvers.GreatDeluge(num_iterations=None),
+            "GD.num_iterations=None",
+        ),
+    ],
+)
+def test_prepare_timetable_plan_matches_cpp_stopping_rules(
+    constructor,
+    improver,
+    expected_message: str,
+):
+    with pytest.raises(ValueError, match=expected_message):
+        solvers.prepare_timetable_plan(
+            constructor,
+            improver=improver,
+            budget=solvers.SearchBudget(time_limit=None),
+            has_callback=False,
+        )
+
+    plan_with_callback = solvers.prepare_timetable_plan(
+        constructor,
+        improver=improver,
+        budget=solvers.SearchBudget(time_limit=None),
+        has_callback=True,
+    )
+    assert isinstance(plan_with_callback, solvers.TimetablePlan)
+
+
+def test_prepare_timetable_plan_snapshots_configs_and_permits_zero_improvement_local_search():
+    constructor = solvers.DsaturConstruction(max_retries=5)
+    improver = solvers.LocalSearch(max_improvements=0, patience=None)
+    evaluation_params = solvers.EvaluationParams(high_load_penalty_weight=0.0)
+    room_params = solvers.RoomAssignmentParams(num_workers=1)
+    budget = solvers.SearchBudget(time_limit=None)
+
+    plan = solvers.prepare_timetable_plan(
+        constructor,
+        evaluation_params,
+        improver=improver,
+        room_params=room_params,
+        run_stage_2=True,
+        budget=budget,
+    )
+
+    constructor.max_retries = 1
+    evaluation_params.high_load_penalty_weight = 999.0
+    room_params.num_workers = 4
+
+    assert isinstance(plan.constructor, solvers.DsaturConstruction)
+    assert plan.constructor.max_retries == 5
+    assert plan.evaluation_params.high_load_penalty_weight == 0.0
+    assert plan.room_params is not None
+    assert plan.room_params.num_workers == 1
+
+    exam = make_exam(0, 4, ["R0"], [0])
+    problem = make_problem([exam], [10])
+    timetable = plan.run_timetable(problem, base_seed=42)
+    assert timetable.slots.found
+    assert timetable.rooms is not None
+    assert timetable.rooms.found

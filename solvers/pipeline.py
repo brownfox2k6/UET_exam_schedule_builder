@@ -75,6 +75,92 @@ def _format_config_type_names(config_union: object) -> str:
     return ", ".join(names[:-1]) + f", or {names[-1]}"
 
 
+_ITERATION_IMPROVER_LABELS: tuple[tuple[type[Any], str], ...] = (
+    (TabuSearch, "Tabu.num_iterations"),
+    (SimulatedAnnealing, "SA.num_iterations"),
+    (LateAcceptance, "LAHC.num_iterations"),
+    (GreatDeluge, "GD.num_iterations"),
+)
+
+
+def _validate_callback(callback: ProgressCallback | None) -> None:
+    if callback is not None and not callable(callback):
+        raise TypeError("callback must be callable or None")
+
+
+def _validate_stage_stopping(
+    has_finite_limit: bool,
+    budget: SearchBudget,
+    has_callback: bool,
+    parameter_label: str,
+) -> None:
+    if not has_finite_limit and budget.time_limit is None and not has_callback:
+        raise ValueError(
+            f"{parameter_label}=None requires SearchBudget.time_limit or a cancellation callback"
+        )
+
+
+def _validate_constructor_stopping(
+    constructor: SlotConstructorConfig,
+    budget: SearchBudget,
+    has_callback: bool,
+) -> None:
+    if isinstance(constructor, DsaturConstruction):
+        _validate_stage_stopping(
+            constructor.max_retries is not None,
+            budget,
+            has_callback,
+            "Construction.max_retries",
+        )
+        return
+    _validate_stage_stopping(
+        constructor.num_iterations is not None,
+        budget,
+        has_callback,
+        "ACO.num_iterations",
+    )
+
+
+def _validate_improver_stopping(
+    improver: SlotImproverConfig,
+    budget: SearchBudget,
+    has_callback: bool,
+) -> None:
+    if isinstance(improver, LocalSearch):
+        may_search = improver.max_improvements is None or improver.max_improvements > 0
+        _validate_stage_stopping(
+            improver.patience is not None or not may_search,
+            budget,
+            has_callback,
+            "LS.patience",
+        )
+        return
+    for improver_type, parameter_label in _ITERATION_IMPROVER_LABELS:
+        if isinstance(improver, improver_type):
+            _validate_stage_stopping(
+                improver.num_iterations is not None,
+                budget,
+                has_callback,
+                parameter_label,
+            )
+            return
+    raise TypeError(f"Unsupported Stage-1b improver config: {type(improver).__name__}")
+
+
+def _validate_plan_stopping(
+    constructor: SlotConstructorConfig,
+    improver: SlotImproverConfig | None,
+    budget: SearchBudget,
+    improver_budget: SearchBudget | None,
+    stage_1a_budget: SearchBudget,
+    has_callback: bool,
+) -> None:
+    _validate_constructor_stopping(constructor, stage_1a_budget, has_callback)
+    if improver is not None:
+        stage_1b_budget = improver_budget if improver_budget is not None else budget
+        _validate_improver_stopping(improver, stage_1b_budget, has_callback)
+
+
 @dataclass(frozen=True, slots=True)
 class TimetableResult:
     """Two-stage Timetable pairing a Slot Schedule result with Room Assignment."""
@@ -130,19 +216,128 @@ def _merge_slot_results(primary: SlotResult, improved: SlotResult) -> SlotResult
     )
 
 
-def solve_slots(
-    problem: ProblemData,
+@dataclass(frozen=True, slots=True)
+class TimetablePlan:
+    """Validated, defensively snapshotted Stage-1 and Stage-2 execution plan."""
+
+    constructor: SlotConstructorConfig
+    evaluation_params: EvaluationParams
+    improver: SlotImproverConfig | None
+    room_params: RoomAssignmentParams | None
+    budget: SearchBudget
+    improver_budget: SearchBudget | None
+    stage_1a_time_fraction: float | None
+    stage_1a_budget: SearchBudget
+
+    def run_slots(
+        self,
+        problem: ProblemData,
+        *,
+        base_seed: int = DEFAULT_BASE_SEED,
+        callback: ProgressCallback | None = None,
+    ) -> SlotResult:
+        """Execute Stage-1a slot construction and optional Stage-1b improvement."""
+        _validate_callback(callback)
+        if callback is None:
+            _validate_plan_stopping(
+                self.constructor,
+                self.improver,
+                self.budget,
+                self.improver_budget,
+                self.stage_1a_budget,
+                False,
+            )
+
+        cancelled = False
+
+        def make_stage_callback(
+            iteration_offset: int, time_offset: float
+        ) -> ProgressCallback | None:
+            user_callback = callback
+            if user_callback is None:
+                return None
+
+            def forward(iteration: int, elapsed_seconds: float, best_penalty: float) -> bool:
+                nonlocal cancelled
+                keep_going = user_callback(
+                    iteration_offset + iteration,
+                    time_offset + elapsed_seconds,
+                    best_penalty,
+                )
+                if keep_going is not None and not keep_going:
+                    cancelled = True
+                    return False
+                return True
+
+            return forward
+
+        stage_1a_callback = make_stage_callback(0, 0.0)
+        slot_result = construct_slots(
+            problem,
+            self.constructor,
+            self.evaluation_params,
+            budget=self.stage_1a_budget,
+            base_seed=base_seed,
+            callback=stage_1a_callback,
+        )
+
+        if slot_result.found and self.improver is not None and not cancelled:
+            if self.improver_budget is not None:
+                stage_improver_budget = self.improver_budget
+            elif self.budget.time_limit is not None:
+                remaining_time = max(0.0, self.budget.time_limit - slot_result.elapsed_seconds)
+                if remaining_time <= 0.0:
+                    return _mark_stopped_early(slot_result)
+                stage_improver_budget = SearchBudget(time_limit=remaining_time)
+            else:
+                stage_improver_budget = SearchBudget()
+
+            stage_1b_callback = make_stage_callback(
+                slot_result.iterations, slot_result.elapsed_seconds
+            )
+            improved = improve_slots(
+                problem,
+                slot_result.schedule,
+                self.improver,
+                self.evaluation_params,
+                budget=stage_improver_budget,
+                base_seed=base_seed,
+                callback=stage_1b_callback,
+            )
+            slot_result = _merge_slot_results(slot_result, improved)
+
+        return slot_result
+
+    def run_timetable(
+        self,
+        problem: ProblemData,
+        *,
+        base_seed: int = DEFAULT_BASE_SEED,
+        callback: ProgressCallback | None = None,
+    ) -> TimetableResult:
+        """Execute Stage-1 slot search and optional Stage-2 Room Assignment."""
+        slot_result = self.run_slots(problem, base_seed=base_seed, callback=callback)
+        rooms = (
+            assign_rooms(problem, slot_result.schedule, self.room_params, base_seed=base_seed)
+            if slot_result.found and self.room_params is not None
+            else None
+        )
+        return TimetableResult(slots=slot_result, rooms=rooms)
+
+
+def prepare_timetable_plan(
     constructor: SlotConstructorConfig | None = None,
     evaluation_params: EvaluationParams | None = None,
     *,
     improver: SlotImproverConfig | None = None,
+    room_params: RoomAssignmentParams | None = None,
+    run_stage_2: bool = True,
     budget: SearchBudget | None = None,
     improver_budget: SearchBudget | None = None,
     stage_1a_time_fraction: float | None = None,
-    base_seed: int = DEFAULT_BASE_SEED,
-    callback: ProgressCallback | None = None,
-) -> SlotResult:
-    """Run Stage-1a slot construction and optional Stage-1b improvement."""
+    has_callback: bool = False,
+) -> TimetablePlan:
+    """Validate Stage-1/Stage-2 configs, budgets, and stopping rules into an immutable plan."""
     if constructor is not None and not isinstance(constructor, get_args(SlotConstructorConfig)):
         raise TypeError(
             "constructor must be a Stage-1a config "
@@ -155,6 +350,25 @@ def solve_slots(
             f"({_format_config_type_names(SlotImproverConfig)}), "
             f"got {type(improver).__name__}"
         )
+    if evaluation_params is not None and not isinstance(evaluation_params, EvaluationParams):
+        raise TypeError(
+            f"evaluation_params must be EvaluationParams or None, "
+            f"got {type(evaluation_params).__name__}"
+        )
+    if room_params is not None and not isinstance(room_params, RoomAssignmentParams):
+        raise TypeError(
+            f"room_params must be RoomAssignmentParams or None, got {type(room_params).__name__}"
+        )
+    if budget is not None and not isinstance(budget, SearchBudget):
+        raise TypeError(f"budget must be SearchBudget or None, got {type(budget).__name__}")
+    if improver_budget is not None and not isinstance(improver_budget, SearchBudget):
+        raise TypeError(
+            f"improver_budget must be SearchBudget or None, got {type(improver_budget).__name__}"
+        )
+    if not isinstance(run_stage_2, bool):
+        raise ValueError(f"run_stage_2 must be a boolean, got {run_stage_2!r}")
+    if not isinstance(has_callback, bool):
+        raise ValueError(f"has_callback must be a boolean, got {has_callback!r}")
     if improver is None and improver_budget is not None:
         raise ValueError("improver_budget requires an improver config")
 
@@ -172,6 +386,11 @@ def solve_slots(
         copy.copy(evaluation_params) if evaluation_params is not None else EvaluationParams()
     )
     improver_snapshot = copy.copy(improver) if improver is not None else None
+    room_snapshot = (
+        (copy.copy(room_params) if room_params is not None else RoomAssignmentParams())
+        if run_stage_2
+        else None
+    )
     slot_budget = copy.copy(budget) if budget is not None else SearchBudget()
     explicit_improver_budget = copy.copy(improver_budget) if improver_budget is not None else None
     stage_1a_budget = (
@@ -180,61 +399,52 @@ def solve_slots(
         else slot_budget
     )
 
-    cancelled = False
-
-    def make_stage_callback(iteration_offset: int, time_offset: float) -> ProgressCallback | None:
-        user_callback = callback
-        if user_callback is None:
-            return None
-
-        def forward(iteration: int, elapsed_seconds: float, best_penalty: float) -> bool:
-            nonlocal cancelled
-            keep_going = user_callback(
-                iteration_offset + iteration,
-                time_offset + elapsed_seconds,
-                best_penalty,
-            )
-            if keep_going is not None and not keep_going:
-                cancelled = True
-                return False
-            return True
-
-        return forward
-
-    stage_1a_callback = make_stage_callback(0, 0.0)
-    slot_result = construct_slots(
-        problem,
+    _validate_plan_stopping(
         constructor_snapshot,
-        evaluation_snapshot,
-        budget=stage_1a_budget,
-        base_seed=base_seed,
-        callback=stage_1a_callback,
+        improver_snapshot,
+        slot_budget,
+        explicit_improver_budget,
+        stage_1a_budget,
+        has_callback,
     )
 
-    if slot_result.found and improver_snapshot is not None and not cancelled:
-        if explicit_improver_budget is not None:
-            stage_improver_budget = explicit_improver_budget
-        elif slot_budget.time_limit is not None:
-            remaining_time = max(0.0, slot_budget.time_limit - slot_result.elapsed_seconds)
-            if remaining_time <= 0.0:
-                return _mark_stopped_early(slot_result)
-            stage_improver_budget = SearchBudget(time_limit=remaining_time)
-        else:
-            stage_improver_budget = SearchBudget()
+    return TimetablePlan(
+        constructor=constructor_snapshot,
+        evaluation_params=evaluation_snapshot,
+        improver=improver_snapshot,
+        room_params=room_snapshot,
+        budget=slot_budget,
+        improver_budget=explicit_improver_budget,
+        stage_1a_time_fraction=validated_stage_1a_fraction,
+        stage_1a_budget=stage_1a_budget,
+    )
 
-        stage_1b_callback = make_stage_callback(slot_result.iterations, slot_result.elapsed_seconds)
-        improved = improve_slots(
-            problem,
-            slot_result.schedule,
-            improver_snapshot,
-            evaluation_snapshot,
-            budget=stage_improver_budget,
-            base_seed=base_seed,
-            callback=stage_1b_callback,
-        )
-        slot_result = _merge_slot_results(slot_result, improved)
 
-    return slot_result
+def solve_slots(
+    problem: ProblemData,
+    constructor: SlotConstructorConfig | None = None,
+    evaluation_params: EvaluationParams | None = None,
+    *,
+    improver: SlotImproverConfig | None = None,
+    budget: SearchBudget | None = None,
+    improver_budget: SearchBudget | None = None,
+    stage_1a_time_fraction: float | None = None,
+    base_seed: int = DEFAULT_BASE_SEED,
+    callback: ProgressCallback | None = None,
+) -> SlotResult:
+    """Run Stage-1a slot construction and optional Stage-1b improvement."""
+    _validate_callback(callback)
+    plan = prepare_timetable_plan(
+        constructor,
+        evaluation_params,
+        improver=improver,
+        run_stage_2=False,
+        budget=budget,
+        improver_budget=improver_budget,
+        stage_1a_time_fraction=stage_1a_time_fraction,
+        has_callback=callback is not None,
+    )
+    return plan.run_slots(problem, base_seed=base_seed, callback=callback)
 
 
 def solve_timetable(
@@ -251,21 +461,16 @@ def solve_timetable(
     callback: ProgressCallback | None = None,
 ) -> TimetableResult:
     """Compose Stage-1 slot search with Stage-2 Room Assignment."""
-    room_snapshot = copy.copy(room_params) if room_params is not None else RoomAssignmentParams()
-    slot_result = solve_slots(
-        problem,
+    _validate_callback(callback)
+    plan = prepare_timetable_plan(
         constructor,
         evaluation_params,
         improver=improver,
+        room_params=room_params,
+        run_stage_2=True,
         budget=budget,
         improver_budget=improver_budget,
         stage_1a_time_fraction=stage_1a_time_fraction,
-        base_seed=base_seed,
-        callback=callback,
+        has_callback=callback is not None,
     )
-    rooms = (
-        assign_rooms(problem, slot_result.schedule, room_snapshot, base_seed=base_seed)
-        if slot_result.found
-        else None
-    )
-    return TimetableResult(slots=slot_result, rooms=rooms)
+    return plan.run_timetable(problem, base_seed=base_seed, callback=callback)

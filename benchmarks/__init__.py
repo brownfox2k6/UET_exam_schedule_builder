@@ -11,11 +11,14 @@ from benchmarks.cli import (
 )
 from benchmarks.runner import (
     DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
+    STANDARD_ALGORITHM_NAMES,
     AlgorithmConfig,
     BenchmarkInstance,
     BenchmarkRunConfig,
     BenchmarkSuiteEvent,
+    ResumeState,
     RunCompletedEvent,
+    RunKey,
     RunStartedEvent,
     SuiteCompletedEvent,
     SuitePreparedEvent,
@@ -24,13 +27,13 @@ from benchmarks.runner import (
     resolve_git_commit,
     run_benchmark_run,
     run_benchmark_suite,
+    select_standard_algorithms,
 )
 from benchmarks.store import (
     DEFAULT_RESULTS_DIRECTORY,
     BenchmarkRecord,
     BenchmarkStore,
-    ResumeState,
-    RunKey,
+    TailRepairResult,
 )
 from benchmarks.synthetic import (
     SYNTHETIC_TIERS,
@@ -57,6 +60,7 @@ __all__ = [
     "DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION",
     "DEFAULT_RESULTS_DIRECTORY",
     "DEFAULT_UET_DATASET_DIRECTORY",
+    "STANDARD_ALGORITHM_NAMES",
     "SYNTHETIC_TIERS",
     "AlgorithmConfig",
     "BenchmarkInstance",
@@ -80,6 +84,7 @@ __all__ = [
     "SyntheticInstance",
     "SyntheticInstanceMetadata",
     "SyntheticTier",
+    "TailRepairResult",
     "UetDataset",
     "UetDatasetMetadata",
     "build_argument_parser",
@@ -94,4 +99,5 @@ __all__ = [
     "run_benchmark_run",
     "run_benchmark_suite",
     "run_cli",
+    "select_standard_algorithms",
 ]

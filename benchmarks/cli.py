@@ -14,7 +14,7 @@ import solvers
 from benchmarks.runner import (
     DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
     DEFAULT_RESULTS_DIRECTORY,
-    AlgorithmConfig,
+    STANDARD_ALGORITHM_NAMES,
     BenchmarkInstance,
     BenchmarkRecord,
     BenchmarkRunConfig,
@@ -24,8 +24,8 @@ from benchmarks.runner import (
     SuiteCompletedEvent,
     SuitePreparedEvent,
     SuiteProgressCallback,
-    build_standard_algorithms,
     run_benchmark_suite,
+    select_standard_algorithms,
 )
 from benchmarks.synthetic import SyntheticTier, generate_synthetic_instance
 from benchmarks.uet_dataset import evaluate_official_baseline, load_uet_dataset
@@ -35,18 +35,6 @@ PresetName = Literal["quick", "uet-242-1", "uet-242-2", "synthetic", "hybrid"]
 _DEFAULT_BENCHMARK_SEEDS: tuple[int, ...] = (42, 43, 44, 45, 46)
 _QUICK_SEEDS: tuple[int, ...] = (42, 43)
 _SYNTHETIC_INSTANCE_SEED = 42
-_ALL_STANDARD_ALGORITHM_NAMES: tuple[str, ...] = (
-    "DSATUR",
-    "DSATUR+LS",
-    "DSATUR+TS",
-    "DSATUR+SA",
-    "DSATUR+LAHC",
-    "DSATUR+GD",
-    "ACO",
-    "ACO+LS",
-    "ACO+TS",
-    "ACO+SA",
-)
 _QUICK_ALGORITHM_NAMES: tuple[str, ...] = (
     "DSATUR",
     "DSATUR+LS",
@@ -94,7 +82,7 @@ BENCHMARK_PRESETS: Mapping[PresetName, BenchmarkPreset] = MappingProxyType(
             description="Full 10-algorithm multi-seed benchmark on UET_242_1.",
             uet_datasets=("UET_242_1",),
             synthetic_tiers=(),
-            default_algorithms=_ALL_STANDARD_ALGORITHM_NAMES,
+            default_algorithms=STANDARD_ALGORITHM_NAMES,
             default_seeds=_DEFAULT_BENCHMARK_SEEDS,
             default_time_limit=10.0,
         ),
@@ -103,7 +91,7 @@ BENCHMARK_PRESETS: Mapping[PresetName, BenchmarkPreset] = MappingProxyType(
             description="Full 10-algorithm multi-seed benchmark on UET_242_2.",
             uet_datasets=("UET_242_2",),
             synthetic_tiers=(),
-            default_algorithms=_ALL_STANDARD_ALGORITHM_NAMES,
+            default_algorithms=STANDARD_ALGORITHM_NAMES,
             default_seeds=_DEFAULT_BENCHMARK_SEEDS,
             default_time_limit=30.0,
         ),
@@ -112,7 +100,7 @@ BENCHMARK_PRESETS: Mapping[PresetName, BenchmarkPreset] = MappingProxyType(
             description="Scaling benchmark across small, medium, and large synthetic tiers.",
             uet_datasets=(),
             synthetic_tiers=("small", "medium", "large"),
-            default_algorithms=_ALL_STANDARD_ALGORITHM_NAMES,
+            default_algorithms=STANDARD_ALGORITHM_NAMES,
             default_seeds=_DEFAULT_BENCHMARK_SEEDS,
             default_time_limit=10.0,
         ),
@@ -164,35 +152,6 @@ def _parse_seed_tokens(raw_values: Sequence[str]) -> tuple[int, ...]:
     return tuple(seeds)
 
 
-def _select_algorithms(
-    selected_names: Sequence[str],
-    *,
-    stage_1a_time_fraction: float,
-) -> tuple[AlgorithmConfig, ...]:
-    catalog = {
-        algorithm.name: algorithm
-        for algorithm in build_standard_algorithms(
-            stage_1a_time_fraction=stage_1a_time_fraction,
-            time_budgeted=True,
-        )
-    }
-    if not selected_names:
-        raise ValueError("--algorithms must specify at least one algorithm name")
-
-    unknown = [name for name in selected_names if name not in catalog]
-    if unknown:
-        valid_names = ", ".join(catalog)
-        raise ValueError(f"Unknown algorithm name(s) {unknown}; expected subset of [{valid_names}]")
-
-    deduplicated: list[AlgorithmConfig] = []
-    seen: set[str] = set()
-    for name in selected_names:
-        if name not in seen:
-            seen.add(name)
-            deduplicated.append(catalog[name])
-    return tuple(deduplicated)
-
-
 def _load_preset_instances(
     preset: BenchmarkPreset,
     evaluation_params: solvers.EvaluationParams,
@@ -210,6 +169,7 @@ def _load_preset_instances(
 
 def build_argument_parser() -> argparse.ArgumentParser:
     """Create the argument parser for the CETP benchmark CLI."""
+    default_evaluation = solvers.EvaluationParams()
     parser = argparse.ArgumentParser(
         prog="python -m benchmarks",
         description="Run CETP benchmark presets with filter flags and safe --resume support.",
@@ -226,7 +186,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Subset of algorithm names to run (space- or comma-separated), "
-            f"e.g. DSATUR,DSATUR+TS. Available: {', '.join(_ALL_STANDARD_ALGORITHM_NAMES)}."
+            f"e.g. DSATUR,DSATUR+TS. Available: {', '.join(STANDARD_ALGORITHM_NAMES)}."
         ),
     )
     parser.add_argument(
@@ -250,7 +210,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-penalty-days",
         type=float,
-        default=None,
+        default=default_evaluation.max_penalty_days,
         help=(
             "Optional proximity penalty cutoff window in days; gaps >= this threshold "
             "incur zero penalty (default: unbounded exponential decay)."
@@ -259,19 +219,20 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--high-load-weight",
         type=float,
-        default=0.0,
+        default=default_evaluation.high_load_penalty_weight,
         help=(
             "Weight for the convex quadratic soft high-load penalty on saturated (slot, pool) "
-            "pairs (default: 0.0, disabled)."
+            f"pairs (default: {default_evaluation.high_load_penalty_weight:g})."
         ),
     )
     parser.add_argument(
         "--high-load-threshold",
         type=float,
-        default=0.8,
+        default=default_evaluation.high_load_threshold,
         help=(
             "Utilization ratio in [0.0, 1.0) above which a (slot, pool) incurs soft high-load "
-            "penalty when --high-load-weight > 0 (default: 0.8)."
+            f"penalty when --high-load-weight > 0 "
+            f"(default: {default_evaluation.high_load_threshold:g})."
         ),
     )
     parser.add_argument(
@@ -386,14 +347,16 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
         if parsed.stage_1a_fraction is not None
         else preset.default_stage_1a_time_fraction
     )
-    algorithm_names = (
-        _parse_comma_or_space_tokens(parsed.algorithms)
-        if parsed.algorithms is not None
-        else list(preset.default_algorithms)
-    )
-    algorithms = _select_algorithms(
+    if parsed.algorithms is not None:
+        algorithm_names: Sequence[str] = _parse_comma_or_space_tokens(parsed.algorithms)
+        if not algorithm_names:
+            raise ValueError("--algorithms must specify at least one algorithm name")
+    else:
+        algorithm_names = preset.default_algorithms
+    algorithms = select_standard_algorithms(
         algorithm_names,
         stage_1a_time_fraction=stage_1a_time_fraction,
+        time_budgeted=True,
     )
     seeds = _parse_seed_tokens(parsed.seeds) if parsed.seeds is not None else preset.default_seeds
     stage_1_time_limit = (

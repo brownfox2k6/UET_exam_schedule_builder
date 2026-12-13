@@ -39,9 +39,12 @@ from .pipeline import (
     ProgressCallback,
     SlotConstructorConfig,
     SlotImproverConfig,
+    TimetablePlan,
     TimetableResult,
+    prepare_timetable_plan,
     solve_slots,
     solve_timetable,
+    validate_stage_1a_time_fraction,
 )
 
 __all__ = [
@@ -67,13 +70,16 @@ __all__ = [
     "SlotImproverConfig",
     "SlotResult",
     "TabuSearch",
+    "TimetablePlan",
     "TimetableResult",
     "assign_rooms",
     "construct_slots",
     "diagnose_schedule",
     "evaluate_schedule",
     "improve_slots",
+    "prepare_timetable_plan",
     "solve_slots",
     "solve_timetable",
     "validate_schedule",
+    "validate_stage_1a_time_fraction",
 ]

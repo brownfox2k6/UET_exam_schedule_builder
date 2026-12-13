@@ -1,4 +1,4 @@
-"""Unit tests for the append-only JSONL BenchmarkStore, tail repair, and --resume checks."""
+"""Unit tests for the append-only JSONL BenchmarkStore, tail repair, and strict parsing."""
 
 from __future__ import annotations
 
@@ -72,36 +72,22 @@ def test_store_rejects_directory_path(tmp_path: Path):
         BenchmarkStore(tmp_path)
 
 
-def test_prepare_resume_handles_missing_and_empty_files(tmp_path: Path):
-    expected_budget = {
-        "stage_1_time_limit": 10.0,
-        "run_stage_2": False,
-        "enforce_single_thread": True,
-        "stage_1a_time_fraction": None,
-    }
+def test_load_and_repair_tail_handles_missing_and_empty_files(tmp_path: Path):
     missing_store = BenchmarkStore(tmp_path / "missing.jsonl")
-    missing_state = missing_store.prepare_resume(
-        expected_budget=expected_budget,
-        expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-    )
-    assert missing_state.completed_keys == frozenset()
-    assert missing_state.existing_record_count == 0
-    assert missing_state.repaired_truncated_tail is False
+    missing_result = missing_store.load_and_repair_tail()
+    assert missing_result.records == ()
+    assert missing_result.line_numbers == ()
+    assert missing_result.repaired_truncated_tail is False
 
     empty_path = tmp_path / "empty.jsonl"
     empty_path.write_text("   \n\n", encoding="utf-8")
-    empty_state = BenchmarkStore(empty_path).prepare_resume(
-        expected_budget=expected_budget,
-        expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-    )
-    assert empty_state.completed_keys == frozenset()
-    assert empty_state.existing_record_count == 0
-    assert empty_state.repaired_truncated_tail is False
+    empty_result = BenchmarkStore(empty_path).load_and_repair_tail()
+    assert empty_result.records == ()
+    assert empty_result.line_numbers == ()
+    assert empty_result.repaired_truncated_tail is False
 
 
-def test_prepare_resume_atomically_repairs_truncated_tail_and_missing_newline(tmp_path: Path):
+def test_load_and_repair_tail_atomically_repairs_truncated_tail_and_missing_newline(tmp_path: Path):
     output_path = tmp_path / "crash.jsonl"
     store = BenchmarkStore(output_path)
     record = _make_record(base_seed=7)
@@ -109,90 +95,42 @@ def test_prepare_resume_atomically_repairs_truncated_tail_and_missing_newline(tm
     with output_path.open("a", encoding="utf-8") as handle:
         handle.write('{"instance_name": "UET_242_1", "partial": ')
 
-    expected_budget = {
-        "stage_1_time_limit": 10.0,
-        "run_stage_2": False,
-        "enforce_single_thread": True,
-        "stage_1a_time_fraction": None,
-    }
-    resume_state = store.prepare_resume(
-        expected_budget=expected_budget,
-        expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-    )
-    assert resume_state.repaired_truncated_tail is True
-    assert resume_state.existing_record_count == 1
-    assert resume_state.completed_keys == frozenset({("UET_242_1", "DSATUR", 7)})
+    repair_result = store.load_and_repair_tail()
+    assert repair_result.repaired_truncated_tail is True
+    assert repair_result.records == (record,)
+    assert repair_result.line_numbers == (1,)
     assert store.load() == [record]
     assert output_path.read_text(encoding="utf-8").endswith("\n")
 
     # A valid file missing its final newline is normalized so future appends stay valid JSONL.
     no_newline_path = tmp_path / "no_newline.jsonl"
     no_newline_path.write_text(json.dumps(record.to_dict()), encoding="utf-8")
-    normalized_state = BenchmarkStore(no_newline_path).prepare_resume(
-        expected_budget=expected_budget,
-        expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-    )
-    assert normalized_state.repaired_truncated_tail is False
+    normalized_result = BenchmarkStore(no_newline_path).load_and_repair_tail()
+    assert normalized_result.repaired_truncated_tail is False
+    assert normalized_result.records == (record,)
+    assert normalized_result.line_numbers == (1,)
     assert no_newline_path.read_text(encoding="utf-8").endswith("\n")
 
 
-def test_prepare_resume_rejects_mid_file_corruption(tmp_path: Path):
+def test_load_and_repair_tail_rejects_mid_file_corruption_and_tracks_line_numbers(tmp_path: Path):
     output_path = tmp_path / "mid_corrupt.jsonl"
     valid_line = json.dumps(_make_record().to_dict())
     output_path.write_text(f"{{corrupt\n{valid_line}\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="Corrupt non-final JSONL record"):
-        BenchmarkStore(output_path).prepare_resume(
-            expected_budget={"stage_1_time_limit": 10.0},
-            expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        )
+        BenchmarkStore(output_path).load_and_repair_tail()
 
-
-def test_prepare_resume_structural_checks_cover_future_fields_and_legacy_records(tmp_path: Path):
-    output_path = tmp_path / "structural.jsonl"
-    store = BenchmarkStore(output_path)
-
-    # Legacy record omitting penalty_decay_base and using a different inactive high_load_threshold.
-    legacy_evaluation_params = {
-        "max_penalty_days": None,
-        "high_load_penalty_weight": 0.0,
-        "high_load_threshold": 0.5,
-    }
-    store.append(_make_record(evaluation_params=legacy_evaluation_params))
-
-    expected_budget = {
-        "stage_1_time_limit": 10.0,
-        "run_stage_2": False,
-        "enforce_single_thread": True,
-        "stage_1a_time_fraction": None,
-    }
-    state = store.prepare_resume(
-        expected_budget=expected_budget,
-        expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
+    # Blank lines are skipped while preserving accurate 1-based source line numbers.
+    spaced_path = tmp_path / "spaced.jsonl"
+    first = _make_record(base_seed=1)
+    second = _make_record(base_seed=2)
+    spaced_path.write_text(
+        f"\n{json.dumps(first.to_dict())}\n\n{json.dumps(second.to_dict())}\n",
+        encoding="utf-8",
     )
-    assert state.existing_record_count == 1
-
-    # Adding any new key to expected_evaluation_params is checked automatically without code edits.
-    extended_defaults = {**_DEFAULT_EVALUATION_PARAMS, "new_objective_weight": 0.0}
-    extended_active = {**_DEFAULT_EVALUATION_PARAMS, "new_objective_weight": 2.5}
-    with pytest.raises(ValueError, match="new_objective_weight"):
-        store.prepare_resume(
-            expected_budget=expected_budget,
-            expected_evaluation_params=extended_active,
-            default_evaluation_params=extended_defaults,
-        )
-
-    # Boolean vs integer budget fields must not silently match (e.g., True vs 1).
-    with pytest.raises(ValueError, match="run_stage_2"):
-        store.prepare_resume(
-            expected_budget={**expected_budget, "run_stage_2": 0},
-            expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        )
+    spaced_result = BenchmarkStore(spaced_path).load_and_repair_tail()
+    assert spaced_result.records == (first, second)
+    assert spaced_result.line_numbers == (2, 4)
 
 
 def test_store_rejects_non_finite_values_and_corrupt_load_inputs(tmp_path: Path):
@@ -225,152 +163,3 @@ def test_store_rejects_non_finite_values_and_corrupt_load_inputs(tmp_path: Path)
     bool_seed_path.write_text(json.dumps(bool_seed_payload) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="base_seed must be an integer"):
         BenchmarkStore(bool_seed_path).load()
-
-
-def test_prepare_resume_enforces_active_high_load_threshold_hybrid_fraction_and_malformed_weight(
-    tmp_path: Path,
-):
-    output_path = tmp_path / "hybrid_high_load.jsonl"
-    store = BenchmarkStore(output_path)
-    active_evaluation_params = {
-        **_DEFAULT_EVALUATION_PARAMS,
-        "high_load_penalty_weight": 500.0,
-        "high_load_threshold": 0.75,
-    }
-    hybrid_budget = {
-        "stage_1_time_limit": 10.0,
-        "stage_1a_time_fraction": 0.5,
-        "run_stage_2": False,
-        "enforce_single_thread": True,
-    }
-    store.append(
-        _make_record(
-            algorithm_name="ACO+SA",
-            budget=hybrid_budget,
-            evaluation_params=active_evaluation_params,
-        )
-    )
-
-    with pytest.raises(ValueError, match="high_load_threshold"):
-        store.prepare_resume(
-            expected_budget=hybrid_budget,
-            expected_evaluation_params={**active_evaluation_params, "high_load_threshold": 0.8},
-            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        )
-
-    with pytest.raises(ValueError, match="stage_1a_time_fraction"):
-        store.prepare_resume(
-            expected_budget={**hybrid_budget, "stage_1a_time_fraction": 0.35},
-            expected_evaluation_params=active_evaluation_params,
-            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        )
-
-    # Malformed non-numeric weight in existing JSONL raises ValueError (never TypeError).
-    malformed_path = tmp_path / "malformed_weight.jsonl"
-    malformed_store = BenchmarkStore(malformed_path)
-    malformed_store.append(
-        _make_record(
-            budget=hybrid_budget,
-            evaluation_params={
-                **_DEFAULT_EVALUATION_PARAMS,
-                "high_load_penalty_weight": "not_a_number",
-            },
-        )
-    )
-    with pytest.raises(ValueError, match="high_load_penalty_weight"):
-        malformed_store.prepare_resume(
-            expected_budget=hybrid_budget,
-            expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        )
-
-
-def test_prepare_resume_rejects_unexpected_obsolete_or_renamed_keys_in_existing_records(
-    tmp_path: Path,
-):
-    expected_budget = {
-        "stage_1_time_limit": 10.0,
-        "stage_1a_time_fraction": 0.5,
-        "run_stage_2": False,
-        "enforce_single_thread": True,
-    }
-
-    # Unexpected/obsolete key in record.budget (including None value) must be rejected.
-    obsolete_budget_store = BenchmarkStore(tmp_path / "obsolete_budget.jsonl")
-    obsolete_budget_store.append(_make_record(budget={**expected_budget, "legacy_timeout": None}))
-    with pytest.raises(ValueError, match="unexpected budget key 'legacy_timeout'"):
-        obsolete_budget_store.prepare_resume(
-            expected_budget=expected_budget,
-            expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        )
-
-    # Unexpected/renamed key in record.evaluation_params must be rejected.
-    obsolete_evaluation_store = BenchmarkStore(tmp_path / "obsolete_evaluation.jsonl")
-    obsolete_evaluation_store.append(
-        _make_record(
-            budget=expected_budget,
-            evaluation_params={**_DEFAULT_EVALUATION_PARAMS, "renamed_weight": 1.0},
-        )
-    )
-    with pytest.raises(ValueError, match="unexpected evaluation_params key 'renamed_weight'"):
-        obsolete_evaluation_store.prepare_resume(
-            expected_budget=expected_budget,
-            expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        )
-
-
-def test_prepare_resume_enforces_two_way_stage_1a_fraction_and_callable_budget(tmp_path: Path):
-    base_budget = {
-        "stage_1_time_limit": 10.0,
-        "stage_1a_time_fraction": None,
-        "run_stage_2": False,
-        "enforce_single_thread": True,
-    }
-    hybrid_budget = {**base_budget, "stage_1a_time_fraction": 0.5}
-
-    non_hybrid_store = BenchmarkStore(tmp_path / "non_hybrid.jsonl")
-    non_hybrid_store.append(_make_record(algorithm_name="DSATUR", budget=base_budget))
-    with pytest.raises(ValueError, match="stage_1a_time_fraction"):
-        non_hybrid_store.prepare_resume(
-            expected_budget=hybrid_budget,
-            expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        )
-
-    hybrid_store = BenchmarkStore(tmp_path / "hybrid.jsonl")
-    hybrid_store.append(_make_record(algorithm_name="ACO+SA", budget=hybrid_budget))
-    with pytest.raises(ValueError, match="stage_1a_time_fraction"):
-        hybrid_store.prepare_resume(
-            expected_budget=base_budget,
-            expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        )
-
-    mixed_store = BenchmarkStore(tmp_path / "mixed.jsonl")
-    mixed_store.append(_make_record(algorithm_name="DSATUR", base_seed=1, budget=base_budget))
-    mixed_store.append(_make_record(algorithm_name="ACO+SA", base_seed=2, budget=hybrid_budget))
-
-    state = mixed_store.prepare_resume(
-        expected_budget=lambda record: (
-            hybrid_budget if record.algorithm["name"] == "ACO+SA" else base_budget
-        ),
-        expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-    )
-    assert state.existing_record_count == 2
-    assert state.completed_keys == frozenset(
-        {("UET_242_1", "DSATUR", 1), ("UET_242_1", "ACO+SA", 2)}
-    )
-
-    with pytest.raises(ValueError, match="stage_1a_time_fraction"):
-        mixed_store.prepare_resume(
-            expected_budget=lambda record: (
-                {**base_budget, "stage_1a_time_fraction": 0.35}
-                if record.algorithm["name"] == "ACO+SA"
-                else base_budget
-            ),
-            expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
-        )

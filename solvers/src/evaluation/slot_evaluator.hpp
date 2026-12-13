@@ -50,9 +50,6 @@ public:
 
   [[nodiscard]] auto problem() const noexcept -> const ProblemData& { return *problem_; }
 
-  /** Computes the exact total Stage-1 penalty (proximity + soft high-load) for a schedule. */
-  [[nodiscard]] auto evaluate_schedule(Span<const int> schedule) const -> double;
-
   /**
    * Computes the exact total Stage-1 penalty reusing precomputed per-slot room-pool loads
    * (zero heap allocations).
