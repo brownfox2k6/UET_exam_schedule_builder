@@ -5,6 +5,7 @@
 #include <random>
 
 #include "domain/problem_data.hpp"
+#include "evaluation/slot_evaluator.hpp"
 #include "slots/core/move_probabilities.hpp"
 #include "slots/core/slot_state.hpp"
 #include "utils/span.hpp"
@@ -53,12 +54,8 @@ private:
   Vector<uint8_t> in_chain_;
   Vector<int> kempe_exams_;
   Vector<int> kempe_destination_slots_;
-  Vector<SlotLoad> pool_deltas_;
-  Vector<uint8_t> pool_touched_;
-  Vector<int> touched_pools_;
+  Vector<int> pool_delta_index_;
+  Vector<evaluation::PoolLoadDelta> touched_pool_deltas_;
 };
-
-/** Commits a sampled `move` onto `state`. */
-void apply_neighborhood_move(SlotState& state, const NeighborhoodMove& move);
 
 }  // namespace cetp::slots

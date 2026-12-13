@@ -2154,3 +2154,89 @@ def test_stage_1_penalty_resynchronization_parity_across_all_solvers():
                 left >= right for left, right in zip(history_penalties, history_penalties[1:])
             )
             assert history_penalties[-1] == pytest.approx(exact_penalty)
+
+
+def test_kempe_chain_delta_parity_with_many_distinct_room_pools():
+    num_pools_restricted = 72
+    rooms = [solvers.Room(f"R{room_index}", 20) for room_index in range(num_pools_restricted)]
+    exams = [
+        solvers.Exam(
+            f"E{exam_index}",
+            3,
+            [
+                solvers.ExamSection(
+                    f"S{exam_index}",
+                    [f"student_{exam_index}_{student_index}" for student_index in range(10)]
+                    + [f"edge_{exam_index}", f"edge_{(exam_index + 1) % num_pools_restricted}"],
+                    [f"R{exam_index}", f"R{(exam_index + 1) % num_pools_restricted}"],
+                )
+            ],
+            [0, DAY, 2 * DAY, 3 * DAY],
+        )
+        for exam_index in range(num_pools_restricted)
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    assert problem.num_room_pools > 64
+
+    for evaluation_params in (
+        solvers.EvaluationParams(high_load_penalty_weight=0.0),
+        solvers.EvaluationParams(high_load_penalty_weight=100.0, high_load_threshold=0.25),
+    ):
+        initial = solvers.construct_slots(
+            problem, solvers.DsaturConstruction(), evaluation_params, base_seed=17
+        )
+        assert initial.found
+        if evaluation_params.high_load_penalty_weight > 0.0:
+            diagnostics = solvers.diagnose_schedule(problem, initial.schedule, evaluation_params)
+            assert diagnostics.high_load_penalty > 0.0
+
+        for improver in (
+            solvers.LocalSearch(
+                weight_1_move=0.0,
+                weight_kempe=1.0,
+                weight_2_swap=0.0,
+                max_improvements=15,
+                patience=40,
+            ),
+            solvers.TabuSearch(
+                num_iterations=30,
+                weight_1_move=0.0,
+                weight_kempe=1.0,
+                weight_2_swap=0.0,
+            ),
+            solvers.SimulatedAnnealing(
+                num_iterations=60,
+                cooling_rate=0.95,
+                weight_1_move=0.0,
+                weight_kempe=1.0,
+                weight_2_swap=0.0,
+            ),
+            solvers.LateAcceptance(
+                num_iterations=60,
+                weight_1_move=0.0,
+                weight_kempe=1.0,
+                weight_2_swap=0.0,
+            ),
+            solvers.GreatDeluge(
+                num_iterations=60,
+                weight_1_move=0.0,
+                weight_kempe=1.0,
+                weight_2_swap=0.0,
+            ),
+        ):
+            result = solvers.improve_slots(
+                problem,
+                initial.schedule,
+                improver,
+                evaluation_params,
+                base_seed=42,
+            )
+            assert result.found
+            solvers.validate_schedule(problem, result.schedule)
+            exact_penalty = solvers.evaluate_schedule(problem, result.schedule, evaluation_params)
+            assert result.penalty == pytest.approx(exact_penalty)
+            history_penalties = [point.penalty for point in result.history]
+            assert all(
+                left >= right for left, right in zip(history_penalties, history_penalties[1:])
+            )
+            assert history_penalties[-1] == pytest.approx(exact_penalty)

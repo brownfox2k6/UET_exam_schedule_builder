@@ -1,10 +1,8 @@
 #include "evaluation/slot_evaluator.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <utility>
@@ -22,7 +20,6 @@ namespace cetp::evaluation {
 namespace {
 
 constexpr double SECONDS_PER_DAY = 86400.0;
-constexpr int INLINE_POOL_CAPACITY = 64;
 
 auto timestamp_distance(int64_t timestamp_1, int64_t timestamp_2) -> uint64_t {
   return timestamp_1 >= timestamp_2 ? uint64_t(timestamp_1) - uint64_t(timestamp_2)
@@ -264,43 +261,6 @@ auto SlotEvaluator::delta_swap(SlotScheduleView state, int exam_1, int exam_2) c
   return delta;
 }
 
-auto SlotEvaluator::evaluate_two_slot_high_load_delta(
-    SlotScheduleView state,
-    SymmetricReassignment reassignment,
-    TwoSlotLoadScratch scratch
-) const -> double {
-  const int source_slot = state.schedule[reassignment.exams[0]];
-  const int target_slot = reassignment.new_slots[0];
-  int touched_count = 0;
-
-  for (int index = 0; index < reassignment.exams.size(); ++index) {
-    const int exam = reassignment.exams[index];
-    const int old_slot = state.schedule[exam];
-    assert(
-        (old_slot == source_slot && reassignment.new_slots[index] == target_slot)
-        || (old_slot == target_slot && reassignment.new_slots[index] == source_slot)
-    );
-    const bool moves_to_target = old_slot == source_slot;
-    for (const PoolDemand& demand : problem_->exam_pool_demands[exam]) {
-      const int pool = demand.pool;
-      if (scratch.pool_touched[pool] == 0) {
-        scratch.pool_touched[pool] = 1;
-        scratch.touched_pools[touched_count++] = pool;
-      }
-      scratch.pool_deltas[pool] += moves_to_target ? demand.load : -demand.load;
-    }
-  }
-
-  double delta = 0.0;
-  for (int index = 0; index < touched_count; ++index) {
-    const int pool = scratch.touched_pools[index];
-    const SlotLoad load_delta = scratch.pool_deltas[pool];
-    delta += pool_load_delta(*state.slot_loads, target_slot, pool, load_delta);
-    delta += pool_load_delta(*state.slot_loads, source_slot, pool, -load_delta);
-  }
-  return delta;
-}
-
 auto SlotEvaluator::delta_symmetric_high_load(
     SlotScheduleView state,
     SymmetricReassignment reassignment
@@ -313,33 +273,13 @@ auto SlotEvaluator::delta_symmetric_high_load(
   if (source_slot == target_slot) {
     return 0.0;
   }
-  const int num_pools = problem_->num_room_pools;
-  if (num_pools <= INLINE_POOL_CAPACITY) {
-    std::array<SlotLoad, std::size_t(INLINE_POOL_CAPACITY)> pool_deltas{};
-    std::array<uint8_t, std::size_t(INLINE_POOL_CAPACITY)> pool_touched{};
-    std::array<int, std::size_t(INLINE_POOL_CAPACITY)> touched_pools{};
-    return evaluate_two_slot_high_load_delta(
-        state,
-        reassignment,
-        {
-            .pool_deltas = Span<SlotLoad>(pool_deltas.data(), num_pools),
-            .pool_touched = Span<uint8_t>(pool_touched.data(), num_pools),
-            .touched_pools = Span<int>(touched_pools.data(), num_pools),
-        }
-    );
+  double delta = 0.0;
+  for (const PoolLoadDelta& entry : reassignment.pool_deltas) {
+    assert(entry.pool >= 0 && entry.pool < problem_->num_room_pools);
+    delta += pool_load_delta(*state.slot_loads, target_slot, entry.pool, entry.delta);
+    delta += pool_load_delta(*state.slot_loads, source_slot, entry.pool, -entry.delta);
   }
-  Vector<SlotLoad> pool_deltas(num_pools, SlotLoad{});
-  Vector<uint8_t> pool_touched(num_pools, 0);
-  Vector<int> touched_pools(num_pools, 0);
-  return evaluate_two_slot_high_load_delta(
-      state,
-      reassignment,
-      {
-          .pool_deltas = pool_deltas,
-          .pool_touched = pool_touched,
-          .touched_pools = touched_pools,
-      }
-  );
+  return delta;
 }
 
 auto SlotEvaluator::delta_symmetric_reassignments(

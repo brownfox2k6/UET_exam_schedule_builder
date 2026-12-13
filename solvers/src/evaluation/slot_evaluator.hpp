@@ -19,11 +19,21 @@ struct SlotScheduleView {
   const Matrix<SlotLoad>* slot_loads = nullptr;
 };
 
-/** Input subset and destination slots for `SlotEvaluator::delta_symmetric_reassignments`. */
+/** Net `SlotLoad` change applied to the destination slot (and negated on the source slot). */
+struct PoolLoadDelta {
+  int pool = -1;
+  SlotLoad delta;
+};
+
+/**
+ * Input subset, destination slots, and pre-aggregated room-pool deltas for
+ * `SlotEvaluator::delta_symmetric_reassignments`.
+ */
 struct SymmetricReassignment {
   Span<const int> exams;
   Span<const int> new_slots;
   Span<const uint8_t> in_subset;
+  Span<const PoolLoadDelta> pool_deltas;
 };
 
 /**
@@ -77,12 +87,6 @@ private:
     int ignore_exam = -1;
   };
 
-  struct TwoSlotLoadScratch {
-    Span<SlotLoad> pool_deltas;
-    Span<uint8_t> pool_touched;
-    Span<int> touched_pools;
-  };
-
   [[nodiscard]] auto has_high_load_penalty() const noexcept -> bool {
     return high_load_penalty_weight_ > 0.0;
   }
@@ -108,12 +112,6 @@ private:
   [[nodiscard]] auto delta_symmetric_high_load(
       SlotScheduleView state,
       SymmetricReassignment reassignment
-  ) const -> double;
-
-  [[nodiscard]] auto evaluate_two_slot_high_load_delta(
-      SlotScheduleView state,
-      SymmetricReassignment reassignment,
-      TwoSlotLoadScratch scratch
   ) const -> double;
 
   void diagnose_conflicts_and_proximity(

@@ -116,7 +116,7 @@ template <typename Policy>
   };
   bool improved = false;
   if (evaluate_acceptance(policy, step, random_engine)) {
-    apply_neighborhood_move(state, *move);
+    state.apply_reassignments(move->transitions, move->delta);
     improved = run.record_candidate(state);
   }
   if constexpr (requires { policy.after_sample(state.penalty()); }) {

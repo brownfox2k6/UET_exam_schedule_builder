@@ -81,7 +81,7 @@ void run_local_search_loop(
         sampler.sample(state, params.move_probabilities(), random_engine);
     const double tolerance = SearchRun::improvement_tolerance(state.penalty());
     if (move.has_value() && move->delta < -tolerance) {
-      apply_neighborhood_move(state, *move);
+      state.apply_reassignments(move->transitions, move->delta);
       record_improvement(state, run, progress);
     } else {
       record_failure(run, progress);
