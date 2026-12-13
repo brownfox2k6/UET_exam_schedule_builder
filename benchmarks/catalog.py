@@ -125,6 +125,18 @@ def build_standard_algorithms(
             improver=make_simulated_annealing(),
             stage_1a_time_fraction=stage_1a_time_fraction,
         ),
+        AlgorithmConfig(
+            name="ACO+LAHC",
+            constructor=make_ant_colony(),
+            improver=make_late_acceptance(),
+            stage_1a_time_fraction=stage_1a_time_fraction,
+        ),
+        AlgorithmConfig(
+            name="ACO+GD",
+            constructor=make_ant_colony(),
+            improver=make_great_deluge(),
+            stage_1a_time_fraction=stage_1a_time_fraction,
+        ),
     )
 
 

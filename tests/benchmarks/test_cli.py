@@ -19,7 +19,13 @@ from benchmarks.store import BenchmarkRecord, BenchmarkStore
 
 
 def test_named_presets_cover_all_required_configurations():
-    assert set(BENCHMARK_PRESETS) == {"quick", "uet-242-1", "uet-242-2", "synthetic", "hybrid"}
+    assert set(BENCHMARK_PRESETS) == {
+        "quick",
+        "uet-242-1",
+        "uet-242-2",
+        "synthetic",
+        "hybrid",
+    }
 
     quick = get_benchmark_preset("quick")
     assert quick.uet_datasets == ("UET_242_1",)
@@ -28,20 +34,22 @@ def test_named_presets_cover_all_required_configurations():
 
     uet_first = get_benchmark_preset("uet-242-1")
     assert uet_first.uet_datasets == ("UET_242_1",)
-    assert len(uet_first.default_algorithms) == 10
+    assert len(uet_first.default_algorithms) == 12
     assert len(uet_first.default_seeds) == 5
 
     uet_second = get_benchmark_preset("uet-242-2")
     assert uet_second.uet_datasets == ("UET_242_2",)
-    assert len(uet_second.default_algorithms) == 10
+    assert len(uet_second.default_algorithms) == 12
 
     synthetic = get_benchmark_preset("synthetic")
     assert synthetic.synthetic_tiers == ("small", "medium", "large")
-    assert len(synthetic.default_algorithms) == 10
+    assert len(synthetic.default_algorithms) == 12
 
     hybrid = get_benchmark_preset("hybrid")
     assert hybrid.uet_datasets == ("UET_242_1", "UET_242_2")
-    assert {"ACO", "ACO+LS", "ACO+TS", "ACO+SA"}.issubset(set(hybrid.default_algorithms))
+    assert {"ACO", "ACO+LS", "ACO+TS", "ACO+SA", "ACO+LAHC", "ACO+GD"}.issubset(
+        set(hybrid.default_algorithms)
+    )
 
 
 def test_quick_preset_executes_and_writes_valid_jsonl(tmp_path: Path):
@@ -58,7 +66,9 @@ def test_quick_preset_executes_and_writes_valid_jsonl(tmp_path: Path):
     assert all(record.stage_2 is not None for record in records)
 
 
-def test_filter_and_override_flags_are_reflected_in_metadata_and_deduplicate_seeds(tmp_path: Path):
+def test_filter_and_override_flags_are_reflected_in_metadata_and_deduplicate_seeds(
+    tmp_path: Path,
+):
     output_path = tmp_path / "filtered.jsonl"
 
     records = run_cli(

@@ -49,6 +49,8 @@ _HYBRID_ALGORITHM_NAMES: tuple[str, ...] = (
     "ACO+LS",
     "ACO+TS",
     "ACO+SA",
+    "ACO+LAHC",
+    "ACO+GD",
 )
 
 

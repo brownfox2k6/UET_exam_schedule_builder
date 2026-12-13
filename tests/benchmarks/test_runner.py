@@ -75,6 +75,8 @@ def test_build_standard_algorithms_covers_pure_and_hybrid_suite():
         "ACO+LS",
         "ACO+TS",
         "ACO+SA",
+        "ACO+LAHC",
+        "ACO+GD",
     ]
     for algorithm in algorithms:
         if isinstance(algorithm.constructor, solvers.AntColonyOptimization):
@@ -1149,7 +1151,9 @@ def test_run_benchmark_suite_resume_rejects_room_params_mismatches(tmp_path: Pat
         )
 
 
-def test_run_benchmark_suite_resume_rejects_algorithm_param_drift_and_allows_subset(tmp_path: Path):
+def test_run_benchmark_suite_resume_rejects_algorithm_param_drift_and_allows_subset(
+    tmp_path: Path,
+):
     instance, _planted = _make_small_fixture_bundle(seed=47)
     dsatur = AlgorithmConfig(
         name="DSATUR",
@@ -1242,7 +1246,8 @@ def test_run_benchmark_suite_resume_rejects_algorithm_param_drift_and_allows_sub
     missing_nested_payload["algorithm"]["constructor"]["params"].pop("max_retries")
     missing_nested_path.write_text(json.dumps(missing_nested_payload) + "\n", encoding="utf-8")
     with pytest.raises(
-        ValueError, match=r"missing algorithm key 'algorithm\.constructor\.params\.max_retries'"
+        ValueError,
+        match=r"missing algorithm key 'algorithm\.constructor\.params\.max_retries'",
     ):
         run_benchmark_suite(
             [instance],
@@ -1260,7 +1265,8 @@ def test_run_benchmark_suite_resume_rejects_algorithm_param_drift_and_allows_sub
         json.dumps(unexpected_nested_payload) + "\n", encoding="utf-8"
     )
     with pytest.raises(
-        ValueError, match=r"unexpected algorithm key 'algorithm\.constructor\.params\.legacy_flag'"
+        ValueError,
+        match=r"unexpected algorithm key 'algorithm\.constructor\.params\.legacy_flag'",
     ):
         run_benchmark_suite(
             [instance],
