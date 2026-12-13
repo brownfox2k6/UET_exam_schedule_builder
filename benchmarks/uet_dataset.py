@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 from collections import defaultdict
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -15,7 +14,6 @@ ExamGrouping = Literal["by_section", "by_exam_and_timestamp"]
 
 DEFAULT_UET_DATASET_DIRECTORY = Path(__file__).resolve().parent / "datasets" / "uet"
 ORAL_EXAM_FORMAT = "VĐ"
-SECONDS_PER_DAY = 86400.0
 _VALID_GROUPINGS: frozenset[str] = frozenset({"by_section", "by_exam_and_timestamp"})
 
 
@@ -42,18 +40,6 @@ class _ExamGroup:
     code: str
     actual_timestamp: int
     sections: tuple[SectionRecord, ...]
-
-
-@dataclass(slots=True)
-class _PoolLoad:
-    seats: int = 0
-    min_rooms: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class _PoolLimit:
-    seats: int
-    rooms: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +81,8 @@ class OfficialBaseline:
     """Stage-1 and Stage-2 baseline metrics for UET's published exam schedule."""
 
     proximity_penalty: float
+    high_load_penalty: float
+    total_penalty: float
     student_conflicts: int
     student_conflict_pairs: int
     pool_violations: int
@@ -406,67 +394,6 @@ def load_uet_dataset(
     )
 
 
-def _compute_pool_violations(dataset: UetDataset) -> int:
-    room_capacities = {room.code: room.capacity for room in dataset.rooms}
-    total_room_capacity = sum(room_capacities.values())
-    total_rooms = len(dataset.rooms)
-    global_pool_key = tuple(room.code for room in dataset.rooms)
-
-    pool_limits: dict[tuple[str, ...], _PoolLimit] = {
-        global_pool_key: _PoolLimit(seats=total_room_capacity, rooms=total_rooms)
-    }
-    restricted_pool_sets: dict[tuple[str, ...], frozenset[str]] = {}
-    for sections in dataset.exam_sections:
-        for section in sections:
-            feasible = section.feasible_rooms
-            if len(feasible) < total_rooms and feasible not in pool_limits:
-                pool_limits[feasible] = _PoolLimit(
-                    seats=sum(room_capacities[room_code] for room_code in feasible),
-                    rooms=len(feasible),
-                )
-                restricted_pool_sets[feasible] = frozenset(feasible)
-
-    superset_pools: dict[tuple[str, ...], tuple[tuple[str, ...], ...]] = {
-        pool_key: tuple(
-            candidate_key
-            for candidate_key, candidate_rooms in restricted_pool_sets.items()
-            if pool_rooms <= candidate_rooms
-        )
-        for pool_key, pool_rooms in restricted_pool_sets.items()
-    }
-
-    slot_pool_loads: dict[tuple[int, tuple[str, ...]], _PoolLoad] = defaultdict(_PoolLoad)
-
-    for exam_index, sections in enumerate(dataset.exam_sections):
-        slot_index = dataset.official_schedule[exam_index]
-        for section in sections:
-            feasible = section.feasible_rooms
-            if section.single_room:
-                seat_demand = min(room_capacities[room_code] for room_code in feasible)
-                min_rooms = 1
-            else:
-                max_capacity = max(room_capacities[room_code] for room_code in feasible)
-                seat_demand = len(section.students)
-                min_rooms = ((seat_demand - 1) // max_capacity) + 1
-
-            global_load = slot_pool_loads[(slot_index, global_pool_key)]
-            global_load.seats += seat_demand
-            global_load.min_rooms += min_rooms
-
-            if len(feasible) < total_rooms:
-                for target_pool in superset_pools[feasible]:
-                    restricted_load = slot_pool_loads[(slot_index, target_pool)]
-                    restricted_load.seats += seat_demand
-                    restricted_load.min_rooms += min_rooms
-
-    violations = 0
-    for (_slot_index, pool_key), load in slot_pool_loads.items():
-        limit = pool_limits[pool_key]
-        if load.seats > limit.seats or load.min_rooms > limit.rooms:
-            violations += 1
-    return violations
-
-
 def evaluate_official_baseline(
     dataset: UetDataset,
     evaluation_params: solvers.EvaluationParams | None = None,
@@ -475,67 +402,12 @@ def evaluate_official_baseline(
     active_evaluation_params = (
         evaluation_params if evaluation_params is not None else solvers.EvaluationParams()
     )
-    decay_base = active_evaluation_params.penalty_decay_base
-    log_decay_rate = -math.log(decay_base) / SECONDS_PER_DAY
-    max_penalty_days = active_evaluation_params.max_penalty_days
-    max_gap_seconds = (
-        max_penalty_days * SECONDS_PER_DAY if max_penalty_days is not None else math.inf
+    diagnostics = solvers.diagnose_schedule(
+        dataset.problem,
+        list(dataset.official_schedule),
+        active_evaluation_params,
     )
-    cutoff_floor = (
-        math.exp(log_decay_rate * max_gap_seconds) if max_penalty_days is not None else 0.0
-    )
-
-    num_exams = len(dataset.exams)
-    exam_student_sets = [
-        {student for section in sections for student in section.students}
-        for sections in dataset.exam_sections
-    ]
-    exam_credits = [exam.credits for exam in dataset.exams]
     schedule = dataset.official_schedule
-    timestamps = dataset.slot_timestamps
-
-    # Build student -> exams map so conflict detection scales with enrollments rather than O(N^2).
-    exams_by_student: dict[str, list[int]] = defaultdict(list)
-    for exam_index, students in enumerate(exam_student_sets):
-        for student in students:
-            exams_by_student[student].append(exam_index)
-
-    shared_counts: dict[tuple[int, int], int] = defaultdict(int)
-    for student_exams in exams_by_student.values():
-        count = len(student_exams)
-        for first in range(count):
-            exam_left = student_exams[first]
-            for second in range(first + 1, count):
-                exam_right = student_exams[second]
-                if exam_left < exam_right:
-                    shared_counts[(exam_left, exam_right)] += 1
-                else:
-                    shared_counts[(exam_right, exam_left)] += 1
-
-    proximity_penalty = 0.0
-    student_conflicts = 0
-    student_conflict_pairs = 0
-    for (exam_left, exam_right), shared_students in shared_counts.items():
-        slot_left = schedule[exam_left]
-        slot_right = schedule[exam_right]
-        if slot_left == slot_right:
-            student_conflicts += shared_students
-            student_conflict_pairs += 1
-        else:
-            gap_seconds = float(abs(timestamps[slot_left] - timestamps[slot_right]))
-            decay = (
-                0.0
-                if gap_seconds >= max_gap_seconds
-                else math.exp(log_decay_rate * gap_seconds) - cutoff_floor
-            )
-            proximity_penalty += (
-                float(shared_students)
-                * float(exam_credits[exam_left] + exam_credits[exam_right])
-                * decay
-            )
-
-    pool_violations = _compute_pool_violations(dataset)
-    stage1_feasible = len(schedule) == num_exams and student_conflicts == 0 and pool_violations == 0
 
     has_actual_rooms = all(
         bool(section.actual_rooms) for sections in dataset.exam_sections for section in sections
@@ -579,11 +451,13 @@ def evaluate_official_baseline(
         unused_capacity = seated_opened_capacity - seated_students
 
     return OfficialBaseline(
-        proximity_penalty=proximity_penalty,
-        student_conflicts=student_conflicts,
-        student_conflict_pairs=student_conflict_pairs,
-        pool_violations=pool_violations,
-        stage1_feasible=stage1_feasible,
+        proximity_penalty=diagnostics.proximity_penalty,
+        high_load_penalty=diagnostics.high_load_penalty,
+        total_penalty=diagnostics.total_penalty,
+        student_conflicts=diagnostics.student_conflicts,
+        student_conflict_pairs=diagnostics.student_conflict_pairs,
+        pool_violations=diagnostics.pool_violations,
+        stage1_feasible=diagnostics.stage_1_feasible,
         room_count=room_count,
         shared_room_conflicts=shared_room_conflicts,
         extra_locations=extra_locations,

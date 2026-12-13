@@ -780,3 +780,79 @@ def test_evaluate_schedule_rejects_invalid_schedules():
 def test_param_kwargs_constructors_reject_invalid_values(factory, match):
     with pytest.raises(ValueError, match=match):
         factory()
+
+
+def test_diagnose_schedule_reports_violations_and_high_load_without_throwing():
+    exams = [
+        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared", "a"], ["R0"])], [0, 86400]),
+        solvers.Exam("E1", 2, [solvers.ExamSection("S1", ["shared", "b"], ["R0"])], [0, 86400]),
+        solvers.Exam("E2", 4, [solvers.ExamSection("S2", ["a", "c"], ["R0"])], [86400]),
+    ]
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 4)])
+
+    high_load_params = solvers.EvaluationParams(
+        penalty_decay_base=2.0,
+        high_load_penalty_weight=500.0,
+        high_load_threshold=0.5,
+    )
+    # Slot 0 has E0 (2/4 seats, 1/1 room -> room util 1.0 > 0.5 -> excess 1.0 -> 500.0);
+    # Slot 1 has E1+E2 (4/4 seats, 2 min_rooms > 1 room -> pool violation).
+    overloaded_schedule = [0, 1, 1]
+    overloaded = solvers.diagnose_schedule(problem, overloaded_schedule, high_load_params)
+    assert overloaded.stage_1_feasible is False
+    assert overloaded.student_conflicts == 0
+    assert overloaded.student_conflict_pairs == 0
+    assert overloaded.pool_violations == 1
+    assert overloaded.infeasible_slot_assignments == 0
+    assert overloaded.high_load_penalty > 0.0
+    assert overloaded.total_penalty == pytest.approx(
+        overloaded.proximity_penalty + overloaded.high_load_penalty
+    )
+
+    # Conflicting + infeasible-slot schedule stays finite and reports exact counts.
+    infeasible_schedule = [0, 0, 0]
+    diagnosed = solvers.diagnose_schedule(problem, infeasible_schedule, high_load_params)
+    assert diagnosed.stage_1_feasible is False
+    assert diagnosed.student_conflicts == 2
+    assert diagnosed.student_conflict_pairs == 2
+    assert diagnosed.infeasible_slot_assignments == 1
+    assert diagnosed.pool_violations == 1
+    assert diagnosed.proximity_penalty == 0.0
+    assert diagnosed.high_load_penalty > 0.0
+    assert diagnosed.to_dict()["stage_1_feasible"] is False
+
+    # Feasible two-room problem with strictly positive high-load penalty matches evaluate_schedule.
+    two_room_problem = solvers.ProblemData(
+        [
+            solvers.Exam(
+                "E0", 3, [solvers.ExamSection("S0", ["shared", "a"], ["R0", "R1"])], [0, 86400]
+            ),
+            solvers.Exam(
+                "E1", 2, [solvers.ExamSection("S1", ["shared", "b"], ["R0", "R1"])], [0, 86400]
+            ),
+        ],
+        [solvers.Room("R0", 4), solvers.Room("R1", 4)],
+    )
+    low_threshold_params = solvers.EvaluationParams(
+        penalty_decay_base=2.0,
+        high_load_penalty_weight=500.0,
+        high_load_threshold=0.25,
+    )
+    feasible_diagnostics = solvers.diagnose_schedule(two_room_problem, [0, 1], low_threshold_params)
+    expected_total = solvers.evaluate_schedule(two_room_problem, [0, 1], low_threshold_params)
+    assert feasible_diagnostics.stage_1_feasible is True
+    assert feasible_diagnostics.high_load_penalty > 0.0
+    assert feasible_diagnostics.total_penalty == pytest.approx(expected_total, rel=1e-12, abs=1e-12)
+
+
+def test_diagnose_schedule_rejects_structural_input_errors():
+    problem = solvers.ProblemData(
+        [make_exam(0, 3, ["R0"], [0, 86400])],
+        [solvers.Room("R0", 10)],
+    )
+    with pytest.raises(ValueError, match="Schedule length"):
+        solvers.diagnose_schedule(problem, [])
+    with pytest.raises(ValueError, match="out-of-range slot"):
+        solvers.diagnose_schedule(problem, [-1])
+    with pytest.raises(ValueError, match="out-of-range slot"):
+        solvers.diagnose_schedule(problem, [2])

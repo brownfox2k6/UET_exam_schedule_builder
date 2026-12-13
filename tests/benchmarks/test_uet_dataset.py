@@ -363,3 +363,24 @@ def test_load_uet_dataset_validation_errors(tmp_path: Path):
     bad_credits["sections"][0]["credits"] = 5
     with pytest.raises(ValueError, match="inconsistent section credits"):
         load_uet_dataset(_write_fixture(tmp_path / "bad_credits.json", bad_credits))
+
+
+def test_official_baseline_includes_high_load_penalty_matching_solver_evaluator():
+    dataset = load_uet_dataset("UET_242_1", grouping="by_exam_and_timestamp")
+    high_load_params = solvers.EvaluationParams(
+        penalty_decay_base=2.0,
+        high_load_penalty_weight=500.0,
+        high_load_threshold=0.1,
+    )
+
+    baseline = evaluate_official_baseline(dataset, high_load_params)
+    solver_total = solvers.evaluate_schedule(
+        dataset.problem, list(dataset.official_schedule), high_load_params
+    )
+
+    assert baseline.stage1_feasible is True
+    assert baseline.high_load_penalty > 0.0
+    assert baseline.total_penalty == pytest.approx(
+        baseline.proximity_penalty + baseline.high_load_penalty, rel=1e-9, abs=1e-9
+    )
+    assert baseline.total_penalty == pytest.approx(solver_total, rel=1e-9, abs=1e-9)

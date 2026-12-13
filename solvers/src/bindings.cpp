@@ -162,6 +162,23 @@ auto room_assignment_fields(const rooms::RoomAssignment& self, bool json_safe) -
   return fields;
 }
 
+auto schedule_diagnostics_fields(const evaluation::ScheduleDiagnostics& self, bool json_safe)
+    -> nb::dict {
+  nb::dict fields;
+  fields["proximity_penalty"] =
+      json_safe ? finite_or_none(self.proximity_penalty) : nb::cast(self.proximity_penalty);
+  fields["high_load_penalty"] =
+      json_safe ? finite_or_none(self.high_load_penalty) : nb::cast(self.high_load_penalty);
+  fields["total_penalty"] =
+      json_safe ? finite_or_none(self.total_penalty()) : nb::cast(self.total_penalty());
+  fields["student_conflicts"] = self.student_conflicts;
+  fields["student_conflict_pairs"] = self.student_conflict_pairs;
+  fields["pool_violations"] = self.pool_violations;
+  fields["infeasible_slot_assignments"] = self.infeasible_slot_assignments;
+  fields["stage_1_feasible"] = self.stage_1_feasible();
+  return fields;
+}
+
 template <typename Result, typename FieldsFunction>
 void bind_result_serialization(
     nb::class_<Result>& bound,
@@ -807,6 +824,34 @@ void bind_results(nb::module_& module) {
       "rooms_for_section", &rooms::RoomAssignment::rooms_for_section, "section_id"_a
   );
   bind_result_serialization(room_assignment, "RoomAssignment", &room_assignment_fields);
+
+  auto schedule_diagnostics =
+      nb::class_<evaluation::ScheduleDiagnostics>(module, "ScheduleDiagnostics");
+  schedule_diagnostics.def_ro(
+      "proximity_penalty", &evaluation::ScheduleDiagnostics::proximity_penalty
+  );
+  schedule_diagnostics.def_ro(
+      "high_load_penalty", &evaluation::ScheduleDiagnostics::high_load_penalty
+  );
+  schedule_diagnostics.def_prop_ro(
+      "total_penalty", &evaluation::ScheduleDiagnostics::total_penalty
+  );
+  schedule_diagnostics.def_ro(
+      "student_conflicts", &evaluation::ScheduleDiagnostics::student_conflicts
+  );
+  schedule_diagnostics.def_ro(
+      "student_conflict_pairs", &evaluation::ScheduleDiagnostics::student_conflict_pairs
+  );
+  schedule_diagnostics.def_ro("pool_violations", &evaluation::ScheduleDiagnostics::pool_violations);
+  schedule_diagnostics.def_ro(
+      "infeasible_slot_assignments", &evaluation::ScheduleDiagnostics::infeasible_slot_assignments
+  );
+  schedule_diagnostics.def_prop_ro(
+      "stage_1_feasible", &evaluation::ScheduleDiagnostics::stage_1_feasible
+  );
+  bind_result_serialization(
+      schedule_diagnostics, "ScheduleDiagnostics", &schedule_diagnostics_fields
+  );
 }
 
 void bind_solvers(nb::module_& module) {
@@ -847,6 +892,15 @@ void bind_solvers(nb::module_& module) {
       &cetp::validate_schedule,
       "problem"_a,
       "schedule"_a,
+      nb::call_guard<nb::gil_scoped_release>()
+  );
+
+  module.def(
+      "diagnose_schedule",
+      &evaluation::diagnose_schedule,
+      "problem"_a,
+      "schedule"_a,
+      "evaluation_params"_a = evaluation::Params{},
       nb::call_guard<nb::gil_scoped_release>()
   );
 
