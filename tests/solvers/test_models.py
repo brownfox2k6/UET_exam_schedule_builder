@@ -273,7 +273,7 @@ def test_lahc_params_defaults_kwargs_and_copying():
         lahc_params.weight_1_move,
         lahc_params.weight_kempe,
         lahc_params.weight_2_swap,
-    ) == (10_000, 50, 0.7, 0.15, 0.15)
+    ) == (10_000, 5000, 0.7, 0.15, 0.15)
     assert {"LateAcceptance", "improve_slots"}.issubset(solvers.__all__)
     assert not hasattr(solvers, "improve_slots_lahc")
 

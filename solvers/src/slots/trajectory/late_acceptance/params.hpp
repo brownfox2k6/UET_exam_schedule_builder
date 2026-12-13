@@ -23,7 +23,7 @@ public:
 private:
   // NOLINTBEGIN(*-magic-numbers)
   static constexpr int DEFAULT_NUM_ITERATIONS = 10'000;  // Max LAHC iterations (nullopt = budget)
-  int history_length_ = 50;  // Circular fitness comparison buffer length
+  int history_length_ = 5'000;  // Circular fitness comparison buffer length
   // NOLINTEND(*-magic-numbers)
 };
 
