@@ -12,9 +12,9 @@ public:
   // NOLINTBEGIN(*-magic-numbers)
   Params() noexcept
       : TrajectoryMoveParams(
-          "LS",
-          {.weight_1_move = 0.5, .weight_2_swap = 0.5, .weight_kempe = 0.0}
-      ) {}
+            "LS",
+            {.weight_1_move = 0.5, .weight_2_swap = 0.5, .weight_kempe = 0.0}
+        ) {}
   // NOLINTEND(*-magic-numbers)
 
   [[nodiscard]] auto max_improvements() const noexcept -> std::optional<int> {
