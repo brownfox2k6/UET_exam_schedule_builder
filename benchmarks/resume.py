@@ -57,16 +57,13 @@ def _require_matching_field(
         )
 
 
-def _verify_mapping_compatibility(
+def _verify_mapping_matches(
     entry: StoredBenchmarkRecord,
     *,
     section_name: str,
     existing_values: Mapping[str, Any],
     expected_values: Mapping[str, Any],
     output_path: Path,
-    default_values: Mapping[str, Any] | None = None,
-    ignored_keys: frozenset[str] = frozenset(),
-    optional_when_missing_keys: frozenset[str] = frozenset(),
 ) -> None:
     for field_name in sorted(set(expected_values.keys()) | set(existing_values.keys())):
         if field_name not in expected_values:
@@ -74,19 +71,36 @@ def _verify_mapping_compatibility(
                 f"Cannot resume {output_path}: record at line {entry.line_number} has unexpected "
                 f"{section_name} key {field_name!r}={existing_values[field_name]!r}"
             )
-        if field_name in optional_when_missing_keys and field_name not in existing_values:
-            continue
-        if field_name in ignored_keys:
-            continue
-        fallback = default_values.get(field_name) if default_values is not None else None
-        existing_value = existing_values.get(field_name, fallback)
         _require_matching_field(
             entry,
             field_name,
-            existing_value,
+            existing_values.get(field_name),
             expected_values[field_name],
             output_path=output_path,
         )
+
+
+def _normalize_existing_evaluation_params(
+    existing_evaluation_params: Mapping[str, Any],
+    *,
+    expected_evaluation_params: Mapping[str, Any],
+    default_evaluation_params: Mapping[str, Any],
+) -> dict[str, Any]:
+    normalized = dict(existing_evaluation_params)
+    active_weight = expected_evaluation_params.get("high_load_penalty_weight", 0.0)
+    existing_weight = existing_evaluation_params.get(
+        "high_load_penalty_weight",
+        default_evaluation_params.get("high_load_penalty_weight", 0.0),
+    )
+    high_load_active = _is_positive_number(active_weight) or _is_positive_number(existing_weight)
+    for field_name, expected_value in expected_evaluation_params.items():
+        if field_name == "penalty_decay_base" and field_name not in normalized:
+            normalized[field_name] = expected_value
+        elif field_name == "high_load_threshold" and not high_load_active:
+            normalized[field_name] = expected_value
+        elif field_name not in normalized:
+            normalized[field_name] = default_evaluation_params.get(field_name)
+    return normalized
 
 
 def _verify_entry_resume_compatibility(
@@ -98,30 +112,24 @@ def _verify_entry_resume_compatibility(
     output_path: Path,
 ) -> None:
     record = entry.record
-    _verify_mapping_compatibility(
+    _verify_mapping_matches(
         entry,
         section_name="budget",
         existing_values=record.budget,
         expected_values=expected_budget,
         output_path=output_path,
     )
-
-    existing_evaluation_params = record.evaluation_params
-    active_weight = expected_evaluation_params.get("high_load_penalty_weight", 0.0)
-    existing_weight = existing_evaluation_params.get(
-        "high_load_penalty_weight",
-        default_evaluation_params.get("high_load_penalty_weight", 0.0),
+    normalized_evaluation_params = _normalize_existing_evaluation_params(
+        record.evaluation_params,
+        expected_evaluation_params=expected_evaluation_params,
+        default_evaluation_params=default_evaluation_params,
     )
-    high_load_active = _is_positive_number(active_weight) or _is_positive_number(existing_weight)
-    _verify_mapping_compatibility(
+    _verify_mapping_matches(
         entry,
         section_name="evaluation_params",
-        existing_values=existing_evaluation_params,
+        existing_values=normalized_evaluation_params,
         expected_values=expected_evaluation_params,
         output_path=output_path,
-        default_values=default_evaluation_params,
-        ignored_keys=frozenset() if high_load_active else frozenset({"high_load_threshold"}),
-        optional_when_missing_keys=frozenset({"penalty_decay_base"}),
     )
 
 

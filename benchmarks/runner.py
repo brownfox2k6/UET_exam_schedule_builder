@@ -176,11 +176,28 @@ def _validate_run_config(run_config: BenchmarkRunConfig) -> solvers.SearchBudget
     return slot_budget
 
 
+@dataclass(frozen=True, slots=True)
+class _PreparedAlgorithm:
+    """Validated algorithm name paired with its immutable Stage-1/Stage-2 execution plan."""
+
+    name: str
+    plan: solvers.TimetablePlan
+
+    def to_algorithm_dict(self) -> dict[str, Any]:
+        """Serialize the snapshotted algorithm configuration for JSONL persistence."""
+        return AlgorithmConfig(
+            name=self.name,
+            constructor=self.plan.constructor,
+            improver=self.plan.improver,
+            stage_1a_time_fraction=self.plan.stage_1a_time_fraction,
+        ).to_dict()
+
+
 def _prepare_algorithm_plan(
     algorithm: AlgorithmConfig,
     run_config: BenchmarkRunConfig,
     slot_budget: solvers.SearchBudget,
-) -> solvers.TimetablePlan:
+) -> _PreparedAlgorithm:
     if not isinstance(algorithm.name, str) or not algorithm.name.strip():
         raise ValueError("algorithm.name must be a non-empty string")
     if algorithm.constructor is None:
@@ -218,7 +235,7 @@ def _prepare_algorithm_plan(
             "enforce_single_thread=True; pass enforce_single_thread=False "
             "for parallel scaling experiments"
         )
-    return plan
+    return _PreparedAlgorithm(name=algorithm.name, plan=plan)
 
 
 def _verify_feasible_stage_1(
@@ -262,14 +279,14 @@ def _resolve_target_store(
 
 def _execute_benchmark_run(
     instance: BenchmarkInstance,
-    algorithm_name: str,
-    plan: solvers.TimetablePlan,
+    prepared: _PreparedAlgorithm,
     *,
     base_seed: int,
     run_config: BenchmarkRunConfig,
     store: BenchmarkStore | None,
     git_commit: str | None,
 ) -> BenchmarkRecord:
+    plan = prepared.plan
     if plan.room_params is not None:
         timetable = plan.run_timetable(instance.problem, base_seed=base_seed)
         slot_result = timetable.slots
@@ -282,7 +299,7 @@ def _execute_benchmark_run(
         instance.problem,
         slot_result,
         plan.evaluation_params,
-        algorithm_name=algorithm_name,
+        algorithm_name=prepared.name,
         instance_name=instance.name,
         base_seed=base_seed,
     )
@@ -294,12 +311,7 @@ def _execute_benchmark_run(
         instance_name=instance.name,
         dataset_metadata=copy.deepcopy(dict(instance.dataset_metadata)),
         baseline=instance.baseline.to_dict() if instance.baseline is not None else None,
-        algorithm=AlgorithmConfig(
-            name=algorithm_name,
-            constructor=plan.constructor,
-            improver=plan.improver,
-            stage_1a_time_fraction=plan.stage_1a_time_fraction,
-        ).to_dict(),
+        algorithm=prepared.to_algorithm_dict(),
         evaluation_params=plan.evaluation_params.to_dict(),
         room_params=plan.room_params.to_dict() if plan.room_params is not None else None,
         base_seed=base_seed,
@@ -328,12 +340,11 @@ def run_benchmark_run(
     validated_seed = validate_seed(base_seed)
     config = run_config if run_config is not None else BenchmarkRunConfig()
     slot_budget = _validate_run_config(config)
-    plan = _prepare_algorithm_plan(algorithm, config, slot_budget)
+    prepared = _prepare_algorithm_plan(algorithm, config, slot_budget)
     target_store = _resolve_target_store(output_path, store)
     return _execute_benchmark_run(
         instance,
-        algorithm.name,
-        plan,
+        prepared,
         base_seed=validated_seed,
         run_config=config,
         store=target_store,
@@ -373,7 +384,7 @@ def run_benchmark_suite(
     config = run_config if run_config is not None else BenchmarkRunConfig()
     slot_budget = _validate_run_config(config)
     validated_seeds = [validate_seed(seed) for seed in seeds]
-    plans_by_index = [
+    prepared_algorithms = [
         _prepare_algorithm_plan(algorithm, config, slot_budget) for algorithm in algorithms
     ]
     target_store = _resolve_target_store(output_path, store)
@@ -401,15 +412,15 @@ def run_benchmark_suite(
         )
 
     planned_runs = [
-        (instance, algorithm, plan, seed)
+        (instance, prepared, seed)
         for instance in instances
-        for algorithm, plan in zip(algorithms, plans_by_index, strict=True)
+        for prepared in prepared_algorithms
         for seed in validated_seeds
     ]
     pending_runs = [
-        (instance, algorithm, plan, seed)
-        for instance, algorithm, plan, seed in planned_runs
-        if (instance.name, algorithm.name, seed) not in resume_state.completed_keys
+        (instance, prepared, seed)
+        for instance, prepared, seed in planned_runs
+        if (instance.name, prepared.name, seed) not in resume_state.completed_keys
     ]
     total_planned = len(planned_runs)
     total_pending = len(pending_runs)
@@ -440,21 +451,20 @@ def run_benchmark_suite(
     commit_sha = resolve_git_commit()
     suite_start_time = time.monotonic()
     records: list[BenchmarkRecord] = []
-    for run_index, (instance, algorithm, plan, seed) in enumerate(pending_runs, start=1):
+    for run_index, (instance, prepared, seed) in enumerate(pending_runs, start=1):
         _emit_progress(
             progress_callback,
             RunStartedEvent(
                 run_index=run_index,
                 total_pending=total_pending,
                 instance_name=instance.name,
-                algorithm_name=algorithm.name,
+                algorithm_name=prepared.name,
                 base_seed=seed,
             ),
         )
         record = _execute_benchmark_run(
             instance,
-            algorithm.name,
-            plan,
+            prepared,
             base_seed=seed,
             run_config=config,
             store=target_store,

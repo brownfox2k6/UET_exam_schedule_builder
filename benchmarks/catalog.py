@@ -47,85 +47,82 @@ def build_standard_algorithms(
 ) -> tuple[AlgorithmConfig, ...]:
     """Return the standard pure and hybrid Stage-1 algorithm suite for thesis benchmarks."""
     solvers.validate_stage_1a_time_fraction(stage_1a_time_fraction)
-    tabu_iterations = None if time_budgeted else 500
-    trajectory_iterations = None if time_budgeted else 10000
-    ant_colony_iterations = None if time_budgeted else 100
-    local_search_improvements = None if time_budgeted else 10
-    local_search_patience = None if time_budgeted else 100
-    # Horizon cooling activates in C++ SimulatedAnnealing when cooling_rate is None.
-    annealing_cooling_rate = None if time_budgeted else 0.999
+
+    def make_local_search() -> solvers.LocalSearch:
+        if time_budgeted:
+            return solvers.LocalSearch(max_improvements=None, patience=None)
+        return solvers.LocalSearch()
+
+    def make_tabu_search() -> solvers.TabuSearch:
+        if time_budgeted:
+            return solvers.TabuSearch(num_iterations=None)
+        return solvers.TabuSearch()
+
+    def make_simulated_annealing() -> solvers.SimulatedAnnealing:
+        # Horizon cooling activates in C++ SimulatedAnnealing when cooling_rate is None.
+        if time_budgeted:
+            return solvers.SimulatedAnnealing(num_iterations=None, cooling_rate=None)
+        return solvers.SimulatedAnnealing()
+
+    def make_late_acceptance() -> solvers.LateAcceptance:
+        if time_budgeted:
+            return solvers.LateAcceptance(num_iterations=None)
+        return solvers.LateAcceptance()
+
+    def make_great_deluge() -> solvers.GreatDeluge:
+        if time_budgeted:
+            return solvers.GreatDeluge(num_iterations=None)
+        return solvers.GreatDeluge()
+
+    def make_ant_colony() -> solvers.AntColonyOptimization:
+        if time_budgeted:
+            return solvers.AntColonyOptimization(num_iterations=None, num_workers=1)
+        return solvers.AntColonyOptimization(num_workers=1)
 
     return (
         AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction()),
         AlgorithmConfig(
             name="DSATUR+LS",
             constructor=solvers.DsaturConstruction(),
-            improver=solvers.LocalSearch(
-                max_improvements=local_search_improvements,
-                patience=local_search_patience,
-            ),
+            improver=make_local_search(),
         ),
         AlgorithmConfig(
             name="DSATUR+TS",
             constructor=solvers.DsaturConstruction(),
-            improver=solvers.TabuSearch(num_iterations=tabu_iterations),
+            improver=make_tabu_search(),
         ),
         AlgorithmConfig(
             name="DSATUR+SA",
             constructor=solvers.DsaturConstruction(),
-            improver=solvers.SimulatedAnnealing(
-                num_iterations=trajectory_iterations,
-                cooling_rate=annealing_cooling_rate,
-            ),
+            improver=make_simulated_annealing(),
         ),
         AlgorithmConfig(
             name="DSATUR+LAHC",
             constructor=solvers.DsaturConstruction(),
-            improver=solvers.LateAcceptance(num_iterations=trajectory_iterations),
+            improver=make_late_acceptance(),
         ),
         AlgorithmConfig(
             name="DSATUR+GD",
             constructor=solvers.DsaturConstruction(),
-            improver=solvers.GreatDeluge(num_iterations=trajectory_iterations),
+            improver=make_great_deluge(),
         ),
-        AlgorithmConfig(
-            name="ACO",
-            constructor=solvers.AntColonyOptimization(
-                num_iterations=ant_colony_iterations,
-                num_workers=1,
-            ),
-        ),
+        AlgorithmConfig(name="ACO", constructor=make_ant_colony()),
         AlgorithmConfig(
             name="ACO+LS",
-            constructor=solvers.AntColonyOptimization(
-                num_iterations=ant_colony_iterations,
-                num_workers=1,
-            ),
-            improver=solvers.LocalSearch(
-                max_improvements=local_search_improvements,
-                patience=local_search_patience,
-            ),
+            constructor=make_ant_colony(),
+            improver=make_local_search(),
             stage_1a_time_fraction=stage_1a_time_fraction,
         ),
         AlgorithmConfig(
             name="ACO+TS",
-            constructor=solvers.AntColonyOptimization(
-                num_iterations=ant_colony_iterations,
-                num_workers=1,
-            ),
-            improver=solvers.TabuSearch(num_iterations=tabu_iterations),
+            constructor=make_ant_colony(),
+            improver=make_tabu_search(),
             stage_1a_time_fraction=stage_1a_time_fraction,
         ),
         AlgorithmConfig(
             name="ACO+SA",
-            constructor=solvers.AntColonyOptimization(
-                num_iterations=ant_colony_iterations,
-                num_workers=1,
-            ),
-            improver=solvers.SimulatedAnnealing(
-                num_iterations=trajectory_iterations,
-                cooling_rate=annealing_cooling_rate,
-            ),
+            constructor=make_ant_colony(),
+            improver=make_simulated_annealing(),
             stage_1a_time_fraction=stage_1a_time_fraction,
         ),
     )
