@@ -338,6 +338,31 @@ def test_invalid_schedule_and_penalty_mismatch_abort_without_writing_jsonl(
         )
     assert not mismatch_path.exists()
 
+    # High-load-enabled run passes Stage-1 feasibility + penalty verification cleanly.
+    high_load_evaluation = solvers.EvaluationParams(
+        high_load_penalty_weight=100.0,
+        high_load_threshold=0.5,
+    )
+    monkeypatch.undo()
+    high_load_record = run_benchmark_run(
+        instance,
+        AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction()),
+        base_seed=2,
+        run_config=BenchmarkRunConfig(
+            stage_1_time_limit=1.0,
+            run_stage_2=False,
+            evaluation_params=high_load_evaluation,
+        ),
+    )
+    assert high_load_record.stage_1["found"] is True
+    assert high_load_record.stage_1["penalty"] == pytest.approx(
+        solvers.evaluate_schedule(
+            instance.problem,
+            high_load_record.stage_1["schedule"],
+            high_load_evaluation,
+        )
+    )
+
 
 def test_single_thread_policy_and_parameter_validation(tmp_path: Path):
     instance, _planted = _make_small_fixture_bundle()

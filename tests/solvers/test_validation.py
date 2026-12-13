@@ -854,3 +854,135 @@ def test_diagnose_schedule_rejects_structural_input_errors():
         solvers.diagnose_schedule(problem, [-1])
     with pytest.raises(ValueError, match="out-of-range slot"):
         solvers.diagnose_schedule(problem, [2])
+
+
+def test_stage_1_feasibility_validation_and_diagnostics_agree_across_all_categories():
+    # Pool {R0} has 10 seats, 1 room; global pool has 20 seats, 2 rooms.
+    # E0 (slot 0 or 1, {R0}, students s0, s1) and E1 (slot 0 or 1, {R0}, students s1, s2) conflict.
+    # E2 (slot 0 only, {R0, R1}, 6 students) shares no students with E0/E1.
+    rooms = [solvers.Room("R0", 10), solvers.Room("R1", 10)]
+    timestamps = [0, 86400]
+    exams = [
+        solvers.Exam(
+            "E0",
+            3,
+            [solvers.ExamSection("S0", [f"e0_{index}" for index in range(5)] + ["shared"], ["R0"])],
+            timestamps,
+        ),
+        solvers.Exam(
+            "E1",
+            2,
+            [solvers.ExamSection("S1", [f"e1_{index}" for index in range(5)] + ["shared"], ["R0"])],
+            timestamps,
+        ),
+        solvers.Exam(
+            "E2",
+            4,
+            [solvers.ExamSection("S2", [f"e2_{index}" for index in range(6)], ["R0", "R1"])],
+            [0],
+        ),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+
+    # 1. Valid Stage-1 schedule agrees across validate_schedule, evaluate_schedule,
+    # and diagnose_schedule.
+    valid_schedule = [0, 1, 0]
+    solvers.validate_schedule(problem, valid_schedule)
+    for evaluation_params in (
+        solvers.EvaluationParams(high_load_penalty_weight=0.0),
+        solvers.EvaluationParams(high_load_penalty_weight=50.0, high_load_threshold=0.4),
+    ):
+        evaluated_penalty = solvers.evaluate_schedule(problem, valid_schedule, evaluation_params)
+        diagnostics = solvers.diagnose_schedule(problem, valid_schedule, evaluation_params)
+        assert diagnostics.stage_1_feasible is True
+        assert diagnostics.infeasible_slot_assignments == 0
+        assert diagnostics.student_conflicts == 0
+        assert diagnostics.student_conflict_pairs == 0
+        assert diagnostics.pool_violations == 0
+        assert diagnostics.total_penalty == pytest.approx(evaluated_penalty)
+
+    # 2. Ineligible time slot (E2 only permits slot 0).
+    ineligible_schedule = [0, 1, 1]
+    with pytest.raises(ValueError, match="infeasible slot"):
+        solvers.validate_schedule(problem, ineligible_schedule)
+    with pytest.raises(ValueError, match="infeasible slot"):
+        solvers.evaluate_schedule(problem, ineligible_schedule)
+    ineligible_diagnostics = solvers.diagnose_schedule(problem, ineligible_schedule)
+    assert ineligible_diagnostics.stage_1_feasible is False
+    assert ineligible_diagnostics.infeasible_slot_assignments == 1
+    assert ineligible_diagnostics.student_conflicts == 0
+    assert ineligible_diagnostics.pool_violations == 0
+
+    # 3. Student conflict (E0 and E1 share "shared" in slot 0 with ample room capacity).
+    room_pair_problem = solvers.ProblemData(
+        [
+            solvers.Exam(
+                "E0", 3, [solvers.ExamSection("S0", ["shared", "a"], ["R0", "R1"])], [0, 86400]
+            ),
+            solvers.Exam(
+                "E1", 2, [solvers.ExamSection("S1", ["shared", "b"], ["R0", "R1"])], [0, 86400]
+            ),
+        ],
+        [solvers.Room("R0", 10), solvers.Room("R1", 10)],
+    )
+    conflict_schedule = [0, 0]
+    with pytest.raises(ValueError, match="conflict in slot"):
+        solvers.validate_schedule(room_pair_problem, conflict_schedule)
+    with pytest.raises(ValueError, match="conflict in slot"):
+        solvers.evaluate_schedule(room_pair_problem, conflict_schedule)
+    conflict_diagnostics = solvers.diagnose_schedule(room_pair_problem, conflict_schedule)
+    assert conflict_diagnostics.stage_1_feasible is False
+    assert conflict_diagnostics.student_conflicts == 1
+    assert conflict_diagnostics.student_conflict_pairs == 1
+    assert conflict_diagnostics.infeasible_slot_assignments == 0
+    assert conflict_diagnostics.pool_violations == 0
+
+    # 4. Restricted room pool overload (seat overload and room-count-only overload).
+    seat_overload_problem = solvers.ProblemData(
+        [
+            make_exam(0, 6, ["R0"], timestamps),
+            make_exam(1, 6, ["R0"], timestamps),
+        ],
+        rooms,
+    )
+    with pytest.raises(ValueError, match="exceeds room pool"):
+        solvers.validate_schedule(seat_overload_problem, [0, 0])
+    with pytest.raises(ValueError, match="exceeds room pool"):
+        solvers.evaluate_schedule(seat_overload_problem, [0, 0])
+    seat_overload_diagnostics = solvers.diagnose_schedule(seat_overload_problem, [0, 0])
+    assert seat_overload_diagnostics.stage_1_feasible is False
+    assert seat_overload_diagnostics.pool_violations >= 1
+    assert seat_overload_diagnostics.student_conflicts == 0
+    assert seat_overload_diagnostics.infeasible_slot_assignments == 0
+
+    # Room-count-only overload: 3 * 5 = 15 <= 25 seats in {R0, R1}, but 3 min_rooms > 2 rooms.
+    room_overload_problem = solvers.ProblemData(
+        [
+            make_exam(0, 1, ["R0", "R1"], timestamps),
+            make_exam(1, 1, ["R0", "R1"], timestamps),
+            make_exam(2, 1, ["R0", "R1"], timestamps),
+        ],
+        [solvers.Room("R0", 5), solvers.Room("R1", 20), solvers.Room("R2", 20)],
+    )
+    with pytest.raises(ValueError, match="exceeds room pool .* room count"):
+        solvers.validate_schedule(room_overload_problem, [0, 0, 0])
+    with pytest.raises(ValueError, match="exceeds room pool .* room count"):
+        solvers.evaluate_schedule(room_overload_problem, [0, 0, 0])
+    room_overload_diagnostics = solvers.diagnose_schedule(room_overload_problem, [0, 0, 0])
+    assert room_overload_diagnostics.stage_1_feasible is False
+    assert room_overload_diagnostics.pool_violations == 1
+    assert room_overload_diagnostics.student_conflicts == 0
+    assert room_overload_diagnostics.infeasible_slot_assignments == 0
+
+    # 5. Structural errors (length mismatch and out-of-range slots).
+    for bad_schedule, validate_pattern, diagnose_pattern in (
+        ([], "Schedule length", "Schedule length"),
+        ([-1, 0, 0], "infeasible slot", "out-of-range slot"),
+        ([2, 0, 0], "infeasible slot", "out-of-range slot"),
+    ):
+        with pytest.raises(ValueError, match=validate_pattern):
+            solvers.validate_schedule(problem, bad_schedule)
+        with pytest.raises(ValueError, match=validate_pattern):
+            solvers.evaluate_schedule(problem, bad_schedule)
+        with pytest.raises(ValueError, match=diagnose_pattern):
+            solvers.diagnose_schedule(problem, bad_schedule)

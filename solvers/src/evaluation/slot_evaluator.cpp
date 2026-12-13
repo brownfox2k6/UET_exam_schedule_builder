@@ -1,6 +1,5 @@
 #include "evaluation/slot_evaluator.hpp"
 
-#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -10,7 +9,6 @@
 #include "domain/problem_data.hpp"
 #include "domain/schedule_validation.hpp"
 #include "evaluation/params.hpp"
-#include "utils/exception.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/matrix.hpp"
 #include "utils/span.hpp"
@@ -74,20 +72,6 @@ auto build_conflict_weights(const ProblemData& problem) -> JaggedArray<double> {
   return {std::move(weights), std::move(offsets)};
 }
 
-auto build_slot_loads(const ProblemData& problem, Span<const int> schedule) -> Matrix<SlotLoad> {
-  Matrix<SlotLoad> slot_loads(problem.num_slots, problem.num_room_pools, SlotLoad{});
-  for (int exam : problem.exams()) {
-    const int slot = schedule[exam];
-    if (slot == -1) {
-      continue;
-    }
-    for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
-      slot_loads[slot, demand.pool] += demand.load;
-    }
-  }
-  return slot_loads;
-}
-
 }  // namespace
 
 SlotEvaluator::SlotEvaluator(const ProblemData& problem, const Params& params)
@@ -145,7 +129,7 @@ auto SlotEvaluator::evaluate_proximity_penalty(Span<const int> schedule) const -
         continue;
       }
       const int neighbor_slot = schedule[neighbor];
-      if (neighbor_slot == -1) {
+      if (neighbor_slot == -1 || neighbor_slot == slot) {
         continue;
       }
       total += weights[neighbor_index] * proximity_penalties_[slot, neighbor_slot];
@@ -167,7 +151,7 @@ auto SlotEvaluator::evaluate_high_load_penalty(const Matrix<SlotLoad>& slot_load
 auto SlotEvaluator::evaluate_schedule(Span<const int> schedule) const -> double {
   double total = evaluate_proximity_penalty(schedule);
   if (has_high_load_penalty()) {
-    total += evaluate_high_load_penalty(build_slot_loads(*problem_, schedule));
+    total += evaluate_high_load_penalty(cetp::build_slot_loads(*problem_, schedule));
   }
   return total;
 }
@@ -313,78 +297,23 @@ auto SlotEvaluator::delta_symmetric_reassignments(
   return delta + delta_symmetric_high_load(state, reassignment);
 }
 
-void SlotEvaluator::diagnose_conflicts_and_proximity(
-    Span<const int> schedule,
-    ScheduleDiagnostics& diagnostics
-) const {
-  for (int exam : problem_->exams()) {
-    const int slot = schedule[exam];
-    const auto [conflict_exams, shared_counts] = problem_->conflicts_csr[exam];
-    const Span<const double> weights = conflict_weights_[exam];
-    for (int neighbor_index = 0; neighbor_index < conflict_exams.size(); ++neighbor_index) {
-      const int neighbor = conflict_exams[neighbor_index];
-      if (neighbor <= exam) {
-        continue;
-      }
-      const int neighbor_slot = schedule[neighbor];
-      if (slot == neighbor_slot) {
-        diagnostics.student_conflicts += shared_counts[neighbor_index];
-        ++diagnostics.student_conflict_pairs;
-      } else {
-        diagnostics.proximity_penalty +=
-            weights[neighbor_index] * proximity_penalties_[slot, neighbor_slot];
-      }
-    }
-  }
-}
-
-void SlotEvaluator::diagnose_pool_loads(
-    Span<const int> schedule,
-    ScheduleDiagnostics& diagnostics
-) const {
-  const Matrix<SlotLoad> slot_loads = build_slot_loads(*problem_, schedule);
-  for (int slot : problem_->slots()) {
-    for (int pool = 0; pool < problem_->num_room_pools; ++pool) {
-      const SlotLoad load = slot_loads[slot, pool];
-      if (!problem_->pool_limits[pool].accepts(load)) {
-        ++diagnostics.pool_violations;
-      }
-      if (has_high_load_penalty()) {
-        diagnostics.high_load_penalty += pool_load_penalty(pool, load);
-      }
-    }
-  }
-}
-
 auto diagnose_schedule(
     const ProblemData& problem,
     const Vector<int>& schedule,
     const Params& params
 ) -> ScheduleDiagnostics {
-  if (schedule.size() != problem.num_exams) {
-    throw invalid_argument(
-        "Schedule length ({}) must match the number of exams ({})",
-        schedule.size(),
-        problem.num_exams
-    );
-  }
-
-  ScheduleDiagnostics diagnostics;
-  for (int exam : problem.exams()) {
-    const int slot = schedule[exam];
-    if (slot < 0 || slot >= problem.num_slots) {
-      throw invalid_argument(
-          "Exam '{}' assigned to out-of-range slot {}", problem.exam_codes[exam], slot
-      );
-    }
-    if (!std::ranges::binary_search(problem.feasible_slots_by_exam[exam], slot)) {
-      ++diagnostics.infeasible_slot_assignments;
-    }
-  }
-
+  const Stage1FeasibilityReport feasibility = check_stage_1_feasibility(problem, schedule);
+  ScheduleDiagnostics diagnostics{
+      .student_conflicts = feasibility.student_conflicts,
+      .student_conflict_pairs = feasibility.student_conflict_pairs,
+      .pool_violations = feasibility.pool_violations,
+      .infeasible_slot_assignments = feasibility.infeasible_slot_assignments,
+  };
   const SlotEvaluator evaluator(problem, params);
-  evaluator.diagnose_conflicts_and_proximity(schedule, diagnostics);
-  evaluator.diagnose_pool_loads(schedule, diagnostics);
+  diagnostics.proximity_penalty = evaluator.evaluate_proximity_penalty(schedule);
+  if (evaluator.has_high_load_penalty()) {
+    diagnostics.high_load_penalty = evaluator.evaluate_high_load_penalty(feasibility.slot_loads);
+  }
   return diagnostics;
 }
 
@@ -393,8 +322,9 @@ auto evaluate_schedule(
     const Vector<int>& schedule,
     const Params& params
 ) -> double {
-  validate_schedule(problem, schedule);
-  return SlotEvaluator(problem, params).evaluate_schedule(schedule);
+  const Matrix<SlotLoad> slot_loads = validate_schedule_and_compute_loads(problem, schedule);
+  return SlotEvaluator(problem, params)
+      .evaluate_schedule({.schedule = schedule, .slot_loads = &slot_loads});
 }
 
 }  // namespace cetp::evaluation

@@ -114,13 +114,6 @@ private:
       SymmetricReassignment reassignment
   ) const -> double;
 
-  void diagnose_conflicts_and_proximity(
-      Span<const int> schedule,
-      ScheduleDiagnostics& diagnostics
-  ) const;
-
-  void diagnose_pool_loads(Span<const int> schedule, ScheduleDiagnostics& diagnostics) const;
-
   const ProblemData* problem_ = nullptr;
   Matrix<double> proximity_penalties_;
   JaggedArray<double> conflict_weights_;

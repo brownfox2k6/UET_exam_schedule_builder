@@ -393,7 +393,6 @@ def _verify_feasible_stage_1(
 ) -> None:
     if not slot_result.found:
         return
-    solvers.validate_schedule(problem, slot_result.schedule)
     verified_penalty = solvers.evaluate_schedule(problem, slot_result.schedule, evaluation_params)
     if not math.isclose(
         slot_result.penalty,
