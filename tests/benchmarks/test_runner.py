@@ -9,10 +9,13 @@ from typing import Any, cast
 import pytest
 
 import solvers
-from benchmarks.runner import (
-    DEFAULT_RESULTS_DIRECTORY,
+from benchmarks.catalog import (
     STANDARD_ALGORITHM_NAMES,
     AlgorithmConfig,
+    build_standard_algorithms,
+    select_standard_algorithms,
+)
+from benchmarks.runner import (
     BenchmarkInstance,
     BenchmarkRunConfig,
     BenchmarkSuiteEvent,
@@ -20,12 +23,10 @@ from benchmarks.runner import (
     RunStartedEvent,
     SuiteCompletedEvent,
     SuitePreparedEvent,
-    build_standard_algorithms,
     run_benchmark_run,
     run_benchmark_suite,
-    select_standard_algorithms,
 )
-from benchmarks.store import BenchmarkStore
+from benchmarks.store import DEFAULT_RESULTS_DIRECTORY, BenchmarkStore
 from benchmarks.synthetic import SyntheticGeneratorConfig, generate_synthetic_instance
 from benchmarks.uet_dataset import evaluate_official_baseline, load_uet_dataset
 from solvers import pipeline

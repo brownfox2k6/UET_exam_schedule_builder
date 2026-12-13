@@ -1,30 +1,19 @@
 #pragma once
 
-#include <optional>
-
-#include "slots/core/move_probabilities.hpp"
-#include "slots/core/search_budget.hpp"
+#include "slots/core/iteration_trajectory_params.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::tabu_search {
 
 /** Hyperparameters controlling Tabu Search neighborhood sampling and memory tenure. */
-class Params : public TrajectoryMoveParams {
+class Params : public IterationTrajectoryParams {
 public:
   Params() noexcept
-      : TrajectoryMoveParams("Tabu", DEFAULT_TRAJECTORY_MOVE_PROBABILITIES) {}
+      : IterationTrajectoryParams("Tabu", DEFAULT_NUM_ITERATIONS, "Tabu.num_iterations") {}
 
-  [[nodiscard]] auto num_iterations() const noexcept -> std::optional<int> {
-    return num_iterations_;
-  }
   [[nodiscard]] auto min_tenure() const noexcept -> int { return min_tenure_; }
   [[nodiscard]] auto max_tenure() const noexcept -> int { return max_tenure_; }
   [[nodiscard]] auto candidate_list_size() const noexcept -> int { return candidate_list_size_; }
-
-  void set_num_iterations(std::optional<int> num_iterations) {
-    require_optional_non_negative(num_iterations, "Tabu.num_iterations");
-    num_iterations_ = num_iterations;
-  }
 
   void set_min_tenure(int min_tenure) { set_tenure_bounds(min_tenure, max_tenure_); }
 
@@ -41,12 +30,6 @@ public:
     candidate_list_size_ = candidate_list_size;
   }
 
-  void validate_stopping(const SearchBudget& budget, bool has_callback) const {
-    validate_stopping_condition(
-        num_iterations_.has_value(), budget, has_callback, "Tabu.num_iterations"
-    );
-  }
-
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
@@ -58,7 +41,7 @@ private:
   };
 
   // NOLINTBEGIN(*-magic-numbers)
-  std::optional<int> num_iterations_ =
+  static constexpr int DEFAULT_NUM_ITERATIONS =
       500;                        // Number of Tabu Search iterations (nullopt = budget-only)
   int min_tenure_ = 7;            // Minimum tabu tenure in iterations
   int max_tenure_ = 15;           // Maximum tabu tenure in iterations

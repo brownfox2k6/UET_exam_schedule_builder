@@ -22,37 +22,22 @@ class AlgorithmConfig:
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize algorithm identity and solver parameters into a JSON-compatible dict."""
-        return serialize_algorithm(
-            self.name,
-            self.constructor,
-            self.improver,
-            self.stage_1a_time_fraction,
-        )
-
-
-def serialize_algorithm(
-    name: str,
-    constructor: solvers.SlotConstructorConfig,
-    improver: solvers.SlotImproverConfig | None,
-    stage_1a_time_fraction: float | None,
-) -> dict[str, Any]:
-    """Serialize algorithm identity and solver parameters into a JSON-compatible dict."""
-    return {
-        "name": name,
-        "constructor": {
-            "type": type(constructor).__name__,
-            "params": constructor.to_dict(),
-        },
-        "improver": (
-            {
-                "type": type(improver).__name__,
-                "params": improver.to_dict(),
-            }
-            if improver is not None
-            else None
-        ),
-        "stage_1a_time_fraction": stage_1a_time_fraction,
-    }
+        return {
+            "name": self.name,
+            "constructor": {
+                "type": type(self.constructor).__name__,
+                "params": self.constructor.to_dict(),
+            },
+            "improver": (
+                {
+                    "type": type(self.improver).__name__,
+                    "params": self.improver.to_dict(),
+                }
+                if self.improver is not None
+                else None
+            ),
+            "stage_1a_time_fraction": self.stage_1a_time_fraction,
+        }
 
 
 def build_standard_algorithms(
@@ -187,5 +172,4 @@ __all__ = [
     "AlgorithmConfig",
     "build_standard_algorithms",
     "select_standard_algorithms",
-    "serialize_algorithm",
 ]

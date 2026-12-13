@@ -15,8 +15,7 @@ from benchmarks.cli import (
     main,
     run_cli,
 )
-from benchmarks.runner import BenchmarkRecord
-from benchmarks.store import BenchmarkStore
+from benchmarks.store import BenchmarkRecord, BenchmarkStore
 
 
 def test_named_presets_cover_all_required_configurations():

@@ -17,9 +17,7 @@ from benchmarks.catalog import (
     select_standard_algorithms,
 )
 from benchmarks.runner import (
-    DEFAULT_RESULTS_DIRECTORY,
     BenchmarkInstance,
-    BenchmarkRecord,
     BenchmarkRunConfig,
     BenchmarkSuiteEvent,
     RunCompletedEvent,
@@ -29,6 +27,7 @@ from benchmarks.runner import (
     SuiteProgressCallback,
     run_benchmark_suite,
 )
+from benchmarks.store import DEFAULT_RESULTS_DIRECTORY, BenchmarkRecord
 from benchmarks.synthetic import SyntheticTier, generate_synthetic_instance
 from benchmarks.uet_dataset import evaluate_official_baseline, load_uet_dataset
 

@@ -13,17 +13,9 @@ from pathlib import Path
 from typing import Any
 
 import solvers
-from benchmarks.catalog import (
-    DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
-    STANDARD_ALGORITHM_NAMES,
-    AlgorithmConfig,
-    build_standard_algorithms,
-    select_standard_algorithms,
-    serialize_algorithm,
-)
-from benchmarks.resume import ResumeState, RunKey, prepare_resume_state
+from benchmarks.catalog import AlgorithmConfig
+from benchmarks.resume import ResumeState, prepare_resume_state
 from benchmarks.store import (
-    DEFAULT_RESULTS_DIRECTORY,
     BenchmarkRecord,
     BenchmarkStore,
     validate_seed,
@@ -302,12 +294,12 @@ def _execute_benchmark_run(
         instance_name=instance.name,
         dataset_metadata=copy.deepcopy(dict(instance.dataset_metadata)),
         baseline=instance.baseline.to_dict() if instance.baseline is not None else None,
-        algorithm=serialize_algorithm(
-            algorithm_name,
-            plan.constructor,
-            plan.improver,
-            plan.stage_1a_time_fraction,
-        ),
+        algorithm=AlgorithmConfig(
+            name=algorithm_name,
+            constructor=plan.constructor,
+            improver=plan.improver,
+            stage_1a_time_fraction=plan.stage_1a_time_fraction,
+        ).to_dict(),
         evaluation_params=plan.evaluation_params.to_dict(),
         room_params=plan.room_params.to_dict() if plan.room_params is not None else None,
         base_seed=base_seed,
@@ -492,24 +484,15 @@ def run_benchmark_suite(
 
 
 __all__ = [
-    "DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION",
-    "DEFAULT_RESULTS_DIRECTORY",
-    "STANDARD_ALGORITHM_NAMES",
-    "AlgorithmConfig",
     "BenchmarkInstance",
-    "BenchmarkRecord",
     "BenchmarkRunConfig",
     "BenchmarkSuiteEvent",
-    "ResumeState",
     "RunCompletedEvent",
-    "RunKey",
     "RunStartedEvent",
     "SuiteCompletedEvent",
     "SuitePreparedEvent",
     "SuiteProgressCallback",
-    "build_standard_algorithms",
     "resolve_git_commit",
     "run_benchmark_run",
     "run_benchmark_suite",
-    "select_standard_algorithms",
 ]
