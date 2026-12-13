@@ -11,6 +11,8 @@
 
 namespace cetp::evaluation {
 
+struct ScheduleDiagnostics;
+
 /** Input subset and destination slots for `SlotEvaluator::delta_symmetric_reassignments`. */
 struct SymmetricReassignment {
   Span<const int> exams;
@@ -19,7 +21,8 @@ struct SymmetricReassignment {
 };
 
 /**
- * Immutable proximity-penalty model for a `ProblemData` instance.
+ * Immutable Stage-1 objective model (proximity penalty + soft high-load penalty) for a
+ * `ProblemData` instance.
  *
  * Precomputes pairwise time-proximity penalties and per-edge static conflict weights
  * (`shared_students * (credits_i + credits_j)`) once per search run so full evaluation and
@@ -36,38 +39,104 @@ public:
   [[nodiscard]] auto conflict_weights(int exam) const -> Span<const double> {
     return conflict_weights_[exam];
   }
-  [[nodiscard]] auto has_high_load_penalty() const noexcept -> bool {
-    return high_load_penalty_weight_ > 0.0;
-  }
-  [[nodiscard]] auto pool_load_penalty(int pool, SlotLoad load) const noexcept -> double;
 
   /** Computes the exact total Stage-1 penalty (proximity + soft high-load) for a schedule. */
   [[nodiscard]] auto evaluate_schedule(Span<const int> schedule) const -> double;
 
-  /** Computes the penalty change of assigning or moving `exam` to `new_slot`. */
-  [[nodiscard]] auto delta_move(Span<const int> schedule, int exam, int new_slot) const -> double;
+  /**
+   * Computes the exact total Stage-1 penalty reusing precomputed per-slot room-pool loads
+   * (zero heap allocations).
+   */
+  [[nodiscard]] auto evaluate_schedule(
+      Span<const int> schedule,
+      const Matrix<SlotLoad>& slot_loads
+  ) const -> double;
 
-  /** Computes the penalty change of swapping the assigned slots of `exam_1` and `exam_2`. */
-  [[nodiscard]] auto delta_swap(Span<const int> schedule, int exam_1, int exam_2) const -> double;
+  /** Computes the total Stage-1 penalty change of assigning or moving `exam` to `new_slot`. */
+  [[nodiscard]] auto delta_move(
+      Span<const int> schedule,
+      const Matrix<SlotLoad>& slot_loads,
+      int exam,
+      int new_slot
+  ) const -> double;
+
+  /** Computes the total Stage-1 penalty change of swapping the slots of `exam_1` and `exam_2`. */
+  [[nodiscard]] auto delta_swap(
+      Span<const int> schedule,
+      const Matrix<SlotLoad>& slot_loads,
+      int exam_1,
+      int exam_2
+  ) const -> double;
 
   /**
-   * Computes the penalty change of moving a subset of exams (such as a Kempe chain) whose
-   * internal edges preserve pairwise time distance.
+   * Computes the total Stage-1 penalty change of a two-slot symmetric reassignment (such as a
+   * Kempe chain) whose internal edges preserve pairwise time distance.
    */
   [[nodiscard]] auto delta_symmetric_reassignments(
       Span<const int> schedule,
+      const Matrix<SlotLoad>& slot_loads,
       SymmetricReassignment reassignment
   ) const -> double;
 
 private:
+  friend auto diagnose_schedule(
+      const ProblemData& problem,
+      const Vector<int>& schedule,
+      const Params& params
+  ) -> ScheduleDiagnostics;
+
   struct SingleMoveQuery {
     int exam = -1;
     int new_slot = -1;
     int ignore_exam = -1;
   };
 
-  [[nodiscard]] auto evaluate_high_load_penalty(Span<const int> schedule) const -> double;
+  struct TwoSlotLoadScratch {
+    Span<SlotLoad> pool_deltas;
+    Span<uint8_t> pool_touched;
+    Span<int> touched_pools;
+  };
+
+  [[nodiscard]] auto has_high_load_penalty() const noexcept -> bool {
+    return high_load_penalty_weight_ > 0.0;
+  }
+
+  [[nodiscard]] auto pool_load_penalty(int pool, SlotLoad load) const noexcept -> double;
+
+  [[nodiscard]] auto pool_load_delta(
+      const Matrix<SlotLoad>& slot_loads,
+      int slot,
+      int pool,
+      SlotLoad delta
+  ) const noexcept -> double;
+
+  [[nodiscard]] auto evaluate_proximity_penalty(Span<const int> schedule) const -> double;
+
+  [[nodiscard]] auto evaluate_high_load_penalty(const Matrix<SlotLoad>& slot_loads) const -> double;
+
   [[nodiscard]] auto delta_single(Span<const int> schedule, SingleMoveQuery query) const -> double;
+
+  [[nodiscard]] auto delta_swap_high_load(
+      Span<const int> schedule,
+      const Matrix<SlotLoad>& slot_loads,
+      int exam_1,
+      int exam_2
+  ) const -> double;
+
+  [[nodiscard]] auto delta_symmetric_high_load(
+      Span<const int> schedule,
+      const Matrix<SlotLoad>& slot_loads,
+      SymmetricReassignment reassignment
+  ) const -> double;
+
+  [[nodiscard]] auto evaluate_two_slot_high_load_delta(
+      Span<const int> schedule,
+      const Matrix<SlotLoad>& slot_loads,
+      SymmetricReassignment reassignment,
+      TwoSlotLoadScratch scratch
+  ) const -> double;
+
+  void diagnose_pool_loads(Span<const int> schedule, ScheduleDiagnostics& diagnostics) const;
 
   const ProblemData* problem_ = nullptr;
   Matrix<double> proximity_penalties_;

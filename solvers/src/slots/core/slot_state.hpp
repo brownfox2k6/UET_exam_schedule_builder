@@ -19,14 +19,6 @@ struct ExamTransition {
   int new_slot = -1;
 };
 
-/** Net per-pool load transferred from `source_slot` to `target_slot` by a two-slot exchange. */
-struct PoolLoadExchange {
-  int source_slot = -1;
-  int target_slot = -1;
-  Span<const int> touched_pools;
-  Span<const SlotLoad> pool_deltas;
-};
-
 /**
  * Mutable Stage-1 feasible schedule state used by slot-scheduling metaheuristics.
  *
@@ -84,16 +76,15 @@ public:
     return available_slots_by_exam_.get_random_option_excluding(exam, current_slot, random_engine);
   }
 
-  /** Penalty change of assigning or moving `exam` to `new_slot`. */
+  /** Total Stage-1 penalty change of assigning or moving `exam` to `new_slot`. */
   [[nodiscard]] auto delta_penalty(int exam, int new_slot) const -> double;
 
   [[nodiscard]] auto can_swap(int exam_1, int exam_2) const -> bool;
   [[nodiscard]] auto delta_swap(int exam_1, int exam_2) const -> double;
 
-  /** Total penalty change (proximity + high-load) of a symmetric two-slot reassignment. */
+  /** Total Stage-1 penalty change of a two-slot symmetric reassignment. */
   [[nodiscard]] auto delta_symmetric_reassignments(
-      evaluation::SymmetricReassignment reassignment,
-      PoolLoadExchange load_exchange
+      evaluation::SymmetricReassignment reassignment
   ) const -> double;
 
   /** Atomically applies one or more feasible exam transitions with their precomputed `delta`. */
@@ -105,8 +96,6 @@ private:
   void place_exam(int exam, int slot);
   void remove_exam(int exam);
   void record_penalty_delta(double delta);
-  [[nodiscard]] auto pool_load_delta(int slot, int pool, SlotLoad delta) const noexcept -> double;
-  [[nodiscard]] auto delta_pool_load_exchange(PoolLoadExchange load_exchange) const -> double;
   [[nodiscard]] auto can_swap_capacity(int exam_1, int exam_2) const -> bool;
 
   const ProblemData* problem_ = nullptr;

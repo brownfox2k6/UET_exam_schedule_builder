@@ -792,6 +792,124 @@ def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
             solvers.evaluate_schedule(larger_problem, improved.schedule, weighted_evaluation_params)
         )
 
+    # Verify each move operator (1-move, swap, multi-exam Kempe) independently accepts a
+    # high-load-reducing move when proximity penalty is flat (LocalSearch only accepts delta < 0).
+    one_move_improved = solvers.improve_slots(
+        problem,
+        [0, 0],
+        solvers.LocalSearch(prob_1_move=1.0, prob_kempe=0.0, max_improvements=5, patience=20),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert one_move_improved.found
+    assert one_move_improved.penalty == pytest.approx(0.0)
+
+    two_pool_rooms = [
+        solvers.Room("R0a", 10),
+        solvers.Room("R0b", 10),
+        solvers.Room("R1a", 10),
+        solvers.Room("R1b", 10),
+    ]
+    two_slots = [0, DAY]
+    swap_exams = [
+        solvers.Exam(
+            "E0",
+            3,
+            [solvers.ExamSection("S0", [f"a0_{k}" for k in range(10)], ["R0a", "R0b"])],
+            two_slots,
+        ),
+        solvers.Exam(
+            "E1",
+            3,
+            [solvers.ExamSection("S1", [f"a1_{k}" for k in range(10)], ["R0a", "R0b"])],
+            two_slots,
+        ),
+        solvers.Exam(
+            "E2",
+            3,
+            [solvers.ExamSection("S2", [f"b0_{k}" for k in range(10)], ["R1a", "R1b"])],
+            two_slots,
+        ),
+        solvers.Exam(
+            "E3",
+            3,
+            [solvers.ExamSection("S3", [f"b1_{k}" for k in range(10)], ["R1a", "R1b"])],
+            two_slots,
+        ),
+    ]
+    swap_problem = solvers.ProblemData(swap_exams, two_pool_rooms)
+    assert solvers.evaluate_schedule(swap_problem, [0, 0, 1, 1], evaluation_params) == (
+        pytest.approx(400.0)
+    )
+    swap_improved = solvers.improve_slots(
+        swap_problem,
+        [0, 0, 1, 1],
+        solvers.LocalSearch(prob_1_move=0.0, prob_kempe=0.0, max_improvements=5, patience=40),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert swap_improved.found
+    assert swap_improved.penalty == pytest.approx(0.0)
+
+    # Every exam in slot 0 conflicts with one exam in slot 1, forcing a 2-exam Kempe chain with
+    # zero proximity delta and a -400.0 high-load delta.
+    kempe_exams = [
+        solvers.Exam(
+            "E0",
+            3,
+            [
+                solvers.ExamSection(
+                    "S0", ["shared_02"] + [f"k0_{k}" for k in range(9)], ["R0a", "R0b"]
+                )
+            ],
+            two_slots,
+        ),
+        solvers.Exam(
+            "E1",
+            3,
+            [
+                solvers.ExamSection(
+                    "S1", ["shared_13"] + [f"k1_{k}" for k in range(9)], ["R0a", "R0b"]
+                )
+            ],
+            two_slots,
+        ),
+        solvers.Exam(
+            "E2",
+            3,
+            [
+                solvers.ExamSection(
+                    "S2", ["shared_02"] + [f"k2_{k}" for k in range(9)], ["R1a", "R1b"]
+                )
+            ],
+            two_slots,
+        ),
+        solvers.Exam(
+            "E3",
+            3,
+            [
+                solvers.ExamSection(
+                    "S3", ["shared_13"] + [f"k3_{k}" for k in range(9)], ["R1a", "R1b"]
+                )
+            ],
+            two_slots,
+        ),
+    ]
+    kempe_problem = solvers.ProblemData(kempe_exams, two_pool_rooms)
+    kempe_initial_penalty = solvers.evaluate_schedule(
+        kempe_problem, [0, 0, 1, 1], evaluation_params
+    )
+    assert kempe_initial_penalty == pytest.approx(406.0)
+    kempe_improved = solvers.improve_slots(
+        kempe_problem,
+        [0, 0, 1, 1],
+        solvers.LocalSearch(prob_1_move=0.0, prob_kempe=1.0, max_improvements=5, patience=40),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert kempe_improved.found
+    assert kempe_improved.penalty == pytest.approx(6.0)
+
 
 @pytest.mark.parametrize(("alpha", "beta", "rho"), [(0.0, 2.0, 0.0), (2.0, 0.0, 1.0)])
 def test_aco_and_local_search_handle_param_extremes(alpha, beta, rho):

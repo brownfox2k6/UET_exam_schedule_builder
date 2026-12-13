@@ -151,19 +151,11 @@ auto NeighborhoodSampler::sample_kempe_move(const SlotState& state, std::mt19937
   const bool feasible = build_kempe_chain(state, seed_exam, target_slot);
   std::optional<NeighborhoodMove> move;
   if (feasible) {
-    const double delta = state.delta_symmetric_reassignments(
-        {
-            .exams = kempe_exams_,
-            .new_slots = kempe_destination_slots_,
-            .in_subset = in_chain_,
-        },
-        {
-            .source_slot = source_slot,
-            .target_slot = target_slot,
-            .touched_pools = touched_pools_,
-            .pool_deltas = pool_deltas_,
-        }
-    );
+    const double delta = state.delta_symmetric_reassignments({
+        .exams = kempe_exams_,
+        .new_slots = kempe_destination_slots_,
+        .in_subset = in_chain_,
+    });
     transitions_.clear();
     for (int index = 0; index < kempe_exams_.size(); ++index) {
       const int exam = kempe_exams_[index];
