@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 from typing import Any, cast
@@ -1052,6 +1053,235 @@ def test_run_benchmark_suite_resume_rejects_missing_mismatched_and_unexpected_ke
             [1, 2],
             run_config=run_config,
             output_path=obsolete_evaluation_path,
+            resume=True,
+        )
+
+
+def test_run_benchmark_suite_resume_rejects_room_params_mismatches(tmp_path: Path):
+    instance, _planted = _make_small_fixture_bundle(seed=43)
+    dsatur = AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction())
+
+    base_room_config = BenchmarkRunConfig(
+        stage_1_time_limit=1.0,
+        run_stage_2=True,
+        room_params=solvers.RoomAssignmentParams(slot_time_limit=0.5, num_workers=1),
+        enforce_single_thread=False,
+    )
+    room_limit_path = tmp_path / "room_limit.jsonl"
+    run_benchmark_suite(
+        [instance],
+        [dsatur],
+        [1],
+        run_config=base_room_config,
+        output_path=room_limit_path,
+    )
+    with pytest.raises(ValueError, match="slot_time_limit"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=BenchmarkRunConfig(
+                stage_1_time_limit=1.0,
+                run_stage_2=True,
+                room_params=solvers.RoomAssignmentParams(slot_time_limit=1.5, num_workers=1),
+                enforce_single_thread=False,
+            ),
+            output_path=room_limit_path,
+            resume=True,
+        )
+    with pytest.raises(ValueError, match="num_workers"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=BenchmarkRunConfig(
+                stage_1_time_limit=1.0,
+                run_stage_2=True,
+                room_params=solvers.RoomAssignmentParams(slot_time_limit=0.5, num_workers=2),
+                enforce_single_thread=False,
+            ),
+            output_path=room_limit_path,
+            resume=True,
+        )
+
+    missing_key_path = tmp_path / "missing_room_key.jsonl"
+    missing_payload = BenchmarkStore(room_limit_path).load()[0].to_dict()
+    assert missing_payload["room_params"] is not None
+    missing_payload["room_params"].pop("slot_time_limit")
+    missing_key_path.write_text(json.dumps(missing_payload) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="missing room_params key 'slot_time_limit'"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=base_room_config,
+            output_path=missing_key_path,
+            resume=True,
+        )
+
+    unexpected_key_path = tmp_path / "unexpected_room_key.jsonl"
+    unexpected_payload = BenchmarkStore(room_limit_path).load()[0].to_dict()
+    assert unexpected_payload["room_params"] is not None
+    unexpected_payload["room_params"]["legacy_workers"] = 4
+    unexpected_key_path.write_text(json.dumps(unexpected_payload) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="unexpected room_params key 'legacy_workers'"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=base_room_config,
+            output_path=unexpected_key_path,
+            resume=True,
+        )
+
+    null_room_params_path = tmp_path / "null_room_params.jsonl"
+    null_payload = BenchmarkStore(room_limit_path).load()[0].to_dict()
+    null_payload["room_params"] = None
+    null_room_params_path.write_text(json.dumps(null_payload) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="room_params"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=base_room_config,
+            output_path=null_room_params_path,
+            resume=True,
+        )
+
+
+def test_run_benchmark_suite_resume_rejects_algorithm_param_drift_and_allows_subset(tmp_path: Path):
+    instance, _planted = _make_small_fixture_bundle(seed=47)
+    dsatur = AlgorithmConfig(
+        name="DSATUR",
+        constructor=solvers.DsaturConstruction(max_retries=2),
+    )
+    dsatur_tabu = AlgorithmConfig(
+        name="DSATUR+TS",
+        constructor=solvers.DsaturConstruction(max_retries=2),
+        improver=solvers.TabuSearch(num_iterations=10, min_tenure=7, max_tenure=15),
+    )
+    run_config = BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False)
+
+    suite_path = tmp_path / "suite_drift.jsonl"
+    initial_records = run_benchmark_suite(
+        [instance],
+        [dsatur, dsatur_tabu],
+        [1],
+        run_config=run_config,
+        output_path=suite_path,
+    )
+    assert len(initial_records) == 2
+
+    # 1. Resuming a compatible strict subset skips completed runs for DSATUR cleanly.
+    resumed_subset = run_benchmark_suite(
+        [instance],
+        [dsatur],
+        [1, 2],
+        run_config=run_config,
+        output_path=suite_path,
+        resume=True,
+    )
+    assert len(resumed_subset) == 1
+    assert resumed_subset[0].algorithm["name"] == "DSATUR"
+    assert resumed_subset[0].base_seed == 2
+
+    # 2. Constructor or improver parameter drift under the same algorithm name is rejected.
+    with pytest.raises(ValueError, match=r"algorithm\.constructor\.params\.max_retries"):
+        run_benchmark_suite(
+            [instance],
+            [
+                AlgorithmConfig(
+                    name="DSATUR",
+                    constructor=solvers.DsaturConstruction(max_retries=5),
+                )
+            ],
+            [1, 2],
+            run_config=run_config,
+            output_path=suite_path,
+            resume=True,
+        )
+
+    with pytest.raises(ValueError, match=r"algorithm\.improver\.params\.min_tenure"):
+        run_benchmark_suite(
+            [instance],
+            [
+                AlgorithmConfig(
+                    name="DSATUR+TS",
+                    constructor=solvers.DsaturConstruction(max_retries=2),
+                    improver=solvers.TabuSearch(num_iterations=10, min_tenure=9, max_tenure=15),
+                )
+            ],
+            [1, 2],
+            run_config=run_config,
+            output_path=suite_path,
+            resume=True,
+        )
+
+    with pytest.raises(ValueError, match=r"algorithm\.improver"):
+        run_benchmark_suite(
+            [instance],
+            [
+                AlgorithmConfig(
+                    name="DSATUR",
+                    constructor=solvers.DsaturConstruction(max_retries=2),
+                    improver=solvers.TabuSearch(num_iterations=10),
+                )
+            ],
+            [1, 2],
+            run_config=run_config,
+            output_path=suite_path,
+            resume=True,
+        )
+
+    # 3. Missing, unexpected, and bool-vs-int nested algorithm param keys are rejected.
+    dsatur_only_record = initial_records[0].to_dict()
+    tabu_only_record = initial_records[1].to_dict()
+
+    missing_nested_path = tmp_path / "missing_nested_algo.jsonl"
+    missing_nested_payload = copy.deepcopy(dsatur_only_record)
+    missing_nested_payload["algorithm"]["constructor"]["params"].pop("max_retries")
+    missing_nested_path.write_text(json.dumps(missing_nested_payload) + "\n", encoding="utf-8")
+    with pytest.raises(
+        ValueError, match=r"missing algorithm key 'algorithm\.constructor\.params\.max_retries'"
+    ):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=run_config,
+            output_path=missing_nested_path,
+            resume=True,
+        )
+
+    unexpected_nested_path = tmp_path / "unexpected_nested_algo.jsonl"
+    unexpected_nested_payload = copy.deepcopy(dsatur_only_record)
+    unexpected_nested_payload["algorithm"]["constructor"]["params"]["legacy_flag"] = False
+    unexpected_nested_path.write_text(
+        json.dumps(unexpected_nested_payload) + "\n", encoding="utf-8"
+    )
+    with pytest.raises(
+        ValueError, match=r"unexpected algorithm key 'algorithm\.constructor\.params\.legacy_flag'"
+    ):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=run_config,
+            output_path=unexpected_nested_path,
+            resume=True,
+        )
+
+    bool_nested_path = tmp_path / "bool_nested_algo.jsonl"
+    bool_nested_payload = copy.deepcopy(tabu_only_record)
+    bool_nested_payload["algorithm"]["improver"]["params"]["min_tenure"] = True
+    bool_nested_path.write_text(json.dumps(bool_nested_payload) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"algorithm\.improver\.params\.min_tenure"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur_tabu],
+            [1, 2],
+            run_config=run_config,
+            output_path=bool_nested_path,
             resume=True,
         )
 

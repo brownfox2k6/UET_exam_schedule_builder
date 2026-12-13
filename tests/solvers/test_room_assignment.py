@@ -996,3 +996,147 @@ def test_single_room_respects_student_conflicts_and_room_exclusivity():
         problem_one_room, solvers.DsaturConstruction(), base_seed=1
     ).found
     assert_empty_assignment(solvers.assign_rooms(problem_one_room, [0, 0]), Status.INFEASIBLE)
+
+
+def test_diagnose_room_assignment_matches_feasible_assignments_and_exports():
+    assert {"RoomAssignmentDiagnostics", "diagnose_room_assignment"}.issubset(solvers.__all__)
+
+    rooms = [
+        solvers.Room("R0", 30, "XT"),
+        solvers.Room("R1", 50, "XT"),
+        solvers.Room("R2", 40, "HL"),
+    ]
+    oral = solvers.Exam(
+        "ORAL1",
+        3,
+        [
+            solvers.ExamSection(
+                "ORAL1_1", [f"o{i}" for i in range(90)], ["R0", "R1"], single_room=True
+            )
+        ],
+        [0],
+    )
+    split_exam = solvers.Exam(
+        "SPLIT",
+        3,
+        [
+            solvers.ExamSection("SPLIT_1", [f"s{i}" for i in range(45)], ["R1"]),
+            solvers.ExamSection("SPLIT_2", [f"t{i}" for i in range(30)], ["R2"]),
+        ],
+        [0],
+    )
+    problem = solvers.ProblemData([oral, split_exam], rooms)
+    assignment = solvers.assign_rooms(problem, [0, 0])
+    assert assignment.found
+
+    from_assignment = solvers.diagnose_room_assignment(problem, [0, 0], assignment)
+    raw_rooms = [assignment.rooms_for_section(section) for section in range(problem.num_sections)]
+    from_raw = solvers.diagnose_room_assignment(problem, [0, 0], raw_rooms)
+
+    assert from_assignment == from_raw
+    assert from_assignment.stage_2_feasible is True
+    assert from_assignment.room_count == assignment.room_count == 3
+    assert from_assignment.extra_locations == assignment.extra_locations == 1
+    assert from_assignment.unused_capacity == assignment.unused_capacity == (50 - 45) + (40 - 30)
+    assert from_assignment.shared_room_conflicts == 0
+    assert from_assignment.unassigned_sections == 0
+    assert from_assignment.duplicate_room_assignments == 0
+    assert from_assignment.infeasible_room_assignments == 0
+    assert from_assignment.multi_campus_sections == 0
+    assert from_assignment.capacity_violations == 0
+    assert from_assignment.room_count_violations == 0
+    assert from_assignment.to_dict() == {
+        "room_count": 3,
+        "extra_locations": 1,
+        "unused_capacity": 15,
+        "shared_room_conflicts": 0,
+        "unassigned_sections": 0,
+        "duplicate_room_assignments": 0,
+        "infeasible_room_assignments": 0,
+        "multi_campus_sections": 0,
+        "capacity_violations": 0,
+        "room_count_violations": 0,
+        "stage_2_feasible": True,
+    }
+    assert "RoomAssignmentDiagnostics" in repr(from_assignment)
+
+
+def test_diagnose_room_assignment_detects_all_violations_without_throwing():
+    rooms = [
+        solvers.Room("R0", 30, "XT"),
+        solvers.Room("R1", 40, "XT"),
+        solvers.Room("R2", 40, "HL"),
+    ]
+    # Exams share student "shared" in slot 0 so Stage-1 conflicts exist too (non-throwing).
+    e0 = solvers.Exam(
+        "E0",
+        3,
+        [
+            # Sec 0: duplicate room, infeasible room R2, multi-campus, shared R0
+            solvers.ExamSection("E0_S0", ["shared", "a1", "a2", "a3"], ["R0", "R1"]),
+            # Sec 1: min_rooms=2 (60 students, max cap 40); 1 room fails count & cap
+            solvers.ExamSection("E0_S1", [f"b{i}" for i in range(60)], ["R0", "R1"]),
+        ],
+        [0],
+    )
+    e1 = solvers.Exam(
+        "E1",
+        3,
+        [
+            # Sec 2: oral single_room=True with [R0, R1] fails count & shares R0
+            solvers.ExamSection(
+                "E1_S0",
+                ["shared"] + [f"c{i}" for i in range(50)],
+                ["R0", "R1"],
+                single_room=True,
+            ),
+            # Sec 3: unassigned []
+            solvers.ExamSection("E1_S1", ["d0", "d1"], ["R0"]),
+        ],
+        [0],
+    )
+    problem = solvers.ProblemData([e0, e1], rooms)
+
+    # Slot-0 assignments across 4 sections:
+    # - Sec 0 (seated, 4 students): [0, 0, 2] -> dup=1, infeas=1, multi_campus=1
+    # - Sec 1 (seated, 60 students, min_rooms=2): [0] -> shared R0, cap=1, cnt=1
+    # - Sec 2 (oral, single_room=True): [0, 1] -> 3rd on R0, cnt=1 (2 != 1)
+    # - Sec 3 (seated, 2 students): [] -> unassigned=1
+    diag = solvers.diagnose_room_assignment(problem, [0, 0], [[0, 0, 2], [0], [0, 1], []])
+
+    assert diag.stage_2_feasible is False
+    assert diag.room_count == 3  # Unique (slot, room): (0, 0), (0, 1), (0, 2)
+    assert diag.shared_room_conflicts == 1  # Room 0 shared across multiple sections -> 1 conflict
+    assert diag.unassigned_sections == 1
+    assert diag.duplicate_room_assignments == 1
+    assert diag.infeasible_room_assignments == 1
+    assert diag.multi_campus_sections == 1
+    assert diag.capacity_violations == 1
+    assert diag.room_count_violations == 2
+    assert diag.extra_locations == 1  # E0 spans XT+HL (+1); E1 uses only XT (+0)
+    # Seated opened capacity = R0 (30) + R2 (40) = 70; students = 4 + 60 + 2 = 66
+    assert diag.unused_capacity == 4
+
+
+def test_diagnose_room_assignment_rejects_structural_input_errors():
+    problem = make_problem([make_exam(0, 10, ["R0"])], [20])
+    infeasible_assignment = solvers.assign_rooms(
+        make_problem([make_exam(0, 50, ["R0"])], [20]),
+        [0],
+    )
+    assert not infeasible_assignment.found
+
+    with pytest.raises(ValueError, match="Schedule length"):
+        solvers.diagnose_room_assignment(problem, [], [[0]])
+
+    with pytest.raises(ValueError, match="out-of-range slot"):
+        solvers.diagnose_room_assignment(problem, [5], [[0]])
+
+    with pytest.raises(ValueError, match="Room assignments length"):
+        solvers.diagnose_room_assignment(problem, [0], [[0], [0]])
+
+    with pytest.raises(ValueError, match="out-of-range room"):
+        solvers.diagnose_room_assignment(problem, [0], [[1]])
+
+    with pytest.raises(ValueError, match="unfound RoomAssignment"):
+        solvers.diagnose_room_assignment(problem, [0], infeasible_assignment)

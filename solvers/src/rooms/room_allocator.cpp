@@ -17,6 +17,7 @@
 #include "domain/schedule_validation.hpp"
 #include "rooms/params.hpp"
 #include "rooms/room_assignment.hpp"
+#include "rooms/room_diagnostics.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
@@ -50,8 +51,6 @@ struct SlotSolution {
   RoomAssignmentStatus status = RoomAssignmentStatus::OPTIMAL;
   Vector<int> section_ids{};            // NOLINT(readability-redundant-member-init)
   JaggedArray<int> rooms_by_section{};  // NOLINT(readability-redundant-member-init)
-  int64_t extra_locations = 0;
-  int64_t unused_capacity = 0;
 };
 
 [[nodiscard]] auto map_solver_status(sat::CpSolverStatus status) noexcept -> RoomAssignmentStatus {
@@ -255,7 +254,7 @@ private:
 
   // Reads chosen rooms from `response` in the exact order `room_choices_` was populated
   // (slot_exams_ -> sections_of_exam -> feasible_rooms_by_section), recording explicit global
-  // section IDs alongside each row and recomputing `extra_locations` and `unused_capacity`.
+  // section IDs alongside each row.
   [[nodiscard]] auto extract_solution(
       const sat::CpSolverResponse& response,
       RoomAssignmentStatus status
@@ -267,35 +266,17 @@ private:
         std::min(problem_.num_rooms, room_choices_.size())
     );
 
-    Vector<bool> used_locations(problem_.num_locations);
     int choice_index = 0;
     for (int exam : slot_exams_) {
-      std::ranges::fill(used_locations, false);
-      int distinct_locations = 0;
       for (int section : problem_.sections_of_exam(exam)) {
-        int section_location = UNSET_LOCATION;
-        int64_t section_room_capacity = 0;
         for (int room : problem_.feasible_rooms_by_section[section]) {
-          if (!sat::SolutionBooleanValue(response, room_choices_[choice_index++])) {
-            continue;
+          if (sat::SolutionBooleanValue(response, room_choices_[choice_index++])) {
+            solution.rooms_by_section.append(room);
           }
-          solution.rooms_by_section.append(room);
-          section_room_capacity += problem_.room_capacities[room];
-          section_location = problem_.room_location_ids[room];
-        }
-        assert(section_location >= 0);
-        if (!problem_.section_single_room[section]) {
-          solution.unused_capacity +=
-              section_room_capacity - problem_.section_student_counts[section];
         }
         solution.section_ids.push_back(section);
         solution.rooms_by_section.finish_row();
-        if (!used_locations[section_location]) {
-          used_locations[section_location] = true;
-          ++distinct_locations;
-        }
       }
-      solution.extra_locations += distinct_locations - 1;
     }
     return solution;
   }
@@ -343,6 +324,7 @@ private:
 // Uses all-or-nothing semantics: if any slot fails, returns an empty RoomAssignment.
 [[nodiscard]] auto assemble_result(
     const ProblemData& problem,
+    Span<const int> schedule,
     const Vector<SlotSolution>& slot_solutions
 ) -> RoomAssignment {
   auto overall_status = RoomAssignmentStatus::OPTIMAL;
@@ -355,15 +337,11 @@ private:
 
   Vector<Span<const int>> rooms_by_section_spans(problem.num_sections);
   int total_rooms = 0;
-  int64_t total_extra_locations = 0;
-  int64_t total_unused_capacity = 0;
 
   for (int slot : problem.slots()) {
     const SlotSolution& solution = slot_solutions[slot];
     assert(solution.section_ids.size() == solution.rooms_by_section.num_rows());
     total_rooms += solution.rooms_by_section.num_elements();
-    total_extra_locations += solution.extra_locations;
-    total_unused_capacity += solution.unused_capacity;
     for (int index = 0; index < solution.section_ids.size(); ++index) {
       rooms_by_section_spans[solution.section_ids[index]] = solution.rooms_by_section[index];
     }
@@ -376,11 +354,16 @@ private:
     rooms_by_section.append_row(rooms_by_section_spans[section]);
   }
 
+  const RoomAssignmentDiagnostics diagnostics =
+      diagnose_room_assignment(problem, schedule, rooms_by_section);
+  assert(diagnostics.stage_2_feasible());
+  assert(diagnostics.room_count == rooms_by_section.num_elements());
+
   return {
       .status = overall_status,
       .rooms_by_section = std::move(rooms_by_section),
-      .extra_locations = total_extra_locations,
-      .unused_capacity = total_unused_capacity
+      .extra_locations = diagnostics.extra_locations,
+      .unused_capacity = diagnostics.unused_capacity,
   };
 }
 
@@ -417,7 +400,7 @@ auto assign_rooms(
     }
   }
 
-  RoomAssignment assignment = assemble_result(problem, slot_solutions);
+  RoomAssignment assignment = assemble_result(problem, schedule, slot_solutions);
   assignment.elapsed_seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count();
   return assignment;

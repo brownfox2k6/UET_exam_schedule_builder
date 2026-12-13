@@ -407,7 +407,6 @@ def evaluate_official_baseline(
         list(dataset.official_schedule),
         active_evaluation_params,
     )
-    schedule = dataset.official_schedule
 
     has_actual_rooms = all(
         bool(section.actual_rooms) for sections in dataset.exam_sections for section in sections
@@ -418,37 +417,23 @@ def evaluate_official_baseline(
     unused_capacity: int | None = None
 
     if has_actual_rooms:
-        room_capacities = {room.code: room.capacity for room in dataset.rooms}
-        room_campuses = {room.code: room.location for room in dataset.rooms}
-        slot_room_occupants: dict[tuple[int, str], int] = defaultdict(int)
-        seated_opened_rooms: set[tuple[int, str]] = set()
-        seated_students = 0
-        campus_splits = 0
-
-        for exam_index, sections in enumerate(dataset.exam_sections):
-            slot_index = schedule[exam_index]
-            exam_campuses: set[str] = set()
-            for section in sections:
-                for room_code in section.actual_rooms:
-                    slot_room = (slot_index, room_code)
-                    slot_room_occupants[slot_room] += 1
-                    exam_campuses.add(room_campuses[room_code])
-                    if not section.single_room:
-                        seated_opened_rooms.add(slot_room)
-                if not section.single_room:
-                    seated_students += len(section.students)
-            if len(exam_campuses) > 1:
-                campus_splits += len(exam_campuses) - 1
-
-        seated_opened_capacity = sum(
-            room_capacities[room_code] for _, room_code in seated_opened_rooms
+        room_ids_by_code = {
+            room_code: index for index, room_code in enumerate(dataset.problem.room_codes)
+        }
+        rooms_by_section = [
+            [room_ids_by_code[room_code] for room_code in section.actual_rooms]
+            for sections in dataset.exam_sections
+            for section in sections
+        ]
+        room_diagnostics = solvers.diagnose_room_assignment(
+            dataset.problem,
+            list(dataset.official_schedule),
+            rooms_by_section,
         )
-        room_count = len(slot_room_occupants)
-        shared_room_conflicts = sum(
-            1 for occupant_count in slot_room_occupants.values() if occupant_count > 1
-        )
-        extra_locations = campus_splits
-        unused_capacity = seated_opened_capacity - seated_students
+        room_count = room_diagnostics.room_count
+        shared_room_conflicts = room_diagnostics.shared_room_conflicts
+        extra_locations = room_diagnostics.extra_locations
+        unused_capacity = room_diagnostics.unused_capacity
 
     return OfficialBaseline(
         proximity_penalty=diagnostics.proximity_penalty,

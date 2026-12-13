@@ -19,6 +19,7 @@
 #include "rooms/params.hpp"
 #include "rooms/room_allocator.hpp"
 #include "rooms/room_assignment.hpp"
+#include "rooms/room_diagnostics.hpp"
 #include "slots/constructive/aco/ant_colony.hpp"
 #include "slots/constructive/aco/params.hpp"
 #include "slots/constructive/dsatur/dsatur.hpp"
@@ -35,6 +36,7 @@
 #include "slots/trajectory/simulated_annealing/simulated_annealing.hpp"
 #include "slots/trajectory/tabu_search/params.hpp"
 #include "slots/trajectory/tabu_search/tabu_search.hpp"
+#include "utils/exception.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/random.hpp"
 #include "utils/span.hpp"
@@ -159,6 +161,25 @@ auto room_assignment_fields(const rooms::RoomAssignment& self, bool json_safe) -
     }
     fields["rooms_by_section"] = std::move(rooms_by_section);
   }
+  return fields;
+}
+
+auto room_assignment_diagnostics_fields(
+    const rooms::RoomAssignmentDiagnostics& self,
+    bool /*json_safe*/
+) -> nb::dict {
+  nb::dict fields;
+  fields["room_count"] = self.room_count;
+  fields["extra_locations"] = self.extra_locations;
+  fields["unused_capacity"] = self.unused_capacity;
+  fields["shared_room_conflicts"] = self.shared_room_conflicts;
+  fields["unassigned_sections"] = self.unassigned_sections;
+  fields["duplicate_room_assignments"] = self.duplicate_room_assignments;
+  fields["infeasible_room_assignments"] = self.infeasible_room_assignments;
+  fields["multi_campus_sections"] = self.multi_campus_sections;
+  fields["capacity_violations"] = self.capacity_violations;
+  fields["room_count_violations"] = self.room_count_violations;
+  fields["stage_2_feasible"] = self.stage_2_feasible();
   return fields;
 }
 
@@ -886,6 +907,39 @@ void bind_results(nb::module_& module) {
   );
   bind_result_serialization(room_assignment, "RoomAssignment", &room_assignment_fields);
 
+  auto room_diagnostics =
+      nb::class_<rooms::RoomAssignmentDiagnostics>(module, "RoomAssignmentDiagnostics");
+  room_diagnostics.def_ro("room_count", &rooms::RoomAssignmentDiagnostics::room_count);
+  room_diagnostics.def_ro("extra_locations", &rooms::RoomAssignmentDiagnostics::extra_locations);
+  room_diagnostics.def_ro("unused_capacity", &rooms::RoomAssignmentDiagnostics::unused_capacity);
+  room_diagnostics.def_ro(
+      "shared_room_conflicts", &rooms::RoomAssignmentDiagnostics::shared_room_conflicts
+  );
+  room_diagnostics.def_ro(
+      "unassigned_sections", &rooms::RoomAssignmentDiagnostics::unassigned_sections
+  );
+  room_diagnostics.def_ro(
+      "duplicate_room_assignments", &rooms::RoomAssignmentDiagnostics::duplicate_room_assignments
+  );
+  room_diagnostics.def_ro(
+      "infeasible_room_assignments", &rooms::RoomAssignmentDiagnostics::infeasible_room_assignments
+  );
+  room_diagnostics.def_ro(
+      "multi_campus_sections", &rooms::RoomAssignmentDiagnostics::multi_campus_sections
+  );
+  room_diagnostics.def_ro(
+      "capacity_violations", &rooms::RoomAssignmentDiagnostics::capacity_violations
+  );
+  room_diagnostics.def_ro(
+      "room_count_violations", &rooms::RoomAssignmentDiagnostics::room_count_violations
+  );
+  room_diagnostics.def_prop_ro(
+      "stage_2_feasible", &rooms::RoomAssignmentDiagnostics::stage_2_feasible
+  );
+  bind_result_serialization(
+      room_diagnostics, "RoomAssignmentDiagnostics", &room_assignment_diagnostics_fields
+  );
+
   auto schedule_diagnostics =
       nb::class_<evaluation::ScheduleDiagnostics>(module, "ScheduleDiagnostics");
   schedule_diagnostics.def_ro(
@@ -945,6 +999,40 @@ void bind_solvers(nb::module_& module) {
       "room_params"_a = rooms::Params{},
       nb::kw_only(),
       "base_seed"_a = DEFAULT_BASE_SEED,
+      nb::call_guard<nb::gil_scoped_release>()
+  );
+
+  module.def(
+      "diagnose_room_assignment",
+      [](const cetp::ProblemData& problem,
+         const Vector<int>& schedule,
+         const Vector<Vector<int>>& rooms_by_section) -> rooms::RoomAssignmentDiagnostics {
+        JaggedArray<int> flattened;
+        flattened.reserve_num_rows(rooms_by_section.size());
+        for (const Vector<int>& row : rooms_by_section) {
+          flattened.append_row(row);
+        }
+        return rooms::diagnose_room_assignment(problem, schedule, flattened);
+      },
+      "problem"_a,
+      "schedule"_a,
+      "rooms_by_section"_a,
+      nb::call_guard<nb::gil_scoped_release>()
+  );
+
+  module.def(
+      "diagnose_room_assignment",
+      [](const cetp::ProblemData& problem,
+         const Vector<int>& schedule,
+         const rooms::RoomAssignment& room_assignment) -> rooms::RoomAssignmentDiagnostics {
+        if (!room_assignment.found()) {
+          throw invalid_argument("Cannot diagnose rooms from an unfound RoomAssignment");
+        }
+        return rooms::diagnose_room_assignment(problem, schedule, room_assignment.rooms_by_section);
+      },
+      "problem"_a,
+      "schedule"_a,
+      "room_assignment"_a,
       nb::call_guard<nb::gil_scoped_release>()
   );
 

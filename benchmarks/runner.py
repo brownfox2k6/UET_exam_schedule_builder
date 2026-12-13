@@ -14,7 +14,7 @@ from typing import Any
 
 import solvers
 from benchmarks.catalog import AlgorithmConfig
-from benchmarks.resume import ResumeState, prepare_resume_state
+from benchmarks.resume import ExpectedResumeConfig, ResumeState, prepare_resume_state
 from benchmarks.store import (
     BenchmarkRecord,
     BenchmarkStore,
@@ -391,18 +391,24 @@ def run_benchmark_suite(
     if resume and target_store is None:
         raise ValueError("resume=True requires output_path or store")
 
-    effective_evaluation_params = (
-        config.evaluation_params
-        if config.evaluation_params is not None
-        else solvers.EvaluationParams()
-    )
     if resume:
         assert target_store is not None
+        reference_plan = prepared_algorithms[0].plan
+        expected_resume_config = ExpectedResumeConfig(
+            base_budget=config.to_budget_dict(),
+            evaluation_params=reference_plan.evaluation_params.to_dict(),
+            room_params=(
+                reference_plan.room_params.to_dict()
+                if reference_plan.room_params is not None
+                else None
+            ),
+            algorithms_by_name={
+                prepared.name: prepared.to_algorithm_dict() for prepared in prepared_algorithms
+            },
+        )
         resume_state = prepare_resume_state(
             target_store,
-            algorithms=algorithms,
-            budget_policy=config,
-            evaluation_params=effective_evaluation_params,
+            expected=expected_resume_config,
         )
     else:
         resume_state = ResumeState(
