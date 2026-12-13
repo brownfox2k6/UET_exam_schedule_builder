@@ -7,7 +7,7 @@ import json
 import math
 import os
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -217,22 +217,23 @@ def _parse_record_line(
 def _verify_resume_compatibility(
     record: BenchmarkRecord,
     *,
-    expected_budget: Mapping[str, Any],
+    expected_budget: Mapping[str, Any] | Callable[[BenchmarkRecord], Mapping[str, Any]],
     expected_evaluation_params: Mapping[str, Any],
     default_evaluation_params: Mapping[str, Any],
     line_number: int,
     output_path: Path,
 ) -> None:
-    for field_name in sorted(set(expected_budget.keys()) | set(record.budget.keys())):
-        if field_name not in expected_budget:
+    resolved_expected_budget = (
+        expected_budget(record) if callable(expected_budget) else expected_budget
+    )
+    for field_name in sorted(set(resolved_expected_budget.keys()) | set(record.budget.keys())):
+        if field_name not in resolved_expected_budget:
             raise ValueError(
                 f"Cannot resume {output_path}: record at line {line_number} has unexpected "
                 f"budget key {field_name!r}={record.budget[field_name]!r}"
             )
-        current_value = expected_budget[field_name]
+        current_value = resolved_expected_budget[field_name]
         existing_value = record.budget.get(field_name)
-        if field_name == "stage_1a_time_fraction" and existing_value is None:
-            continue
         _require_matching_field(
             field_name,
             existing_value,
@@ -315,7 +316,7 @@ class BenchmarkStore:
     def prepare_resume(
         self,
         *,
-        expected_budget: Mapping[str, Any],
+        expected_budget: Mapping[str, Any] | Callable[[BenchmarkRecord], Mapping[str, Any]],
         expected_evaluation_params: Mapping[str, Any],
         default_evaluation_params: Mapping[str, Any] | None = None,
     ) -> ResumeState:

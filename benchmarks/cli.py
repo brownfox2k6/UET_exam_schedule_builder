@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,11 +18,15 @@ from benchmarks.runner import (
     BenchmarkInstance,
     BenchmarkRecord,
     BenchmarkRunConfig,
+    BenchmarkSuiteEvent,
+    RunCompletedEvent,
+    RunStartedEvent,
+    SuiteCompletedEvent,
+    SuitePreparedEvent,
+    SuiteProgressCallback,
     build_standard_algorithms,
-    resolve_git_commit,
-    run_benchmark_run,
+    run_benchmark_suite,
 )
-from benchmarks.store import BenchmarkStore, ResumeState, RunKey
 from benchmarks.synthetic import SyntheticTier, generate_synthetic_instance
 from benchmarks.uet_dataset import evaluate_official_baseline, load_uet_dataset
 
@@ -312,6 +315,66 @@ def _format_run_completion(record: BenchmarkRecord) -> str:
     return summary
 
 
+def _make_cli_progress_callback(
+    *,
+    preset_name: PresetName,
+    output_path: Path,
+    run_config: BenchmarkRunConfig,
+    evaluation_params: solvers.EvaluationParams,
+) -> SuiteProgressCallback:
+    stage_2_label = "on" if run_config.run_stage_2 else "off"
+    cutoff_suffix = (
+        f" | max_penalty_days={evaluation_params.max_penalty_days:g}"
+        if evaluation_params.max_penalty_days is not None
+        else ""
+    )
+    high_load_suffix = (
+        f" | high_load={evaluation_params.high_load_penalty_weight:g}"
+        f"@{evaluation_params.high_load_threshold:g}"
+        if evaluation_params.high_load_penalty_weight > 0.0
+        else ""
+    )
+
+    def handle_progress(event: BenchmarkSuiteEvent) -> None:
+        if isinstance(event, SuitePreparedEvent):
+            if event.resume_state.repaired_truncated_tail:
+                print(
+                    f"Warning: removed truncated trailing JSONL line in {output_path} "
+                    "before resuming.",
+                    file=sys.stderr,
+                )
+            print(
+                f"Preset: {preset_name} | output: {output_path} | "
+                f"time_limit={run_config.stage_1_time_limit}s | stage_2={stage_2_label}"
+                f"{cutoff_suffix}{high_load_suffix} | "
+                f"runs={event.total_pending}/{event.total_planned} (skipped={event.skipped_count})",
+                flush=True,
+            )
+            if event.total_pending == 0:
+                print(
+                    f"All {event.total_planned} planned runs are already complete "
+                    f"in {output_path}.",
+                    flush=True,
+                )
+        elif isinstance(event, RunStartedEvent):
+            print(
+                f"[{event.run_index}/{event.total_pending}] {event.instance_name} | "
+                f"{event.algorithm_name} | seed={event.base_seed} ... ",
+                end="",
+                flush=True,
+            )
+        elif isinstance(event, RunCompletedEvent):
+            print(_format_run_completion(event.record), flush=True)
+        elif isinstance(event, SuiteCompletedEvent) and event.completed_count > 0:
+            print(
+                f"Completed {event.completed_count}/{event.completed_count} runs "
+                f"in {event.elapsed_seconds:.2f}s -> {output_path}",
+                flush=True,
+            )
+
+    return handle_progress
+
+
 def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
     """Parse CLI arguments, execute the selected benchmark runs, and return new records."""
     parser = build_argument_parser()
@@ -336,14 +399,12 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
     stage_1_time_limit = (
         parsed.time_limit if parsed.time_limit is not None else preset.default_time_limit
     )
-    solvers.SearchBudget(time_limit=stage_1_time_limit)
     run_stage_2 = False if parsed.skip_stage2 else preset.default_run_stage_2
     output_path = (
         parsed.output
         if parsed.output is not None
         else DEFAULT_RESULTS_DIRECTORY / f"{preset.name}.jsonl"
     )
-    store = BenchmarkStore(output_path)
 
     evaluation_params = solvers.EvaluationParams(
         max_penalty_days=parsed.max_penalty_days,
@@ -356,96 +417,22 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
         evaluation_params=evaluation_params,
         enforce_single_thread=True,
     )
-
-    resume_state = (
-        store.prepare_resume(
-            expected_budget=run_config.to_budget_dict(
-                stage_1a_time_fraction=stage_1a_time_fraction
-            ),
-            expected_evaluation_params=evaluation_params.to_dict(),
-            default_evaluation_params=solvers.EvaluationParams().to_dict(),
-        )
-        if parsed.resume
-        else ResumeState(
-            completed_keys=frozenset(),
-            existing_record_count=0,
-            repaired_truncated_tail=False,
-        )
-    )
-    if resume_state.repaired_truncated_tail:
-        print(
-            f"Warning: removed truncated trailing JSONL line in {output_path} before resuming.",
-            file=sys.stderr,
-        )
-
     instances = _load_preset_instances(preset, evaluation_params)
-    planned_runs = [
-        (instance, algorithm, seed)
-        for instance in instances
-        for algorithm in algorithms
-        for seed in seeds
-    ]
-    pending_runs = [
-        (instance, algorithm, seed)
-        for instance, algorithm, seed in planned_runs
-        if (instance.name, algorithm.name, seed) not in resume_state.completed_keys
-    ]
 
-    total_planned = len(planned_runs)
-    total_pending = len(pending_runs)
-    skipped_count = total_planned - total_pending
-    stage_2_label = "on" if run_stage_2 else "off"
-    cutoff_suffix = (
-        f" | max_penalty_days={evaluation_params.max_penalty_days:g}"
-        if evaluation_params.max_penalty_days is not None
-        else ""
-    )
-    high_load_suffix = (
-        f" | high_load={evaluation_params.high_load_penalty_weight:g}"
-        f"@{evaluation_params.high_load_threshold:g}"
-        if evaluation_params.high_load_penalty_weight > 0.0
-        else ""
-    )
-    print(
-        f"Preset: {preset.name} | output: {output_path} | "
-        f"time_limit={run_config.stage_1_time_limit}s | stage_2={stage_2_label}"
-        f"{cutoff_suffix}{high_load_suffix} | "
-        f"runs={total_pending}/{total_planned} (skipped={skipped_count})",
-        flush=True,
-    )
-    if total_pending == 0:
-        print(
-            f"All {total_planned} planned runs are already complete in {output_path}.",
-            flush=True,
-        )
-        return []
-
-    commit_sha = resolve_git_commit()
-    suite_start_time = time.monotonic()
-    executed_records: list[BenchmarkRecord] = []
-    for run_index, (instance, algorithm, seed) in enumerate(pending_runs, start=1):
-        print(
-            f"[{run_index}/{total_pending}] {instance.name} | {algorithm.name} | seed={seed} ... ",
-            end="",
-            flush=True,
-        )
-        record = run_benchmark_run(
-            instance,
-            algorithm,
-            base_seed=seed,
+    return run_benchmark_suite(
+        instances,
+        algorithms,
+        seeds,
+        run_config=run_config,
+        output_path=output_path,
+        resume=parsed.resume,
+        progress_callback=_make_cli_progress_callback(
+            preset_name=preset.name,
+            output_path=output_path,
             run_config=run_config,
-            store=store,
-            git_commit=commit_sha,
-        )
-        print(_format_run_completion(record), flush=True)
-        executed_records.append(record)
-
-    total_elapsed = time.monotonic() - suite_start_time
-    print(
-        f"Completed {total_pending}/{total_pending} runs in {total_elapsed:.2f}s -> {output_path}",
-        flush=True,
+            evaluation_params=evaluation_params,
+        ),
     )
-    return executed_records
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -462,8 +449,6 @@ __all__ = [
     "BENCHMARK_PRESETS",
     "BenchmarkPreset",
     "PresetName",
-    "ResumeState",
-    "RunKey",
     "build_argument_parser",
     "get_benchmark_preset",
     "main",

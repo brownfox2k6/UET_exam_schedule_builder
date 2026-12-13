@@ -265,7 +265,7 @@ def test_resume_rejects_mismatched_budget_and_mid_file_corruption(tmp_path: Path
             expected_budget=BenchmarkRunConfig(
                 stage_1_time_limit=0.2,
                 run_stage_2=False,
-            ).to_budget_dict(stage_1a_time_fraction=0.5),
+            ).to_budget_dict(stage_1a_time_fraction=None),
             expected_evaluation_params=default_evaluation_params,
             default_evaluation_params=default_evaluation_params,
         )

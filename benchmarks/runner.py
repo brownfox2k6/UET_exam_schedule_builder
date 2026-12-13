@@ -5,7 +5,8 @@ from __future__ import annotations
 import copy
 import math
 import subprocess
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,6 +17,7 @@ from benchmarks.store import (
     DEFAULT_RESULTS_DIRECTORY,
     BenchmarkRecord,
     BenchmarkStore,
+    ResumeState,
     validate_seed,
 )
 from benchmarks.synthetic import SyntheticInstance
@@ -131,6 +133,52 @@ class BenchmarkRunConfig:
             "run_stage_2": self.run_stage_2,
             "enforce_single_thread": self.enforce_single_thread,
         }
+
+
+@dataclass(frozen=True, slots=True)
+class SuitePreparedEvent:
+    """Progress event emitted after resume preparation and pending-run filtering."""
+
+    total_planned: int
+    total_pending: int
+    skipped_count: int
+    resume_state: ResumeState
+
+
+@dataclass(frozen=True, slots=True)
+class RunStartedEvent:
+    """Progress event emitted immediately before executing a single benchmark run."""
+
+    run_index: int
+    total_pending: int
+    instance_name: str
+    algorithm_name: str
+    base_seed: int
+
+
+@dataclass(frozen=True, slots=True)
+class RunCompletedEvent:
+    """Progress event emitted immediately after persisting a single benchmark run."""
+
+    run_index: int
+    total_pending: int
+    record: BenchmarkRecord
+
+
+@dataclass(frozen=True, slots=True)
+class SuiteCompletedEvent:
+    """Progress event emitted when a benchmark suite completes (including zero-run no-ops)."""
+
+    completed_count: int
+    total_planned: int
+    skipped_count: int
+    elapsed_seconds: float
+
+
+BenchmarkSuiteEvent = (
+    SuitePreparedEvent | RunStartedEvent | RunCompletedEvent | SuiteCompletedEvent
+)
+SuiteProgressCallback = Callable[[BenchmarkSuiteEvent], None]
 
 
 def build_standard_algorithms(
@@ -259,7 +307,23 @@ def _requires_time_limit(algorithm: AlgorithmConfig) -> bool:
     return improver.num_iterations is None
 
 
-def _validate_algorithm_config(algorithm: AlgorithmConfig, run_config: BenchmarkRunConfig) -> None:
+def _build_stage_1_budget(stage_1_time_limit: float | None) -> solvers.SearchBudget:
+    if isinstance(stage_1_time_limit, bool):
+        raise ValueError(
+            f"Invalid stage_1_time_limit={stage_1_time_limit!r}: "
+            "must be a positive finite number or None"
+        )
+    try:
+        return solvers.SearchBudget(time_limit=stage_1_time_limit)
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"Invalid stage_1_time_limit={stage_1_time_limit!r}: {error}") from error
+
+
+def _validate_algorithm_config(
+    algorithm: AlgorithmConfig,
+    run_config: BenchmarkRunConfig,
+    slot_budget: solvers.SearchBudget,
+) -> None:
     if not isinstance(algorithm.name, str) or not algorithm.name.strip():
         raise ValueError("algorithm.name must be a non-empty string")
     if not isinstance(algorithm.constructor, get_args(solvers.SlotConstructorConfig)):
@@ -274,13 +338,14 @@ def _validate_algorithm_config(algorithm: AlgorithmConfig, run_config: Benchmark
             "algorithm.improver must be a Stage-1b improver config or None, "
             f"got {type(algorithm.improver).__name__}"
         )
+    has_time_limit = slot_budget.time_limit is not None
     validate_split_stage_1_budget(
         stage_1a_time_fraction=algorithm.stage_1a_time_fraction,
         has_improver=algorithm.improver is not None,
         has_improver_budget=False,
-        has_time_limit=run_config.stage_1_time_limit is not None,
+        has_time_limit=has_time_limit,
     )
-    if run_config.stage_1_time_limit is None and _requires_time_limit(algorithm):
+    if not has_time_limit and _requires_time_limit(algorithm):
         raise ValueError(
             f"Algorithm {algorithm.name!r} has unbounded iterations and requires a finite "
             "stage_1_time_limit"
@@ -297,18 +362,8 @@ def _validate_algorithm_config(algorithm: AlgorithmConfig, run_config: Benchmark
         )
 
 
-def _validate_run_config(run_config: BenchmarkRunConfig) -> None:
-    if run_config.stage_1_time_limit is not None:
-        limit = run_config.stage_1_time_limit
-        if (
-            isinstance(limit, bool)
-            or not isinstance(limit, (int, float))
-            or not math.isfinite(limit)
-            or limit <= 0.0
-        ):
-            raise ValueError(
-                f"stage_1_time_limit must be a positive finite number or None, got {limit!r}"
-            )
+def _validate_run_config(run_config: BenchmarkRunConfig) -> solvers.SearchBudget:
+    slot_budget = _build_stage_1_budget(run_config.stage_1_time_limit)
     if not isinstance(run_config.run_stage_2, bool):
         raise ValueError(f"run_stage_2 must be a boolean, got {run_config.run_stage_2!r}")
     if not isinstance(run_config.enforce_single_thread, bool):
@@ -326,6 +381,7 @@ def _validate_run_config(run_config: BenchmarkRunConfig) -> None:
             "enforce_single_thread=True; pass enforce_single_thread=False "
             "for parallel scaling experiments"
         )
+    return slot_budget
 
 
 def _verify_feasible_stage_1(
@@ -381,8 +437,8 @@ def run_benchmark_run(
     """Execute one (instance, algorithm, seed) benchmark run, verify it, and optionally persist."""
     validated_seed = validate_seed(base_seed)
     config = run_config if run_config is not None else BenchmarkRunConfig()
-    _validate_run_config(config)
-    _validate_algorithm_config(algorithm, config)
+    slot_budget = _validate_run_config(config)
+    _validate_algorithm_config(algorithm, config, slot_budget)
     target_store = _resolve_target_store(output_path, store)
 
     constructor_snapshot = copy.copy(algorithm.constructor)
@@ -402,7 +458,6 @@ def run_benchmark_run(
         else None
     )
 
-    slot_budget = solvers.SearchBudget(time_limit=config.stage_1_time_limit)
     if config.run_stage_2:
         timetable = solvers.solve_timetable(
             instance.problem,
@@ -464,6 +519,37 @@ def run_benchmark_run(
     return record
 
 
+def _build_expected_budget_resolver(
+    algorithms: Sequence[AlgorithmConfig],
+    run_config: BenchmarkRunConfig,
+) -> Callable[[BenchmarkRecord], Mapping[str, Any]]:
+    algorithms_by_name = {algorithm.name: algorithm for algorithm in algorithms}
+
+    def resolve_expected_budget(record: BenchmarkRecord) -> Mapping[str, Any]:
+        algorithm_name = record.algorithm.get("name")
+        matching_algorithm = (
+            algorithms_by_name.get(algorithm_name)
+            if isinstance(algorithm_name, str)
+            else None
+        )
+        expected_fraction = (
+            matching_algorithm.stage_1a_time_fraction
+            if matching_algorithm is not None
+            else record.algorithm.get("stage_1a_time_fraction")
+        )
+        return run_config.to_budget_dict(stage_1a_time_fraction=expected_fraction)
+
+    return resolve_expected_budget
+
+
+def _emit_progress(
+    progress_callback: SuiteProgressCallback | None,
+    event: BenchmarkSuiteEvent,
+) -> None:
+    if progress_callback is not None:
+        progress_callback(event)
+
+
 def run_benchmark_suite(
     instances: Sequence[BenchmarkInstance],
     algorithms: Sequence[AlgorithmConfig],
@@ -472,8 +558,12 @@ def run_benchmark_suite(
     run_config: BenchmarkRunConfig | None = None,
     output_path: Path | None = None,
     store: BenchmarkStore | None = None,
+    resume: bool = False,
+    progress_callback: SuiteProgressCallback | None = None,
 ) -> list[BenchmarkRecord]:
-    """Run all (instance, algorithm, seed) combinations and persist each record as it finishes."""
+    """Run planned (instance, algorithm, seed) runs with optional --resume and progress events."""
+    if not isinstance(resume, bool):
+        raise ValueError(f"resume must be a boolean, got {resume!r}")
     if not instances:
         raise ValueError("instances must not be empty")
     if not algorithms:
@@ -482,26 +572,112 @@ def run_benchmark_suite(
         raise ValueError("seeds must not be empty")
 
     config = run_config if run_config is not None else BenchmarkRunConfig()
-    _validate_run_config(config)
+    slot_budget = _validate_run_config(config)
     validated_seeds = [validate_seed(seed) for seed in seeds]
     for algorithm in algorithms:
-        _validate_algorithm_config(algorithm, config)
+        _validate_algorithm_config(algorithm, config, slot_budget)
     target_store = _resolve_target_store(output_path, store)
+    if resume and target_store is None:
+        raise ValueError("resume=True requires output_path or store")
+
+    effective_evaluation_params = (
+        config.evaluation_params
+        if config.evaluation_params is not None
+        else solvers.EvaluationParams()
+    )
+    if resume:
+        assert target_store is not None
+        resume_state = target_store.prepare_resume(
+            expected_budget=_build_expected_budget_resolver(algorithms, config),
+            expected_evaluation_params=effective_evaluation_params.to_dict(),
+            default_evaluation_params=solvers.EvaluationParams().to_dict(),
+        )
+    else:
+        resume_state = ResumeState(
+            completed_keys=frozenset(),
+            existing_record_count=0,
+            repaired_truncated_tail=False,
+        )
+
+    planned_runs = [
+        (instance, algorithm, seed)
+        for instance in instances
+        for algorithm in algorithms
+        for seed in validated_seeds
+    ]
+    pending_runs = [
+        (instance, algorithm, seed)
+        for instance, algorithm, seed in planned_runs
+        if (instance.name, algorithm.name, seed) not in resume_state.completed_keys
+    ]
+    total_planned = len(planned_runs)
+    total_pending = len(pending_runs)
+    skipped_count = total_planned - total_pending
+
+    _emit_progress(
+        progress_callback,
+        SuitePreparedEvent(
+            total_planned=total_planned,
+            total_pending=total_pending,
+            skipped_count=skipped_count,
+            resume_state=resume_state,
+        ),
+    )
+
+    if not pending_runs:
+        _emit_progress(
+            progress_callback,
+            SuiteCompletedEvent(
+                completed_count=0,
+                total_planned=total_planned,
+                skipped_count=skipped_count,
+                elapsed_seconds=0.0,
+            ),
+        )
+        return []
 
     commit_sha = resolve_git_commit()
+    suite_start_time = time.monotonic()
     records: list[BenchmarkRecord] = []
-    for instance in instances:
-        for algorithm in algorithms:
-            for seed in validated_seeds:
-                record = run_benchmark_run(
-                    instance,
-                    algorithm,
-                    base_seed=seed,
-                    run_config=config,
-                    store=target_store,
-                    git_commit=commit_sha,
-                )
-                records.append(record)
+    for run_index, (instance, algorithm, seed) in enumerate(pending_runs, start=1):
+        _emit_progress(
+            progress_callback,
+            RunStartedEvent(
+                run_index=run_index,
+                total_pending=total_pending,
+                instance_name=instance.name,
+                algorithm_name=algorithm.name,
+                base_seed=seed,
+            ),
+        )
+        record = run_benchmark_run(
+            instance,
+            algorithm,
+            base_seed=seed,
+            run_config=config,
+            store=target_store,
+            git_commit=commit_sha,
+        )
+        _emit_progress(
+            progress_callback,
+            RunCompletedEvent(
+                run_index=run_index,
+                total_pending=total_pending,
+                record=record,
+            ),
+        )
+        records.append(record)
+
+    total_elapsed = time.monotonic() - suite_start_time
+    _emit_progress(
+        progress_callback,
+        SuiteCompletedEvent(
+            completed_count=total_pending,
+            total_planned=total_planned,
+            skipped_count=skipped_count,
+            elapsed_seconds=total_elapsed,
+        ),
+    )
     return records
 
 
@@ -512,6 +688,12 @@ __all__ = [
     "BenchmarkInstance",
     "BenchmarkRecord",
     "BenchmarkRunConfig",
+    "BenchmarkSuiteEvent",
+    "RunCompletedEvent",
+    "RunStartedEvent",
+    "SuiteCompletedEvent",
+    "SuitePreparedEvent",
+    "SuiteProgressCallback",
     "build_standard_algorithms",
     "resolve_git_commit",
     "run_benchmark_run",

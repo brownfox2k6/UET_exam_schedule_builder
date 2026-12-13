@@ -14,6 +14,11 @@ from benchmarks.runner import (
     AlgorithmConfig,
     BenchmarkInstance,
     BenchmarkRunConfig,
+    BenchmarkSuiteEvent,
+    RunCompletedEvent,
+    RunStartedEvent,
+    SuiteCompletedEvent,
+    SuitePreparedEvent,
     build_standard_algorithms,
     run_benchmark_run,
     run_benchmark_suite,
@@ -451,4 +456,369 @@ def test_single_thread_policy_and_parameter_validation(tmp_path: Path):
             run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
             output_path=tmp_path / "ambiguous.jsonl",
             store=direct_store,
+        )
+
+
+def test_run_benchmark_suite_emits_progress_events_on_fresh_run(tmp_path: Path):
+    instance, _planted = _make_small_fixture_bundle(seed=21)
+    output_path = tmp_path / "fresh_events.jsonl"
+    algorithms = [
+        AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction()),
+        AlgorithmConfig(
+            name="DSATUR+LS",
+            constructor=solvers.DsaturConstruction(),
+            improver=solvers.LocalSearch(max_improvements=3, patience=10),
+        ),
+    ]
+    events: list[BenchmarkSuiteEvent] = []
+
+    records = run_benchmark_suite(
+        [instance],
+        algorithms,
+        [10, 20],
+        run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
+        output_path=output_path,
+        progress_callback=events.append,
+    )
+
+    assert len(records) == 4
+    assert isinstance(events[0], SuitePreparedEvent)
+    assert events[0].total_planned == 4
+    assert events[0].total_pending == 4
+    assert events[0].skipped_count == 0
+    assert events[0].resume_state.existing_record_count == 0
+    assert events[0].resume_state.repaired_truncated_tail is False
+
+    middle_events = events[1:-1]
+    assert len(middle_events) == 8
+    for index, record in enumerate(records):
+        started = middle_events[2 * index]
+        completed = middle_events[2 * index + 1]
+        assert isinstance(started, RunStartedEvent)
+        assert isinstance(completed, RunCompletedEvent)
+        assert started.run_index == index + 1
+        assert started.total_pending == 4
+        assert started.instance_name == record.instance_name
+        assert started.algorithm_name == record.algorithm["name"]
+        assert started.base_seed == record.base_seed
+        assert completed.run_index == index + 1
+        assert completed.total_pending == 4
+        assert completed.record == record
+
+    assert isinstance(events[-1], SuiteCompletedEvent)
+    assert events[-1].completed_count == 4
+    assert events[-1].total_planned == 4
+    assert events[-1].skipped_count == 0
+    assert events[-1].elapsed_seconds >= 0.0
+
+
+def test_run_benchmark_suite_resume_skips_completed_and_handles_no_op(tmp_path: Path):
+    instance, _planted = _make_small_fixture_bundle(seed=23)
+    output_path = tmp_path / "resume_suite.jsonl"
+    dsatur = AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction())
+    hybrid = AlgorithmConfig(
+        name="ACO+TS",
+        constructor=solvers.AntColonyOptimization(num_iterations=3, num_ants=4, num_workers=1),
+        improver=solvers.TabuSearch(num_iterations=10),
+        stage_1a_time_fraction=0.5,
+    )
+    run_config = BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False)
+
+    initial_records = run_benchmark_suite(
+        [instance],
+        [dsatur],
+        [1],
+        run_config=run_config,
+        output_path=output_path,
+    )
+    assert len(initial_records) == 1
+
+    resumed_events: list[BenchmarkSuiteEvent] = []
+    resumed_records = run_benchmark_suite(
+        [instance],
+        [dsatur, hybrid],
+        [1, 2],
+        run_config=run_config,
+        output_path=output_path,
+        resume=True,
+        progress_callback=resumed_events.append,
+    )
+
+    assert len(resumed_records) == 3
+    assert isinstance(resumed_events[0], SuitePreparedEvent)
+    assert resumed_events[0].total_planned == 4
+    assert resumed_events[0].total_pending == 3
+    assert resumed_events[0].skipped_count == 1
+    assert resumed_events[0].resume_state.existing_record_count == 1
+    assert resumed_events[0].resume_state.repaired_truncated_tail is False
+    assert isinstance(resumed_events[-1], SuiteCompletedEvent)
+    assert resumed_events[-1].completed_count == 3
+    assert resumed_events[-1].skipped_count == 1
+
+    all_records = BenchmarkStore(output_path).load()
+    assert len(all_records) == 4
+    assert all_records[0] == initial_records[0]
+    actual_keys = {
+        (record.instance_name, record.algorithm["name"], record.base_seed)
+        for record in all_records
+    }
+    assert actual_keys == {
+        ("fixture_small", "DSATUR", 1),
+        ("fixture_small", "DSATUR", 2),
+        ("fixture_small", "ACO+TS", 1),
+        ("fixture_small", "ACO+TS", 2),
+    }
+
+    no_op_events: list[BenchmarkSuiteEvent] = []
+    no_op_records = run_benchmark_suite(
+        [instance],
+        [dsatur, hybrid],
+        [1, 2],
+        run_config=run_config,
+        output_path=output_path,
+        resume=True,
+        progress_callback=no_op_events.append,
+    )
+    assert no_op_records == []
+    assert len(no_op_events) == 2
+    assert isinstance(no_op_events[0], SuitePreparedEvent)
+    assert no_op_events[0].total_pending == 0
+    assert no_op_events[0].skipped_count == 4
+    assert isinstance(no_op_events[1], SuiteCompletedEvent)
+    assert no_op_events[1].completed_count == 0
+    assert no_op_events[1].elapsed_seconds == 0.0
+
+
+def test_run_benchmark_suite_resume_repairs_crash_tail(tmp_path: Path):
+    instance, _planted = _make_small_fixture_bundle(seed=29)
+    output_path = tmp_path / "crash_tail.jsonl"
+    algorithms = [
+        AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction()),
+        AlgorithmConfig(
+            name="DSATUR+LS",
+            constructor=solvers.DsaturConstruction(),
+            improver=solvers.LocalSearch(max_improvements=3, patience=10),
+        ),
+    ]
+    run_config = BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False)
+
+    initial_records = run_benchmark_suite(
+        [instance],
+        [algorithms[0]],
+        [1],
+        run_config=run_config,
+        output_path=output_path,
+    )
+    with output_path.open("a", encoding="utf-8") as handle:
+        handle.write('{"instance_name": "fixture_small", "partial": ')
+
+    events: list[BenchmarkSuiteEvent] = []
+    resumed_records = run_benchmark_suite(
+        [instance],
+        algorithms,
+        [1, 2],
+        run_config=run_config,
+        output_path=output_path,
+        resume=True,
+        progress_callback=events.append,
+    )
+
+    assert len(resumed_records) == 3
+    assert isinstance(events[0], SuitePreparedEvent)
+    assert events[0].resume_state.repaired_truncated_tail is True
+    assert events[0].resume_state.existing_record_count == 1
+    assert events[0].skipped_count == 1
+    assert BenchmarkStore(output_path).load() == [*initial_records, *resumed_records]
+
+
+def test_run_benchmark_suite_resume_rejects_two_way_config_mismatches(tmp_path: Path):
+    instance, _planted = _make_small_fixture_bundle(seed=31)
+    dsatur = AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction())
+    hybrid_half = AlgorithmConfig(
+        name="ACO+TS",
+        constructor=solvers.AntColonyOptimization(num_iterations=3, num_ants=4, num_workers=1),
+        improver=solvers.TabuSearch(num_iterations=10),
+        stage_1a_time_fraction=0.5,
+    )
+    hybrid_unsplit = AlgorithmConfig(
+        name="ACO+TS",
+        constructor=solvers.AntColonyOptimization(num_iterations=3, num_ants=4, num_workers=1),
+        improver=solvers.TabuSearch(num_iterations=10),
+        stage_1a_time_fraction=None,
+    )
+    hybrid_other_split = AlgorithmConfig(
+        name="ACO+TS",
+        constructor=solvers.AntColonyOptimization(num_iterations=3, num_ants=4, num_workers=1),
+        improver=solvers.TabuSearch(num_iterations=10),
+        stage_1a_time_fraction=0.35,
+    )
+
+    # 1. stage_1_time_limit & run_stage_2 two-way rejection
+    stage1_only_path = tmp_path / "stage1_only.jsonl"
+    run_benchmark_suite(
+        [instance],
+        [dsatur],
+        [1],
+        run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
+        output_path=stage1_only_path,
+    )
+    with pytest.raises(ValueError, match="stage_1_time_limit"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=BenchmarkRunConfig(stage_1_time_limit=2.0, run_stage_2=False),
+            output_path=stage1_only_path,
+            resume=True,
+        )
+    with pytest.raises(ValueError, match="run_stage_2"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=True),
+            output_path=stage1_only_path,
+            resume=True,
+        )
+
+    longer_limit_path = tmp_path / "longer_limit.jsonl"
+    run_benchmark_suite(
+        [instance],
+        [dsatur],
+        [1],
+        run_config=BenchmarkRunConfig(stage_1_time_limit=2.0, run_stage_2=False),
+        output_path=longer_limit_path,
+    )
+    with pytest.raises(ValueError, match="stage_1_time_limit"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
+            output_path=longer_limit_path,
+            resume=True,
+        )
+
+    stage2_path = tmp_path / "stage2.jsonl"
+    run_benchmark_suite(
+        [instance],
+        [dsatur],
+        [1],
+        run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=True),
+        output_path=stage2_path,
+    )
+    with pytest.raises(ValueError, match="run_stage_2"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
+            output_path=stage2_path,
+            resume=True,
+        )
+
+    # 2. stage_1a_time_fraction two-way rejection (0.5 <-> None and 0.5 -> 0.35)
+    split_path = tmp_path / "split.jsonl"
+    run_benchmark_suite(
+        [instance],
+        [hybrid_half],
+        [1],
+        run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
+        output_path=split_path,
+    )
+    with pytest.raises(ValueError, match="stage_1a_time_fraction"):
+        run_benchmark_suite(
+            [instance],
+            [hybrid_unsplit],
+            [1, 2],
+            run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
+            output_path=split_path,
+            resume=True,
+        )
+    with pytest.raises(ValueError, match="stage_1a_time_fraction"):
+        run_benchmark_suite(
+            [instance],
+            [hybrid_other_split],
+            [1, 2],
+            run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
+            output_path=split_path,
+            resume=True,
+        )
+
+    unsplit_path = tmp_path / "unsplit.jsonl"
+    run_benchmark_suite(
+        [instance],
+        [hybrid_unsplit],
+        [1],
+        run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
+        output_path=unsplit_path,
+    )
+    with pytest.raises(ValueError, match="stage_1a_time_fraction"):
+        run_benchmark_suite(
+            [instance],
+            [hybrid_half],
+            [1, 2],
+            run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
+            output_path=unsplit_path,
+            resume=True,
+        )
+
+    # 3. evaluation_params two-way rejection (None <-> 4.5)
+    evaluation_default_path = tmp_path / "evaluation_default.jsonl"
+    run_benchmark_suite(
+        [instance],
+        [dsatur],
+        [1],
+        run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
+        output_path=evaluation_default_path,
+    )
+    with pytest.raises(ValueError, match="max_penalty_days"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=BenchmarkRunConfig(
+                stage_1_time_limit=1.0,
+                run_stage_2=False,
+                evaluation_params=solvers.EvaluationParams(max_penalty_days=4.5),
+            ),
+            output_path=evaluation_default_path,
+            resume=True,
+        )
+
+    evaluation_cutoff_path = tmp_path / "evaluation_cutoff.jsonl"
+    run_benchmark_suite(
+        [instance],
+        [dsatur],
+        [1],
+        run_config=BenchmarkRunConfig(
+            stage_1_time_limit=1.0,
+            run_stage_2=False,
+            evaluation_params=solvers.EvaluationParams(max_penalty_days=4.5),
+        ),
+        output_path=evaluation_cutoff_path,
+    )
+    with pytest.raises(ValueError, match="max_penalty_days"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
+            output_path=evaluation_cutoff_path,
+            resume=True,
+        )
+
+
+def test_run_benchmark_suite_validates_resume_destination_and_bool_time_limit():
+    instance, _planted = _make_small_fixture_bundle(seed=37)
+    dsatur = AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction())
+
+    with pytest.raises(ValueError, match="resume=True requires output_path or store"):
+        run_benchmark_suite([instance], [dsatur], [1], resume=True)
+
+    with pytest.raises(ValueError, match="stage_1_time_limit"):
+        run_benchmark_run(
+            instance,
+            dsatur,
+            run_config=BenchmarkRunConfig(stage_1_time_limit=True, run_stage_2=False),
         )

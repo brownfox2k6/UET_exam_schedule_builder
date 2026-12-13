@@ -77,7 +77,7 @@ def test_prepare_resume_handles_missing_and_empty_files(tmp_path: Path):
         "stage_1_time_limit": 10.0,
         "run_stage_2": False,
         "enforce_single_thread": True,
-        "stage_1a_time_fraction": 0.5,
+        "stage_1a_time_fraction": None,
     }
     missing_store = BenchmarkStore(tmp_path / "missing.jsonl")
     missing_state = missing_store.prepare_resume(
@@ -113,7 +113,7 @@ def test_prepare_resume_atomically_repairs_truncated_tail_and_missing_newline(tm
         "stage_1_time_limit": 10.0,
         "run_stage_2": False,
         "enforce_single_thread": True,
-        "stage_1a_time_fraction": 0.5,
+        "stage_1a_time_fraction": None,
     }
     resume_state = store.prepare_resume(
         expected_budget=expected_budget,
@@ -167,7 +167,7 @@ def test_prepare_resume_structural_checks_cover_future_fields_and_legacy_records
         "stage_1_time_limit": 10.0,
         "run_stage_2": False,
         "enforce_single_thread": True,
-        "stage_1a_time_fraction": 0.5,
+        "stage_1a_time_fraction": None,
     }
     state = store.prepare_resume(
         expected_budget=expected_budget,
@@ -316,6 +316,61 @@ def test_prepare_resume_rejects_unexpected_obsolete_or_renamed_keys_in_existing_
     with pytest.raises(ValueError, match="unexpected evaluation_params key 'renamed_weight'"):
         obsolete_evaluation_store.prepare_resume(
             expected_budget=expected_budget,
+            expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
+            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
+        )
+
+
+def test_prepare_resume_enforces_two_way_stage_1a_fraction_and_callable_budget(tmp_path: Path):
+    base_budget = {
+        "stage_1_time_limit": 10.0,
+        "stage_1a_time_fraction": None,
+        "run_stage_2": False,
+        "enforce_single_thread": True,
+    }
+    hybrid_budget = {**base_budget, "stage_1a_time_fraction": 0.5}
+
+    non_hybrid_store = BenchmarkStore(tmp_path / "non_hybrid.jsonl")
+    non_hybrid_store.append(_make_record(algorithm_name="DSATUR", budget=base_budget))
+    with pytest.raises(ValueError, match="stage_1a_time_fraction"):
+        non_hybrid_store.prepare_resume(
+            expected_budget=hybrid_budget,
+            expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
+            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
+        )
+
+    hybrid_store = BenchmarkStore(tmp_path / "hybrid.jsonl")
+    hybrid_store.append(_make_record(algorithm_name="ACO+SA", budget=hybrid_budget))
+    with pytest.raises(ValueError, match="stage_1a_time_fraction"):
+        hybrid_store.prepare_resume(
+            expected_budget=base_budget,
+            expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
+            default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
+        )
+
+    mixed_store = BenchmarkStore(tmp_path / "mixed.jsonl")
+    mixed_store.append(_make_record(algorithm_name="DSATUR", base_seed=1, budget=base_budget))
+    mixed_store.append(_make_record(algorithm_name="ACO+SA", base_seed=2, budget=hybrid_budget))
+
+    state = mixed_store.prepare_resume(
+        expected_budget=lambda record: (
+            hybrid_budget if record.algorithm["name"] == "ACO+SA" else base_budget
+        ),
+        expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
+        default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
+    )
+    assert state.existing_record_count == 2
+    assert state.completed_keys == frozenset(
+        {("UET_242_1", "DSATUR", 1), ("UET_242_1", "ACO+SA", 2)}
+    )
+
+    with pytest.raises(ValueError, match="stage_1a_time_fraction"):
+        mixed_store.prepare_resume(
+            expected_budget=lambda record: (
+                {**base_budget, "stage_1a_time_fraction": 0.35}
+                if record.algorithm["name"] == "ACO+SA"
+                else base_budget
+            ),
             expected_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
             default_evaluation_params=_DEFAULT_EVALUATION_PARAMS,
         )
