@@ -3,11 +3,7 @@
 from __future__ import annotations
 
 import argparse
-import json
-import math
-import os
 import sys
-import tempfile
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -27,11 +23,11 @@ from benchmarks.runner import (
     resolve_git_commit,
     run_benchmark_run,
 )
+from benchmarks.store import BenchmarkStore, ResumeState, RunKey
 from benchmarks.synthetic import SyntheticTier, generate_synthetic_instance
 from benchmarks.uet_dataset import evaluate_official_baseline, load_uet_dataset
 
 PresetName = Literal["quick", "uet-242-1", "uet-242-2", "synthetic", "hybrid"]
-RunKey = tuple[str, str, int]
 
 _DEFAULT_BENCHMARK_SEEDS: tuple[int, ...] = (42, 43, 44, 45, 46)
 _QUICK_SEEDS: tuple[int, ...] = (42, 43)
@@ -130,15 +126,6 @@ BENCHMARK_PRESETS: Mapping[PresetName, BenchmarkPreset] = MappingProxyType(
 )
 
 
-@dataclass(frozen=True, slots=True)
-class ResumeState:
-    """Summary of completed runs recovered from an existing JSONL output file."""
-
-    completed_keys: frozenset[RunKey]
-    existing_record_count: int
-    repaired_truncated_tail: bool
-
-
 def get_benchmark_preset(name: PresetName) -> BenchmarkPreset:
     """Return the predefined BenchmarkPreset for a named experiment preset."""
     if name not in BENCHMARK_PRESETS:
@@ -203,59 +190,6 @@ def _select_algorithms(
     return tuple(deduplicated)
 
 
-def _validate_positive_time_limit(time_limit: float) -> float:
-    if isinstance(time_limit, bool) or not math.isfinite(time_limit) or time_limit <= 0.0:
-        raise ValueError(f"--time-limit must be a positive finite number, got {time_limit!r}")
-    return float(time_limit)
-
-
-def _validate_optional_positive_days(max_penalty_days: float | None) -> float | None:
-    if max_penalty_days is None:
-        return None
-    if (
-        isinstance(max_penalty_days, bool)
-        or not math.isfinite(max_penalty_days)
-        or max_penalty_days <= 0.0
-    ):
-        raise ValueError(
-            f"--max-penalty-days must be a positive finite number, got {max_penalty_days!r}"
-        )
-    return float(max_penalty_days)
-
-
-def _validate_non_negative_weight(weight: float) -> float:
-    if isinstance(weight, bool) or not math.isfinite(weight) or weight < 0.0:
-        raise ValueError(f"--high-load-weight must be a finite non-negative number, got {weight!r}")
-    return float(weight)
-
-
-def _validate_high_load_threshold(threshold: float) -> float:
-    if isinstance(threshold, bool) or not math.isfinite(threshold) or not (0.0 <= threshold < 1.0):
-        raise ValueError(
-            f"--high-load-threshold must be finite and in [0.0, 1.0), got {threshold!r}"
-        )
-    return float(threshold)
-
-
-def _atomic_write_text(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    file_descriptor, temp_name = tempfile.mkstemp(
-        dir=path.parent,
-        prefix=f".{path.name}.",
-        suffix=".tmp",
-    )
-    temp_path = Path(temp_name)
-    try:
-        with os.fdopen(file_descriptor, "w", encoding="utf-8") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp_path, path)
-    except BaseException:
-        temp_path.unlink(missing_ok=True)
-        raise
-
-
 def _load_preset_instances(
     preset: BenchmarkPreset,
     evaluation_params: solvers.EvaluationParams,
@@ -271,114 +205,6 @@ def _load_preset_instances(
     return tuple(instances)
 
 
-def _floats_match(left: float | None, right: float | None) -> bool:
-    if left is None or right is None:
-        return left is right
-    return math.isclose(float(left), float(right), rel_tol=1e-9, abs_tol=1e-9)
-
-
-def _require_matching_float_field(
-    field_name: str,
-    existing_value: float | None,
-    current_value: float | None,
-    *,
-    line_number: int,
-    output_path: Path,
-) -> None:
-    if not _floats_match(existing_value, current_value):
-        raise ValueError(
-            f"Cannot resume {output_path}: record at line {line_number} used "
-            f"{field_name}={existing_value!r}, but current run uses {current_value!r}"
-        )
-
-
-def _verify_resume_compatibility(
-    record: BenchmarkRecord,
-    run_config: BenchmarkRunConfig,
-    *,
-    stage_1a_time_fraction: float,
-    line_number: int,
-    output_path: Path,
-) -> None:
-    existing_budget = record.budget
-    existing_limit = existing_budget.get("stage_1_time_limit")
-    if not _floats_match(existing_limit, run_config.stage_1_time_limit):
-        raise ValueError(
-            f"Cannot resume {output_path}: record at line {line_number} used "
-            f"stage_1_time_limit={existing_limit!r}, but current run uses "
-            f"{run_config.stage_1_time_limit!r}"
-        )
-    existing_run_stage_2 = existing_budget.get("run_stage_2")
-    if existing_run_stage_2 != run_config.run_stage_2:
-        raise ValueError(
-            f"Cannot resume {output_path}: record at line {line_number} used "
-            f"run_stage_2={existing_run_stage_2!r}, but current run uses "
-            f"{run_config.run_stage_2!r}"
-        )
-    existing_single_thread = existing_budget.get("enforce_single_thread")
-    if existing_single_thread != run_config.enforce_single_thread:
-        raise ValueError(
-            f"Cannot resume {output_path}: record at line {line_number} used "
-            f"enforce_single_thread={existing_single_thread!r}, but current run uses "
-            f"{run_config.enforce_single_thread!r}"
-        )
-    existing_fraction = existing_budget.get("stage_1a_time_fraction")
-    if existing_fraction is not None and not _floats_match(
-        existing_fraction, stage_1a_time_fraction
-    ):
-        raise ValueError(
-            f"Cannot resume {output_path}: record at line {line_number} used "
-            f"stage_1a_time_fraction={existing_fraction!r}, but current run uses "
-            f"{stage_1a_time_fraction!r}"
-        )
-    default_evaluation_params = solvers.EvaluationParams()
-    active_evaluation_params = (
-        run_config.evaluation_params
-        if run_config.evaluation_params is not None
-        else default_evaluation_params
-    )
-    existing_evaluation_params = record.evaluation_params
-    existing_decay_base = existing_evaluation_params.get("penalty_decay_base")
-    if existing_decay_base is not None:
-        _require_matching_float_field(
-            "penalty_decay_base",
-            existing_decay_base,
-            active_evaluation_params.penalty_decay_base,
-            line_number=line_number,
-            output_path=output_path,
-        )
-    _require_matching_float_field(
-        "max_penalty_days",
-        existing_evaluation_params.get("max_penalty_days"),
-        active_evaluation_params.max_penalty_days,
-        line_number=line_number,
-        output_path=output_path,
-    )
-    existing_load_weight = existing_evaluation_params.get(
-        "high_load_penalty_weight", default_evaluation_params.high_load_penalty_weight
-    )
-    _require_matching_float_field(
-        "high_load_penalty_weight",
-        existing_load_weight,
-        active_evaluation_params.high_load_penalty_weight,
-        line_number=line_number,
-        output_path=output_path,
-    )
-    if active_evaluation_params.high_load_penalty_weight > 0.0 or (
-        existing_load_weight is not None and float(existing_load_weight) > 0.0
-    ):
-        existing_threshold = existing_evaluation_params.get(
-            "high_load_threshold", default_evaluation_params.high_load_threshold
-        )
-        _require_matching_float_field(
-            "high_load_threshold",
-            existing_threshold,
-            active_evaluation_params.high_load_threshold,
-            line_number=line_number,
-            output_path=output_path,
-        )
-
-
 def prepare_resume_state(
     output_path: Path,
     run_config: BenchmarkRunConfig,
@@ -386,74 +212,17 @@ def prepare_resume_state(
     stage_1a_time_fraction: float = DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
 ) -> ResumeState:
     """Inspect an existing JSONL file for --resume, atomically repairing a truncated tail."""
-    if output_path.exists() and output_path.is_dir():
-        raise ValueError(f"--output must be a file path, got directory {output_path}")
-    if not output_path.exists():
-        return ResumeState(
-            completed_keys=frozenset(),
-            existing_record_count=0,
-            repaired_truncated_tail=False,
-        )
-
-    raw_text = output_path.read_text(encoding="utf-8")
-    raw_lines = raw_text.splitlines(keepends=True)
-    non_empty_indices = [index for index, line in enumerate(raw_lines) if line.strip()]
-    if not non_empty_indices:
-        return ResumeState(
-            completed_keys=frozenset(),
-            existing_record_count=0,
-            repaired_truncated_tail=False,
-        )
-
-    last_non_empty_index = non_empty_indices[-1]
-    valid_records: list[BenchmarkRecord] = []
-    valid_lines: list[str] = []
-    repaired_truncated_tail = False
-
-    for index, raw_line in enumerate(raw_lines):
-        stripped = raw_line.strip()
-        if not stripped:
-            continue
-        line_number = index + 1
-        try:
-            parsed = json.loads(stripped)
-            if not isinstance(parsed, Mapping):
-                raise ValueError(f"Expected JSON object at {output_path}:{line_number}")
-            record = BenchmarkRecord.from_dict(parsed)
-        except (json.JSONDecodeError, ValueError) as error:
-            if index == last_non_empty_index:
-                repaired_truncated_tail = True
-                break
-            raise ValueError(
-                f"Corrupt non-final JSONL record at {output_path}:{line_number}: {error}"
-            ) from error
-
-        _verify_resume_compatibility(
-            record,
-            run_config,
-            stage_1a_time_fraction=stage_1a_time_fraction,
-            line_number=line_number,
-            output_path=output_path,
-        )
-        valid_records.append(record)
-        valid_lines.append(raw_line if raw_line.endswith("\n") else raw_line + "\n")
-
-    if repaired_truncated_tail or (
-        valid_lines and not raw_lines[last_non_empty_index].endswith("\n")
-    ):
-        _atomic_write_text(output_path, "".join(valid_lines))
-
-    completed_keys: set[RunKey] = set()
-    for record in valid_records:
-        algorithm_name = record.algorithm.get("name")
-        if not isinstance(algorithm_name, str):
-            raise ValueError(f"Existing record in {output_path} is missing algorithm.name")
-        completed_keys.add((record.instance_name, algorithm_name, record.base_seed))
-
-    return ResumeState(
-        completed_keys=frozenset(completed_keys),
-        existing_record_count=len(valid_records),
-        repaired_truncated_tail=repaired_truncated_tail,
+    default_evaluation_params = solvers.EvaluationParams()
+    active_evaluation_params = (
+        run_config.evaluation_params
+        if run_config.evaluation_params is not None
+        else default_evaluation_params
+    )
+    expected_budget = run_config.to_budget_dict(stage_1a_time_fraction=stage_1a_time_fraction)
+    return BenchmarkStore(output_path).prepare_resume(
+        expected_budget=expected_budget,
+        expected_evaluation_params=active_evaluation_params.to_dict(),
+        default_evaluation_params=default_evaluation_params.to_dict(),
     )
 
 
@@ -585,28 +354,25 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
         stage_1a_time_fraction=stage_1a_time_fraction,
     )
     seeds = _parse_seed_tokens(parsed.seeds) if parsed.seeds is not None else preset.default_seeds
-    stage_1_time_limit = _validate_positive_time_limit(
+    stage_1_time_limit = (
         parsed.time_limit if parsed.time_limit is not None else preset.default_time_limit
     )
+    solvers.SearchBudget(time_limit=stage_1_time_limit)
     run_stage_2 = False if parsed.skip_stage2 else preset.default_run_stage_2
     output_path = (
         parsed.output
         if parsed.output is not None
         else DEFAULT_RESULTS_DIRECTORY / f"{preset.name}.jsonl"
     )
-    if output_path.exists() and output_path.is_dir():
-        raise ValueError(f"--output must be a file path, got directory {output_path}")
+    store = BenchmarkStore(output_path)
 
-    max_penalty_days = _validate_optional_positive_days(parsed.max_penalty_days)
-    high_load_weight = _validate_non_negative_weight(parsed.high_load_weight)
-    high_load_threshold = _validate_high_load_threshold(parsed.high_load_threshold)
     evaluation_params = solvers.EvaluationParams(
-        max_penalty_days=max_penalty_days,
-        high_load_penalty_weight=high_load_weight,
-        high_load_threshold=high_load_threshold,
+        max_penalty_days=parsed.max_penalty_days,
+        high_load_penalty_weight=parsed.high_load_weight,
+        high_load_threshold=parsed.high_load_threshold,
     )
     run_config = BenchmarkRunConfig(
-        stage_1_time_limit=stage_1_time_limit,
+        stage_1_time_limit=float(stage_1_time_limit),
         run_stage_2=run_stage_2,
         evaluation_params=evaluation_params,
         enforce_single_thread=True,
@@ -614,7 +380,7 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
 
     resume_state = (
         prepare_resume_state(
-            output_path,
+            store.path,
             run_config,
             stage_1a_time_fraction=stage_1a_time_fraction,
         )
@@ -649,16 +415,19 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
     skipped_count = total_planned - total_pending
     stage_2_label = "on" if run_stage_2 else "off"
     cutoff_suffix = (
-        f" | max_penalty_days={max_penalty_days:g}" if max_penalty_days is not None else ""
+        f" | max_penalty_days={evaluation_params.max_penalty_days:g}"
+        if evaluation_params.max_penalty_days is not None
+        else ""
     )
     high_load_suffix = (
-        f" | high_load={high_load_weight:g}@{high_load_threshold:g}"
-        if high_load_weight > 0.0
+        f" | high_load={evaluation_params.high_load_penalty_weight:g}"
+        f"@{evaluation_params.high_load_threshold:g}"
+        if evaluation_params.high_load_penalty_weight > 0.0
         else ""
     )
     print(
         f"Preset: {preset.name} | output: {output_path} | "
-        f"time_limit={stage_1_time_limit}s | stage_2={stage_2_label}"
+        f"time_limit={run_config.stage_1_time_limit}s | stage_2={stage_2_label}"
         f"{cutoff_suffix}{high_load_suffix} | "
         f"runs={total_pending}/{total_planned} (skipped={skipped_count})",
         flush=True,
@@ -684,7 +453,7 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
             algorithm,
             base_seed=seed,
             run_config=run_config,
-            output_path=output_path,
+            output_path=store.path,
             git_commit=commit_sha,
         )
         print(_format_run_completion(record), flush=True)
@@ -706,3 +475,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Error: {error}", file=sys.stderr)
         return 2
     return 0
+
+
+__all__ = [
+    "BENCHMARK_PRESETS",
+    "BenchmarkPreset",
+    "PresetName",
+    "ResumeState",
+    "RunKey",
+    "build_argument_parser",
+    "get_benchmark_preset",
+    "main",
+    "prepare_resume_state",
+    "run_cli",
+]

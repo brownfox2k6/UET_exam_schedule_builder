@@ -306,7 +306,7 @@ def test_cli_validation_errors_return_nonzero_exit_code(
         ]
     )
     assert bad_time_code == 2
-    assert "--time-limit" in capsys.readouterr().err
+    assert "time_limit" in capsys.readouterr().err
 
     directory_output_code = main(
         [
@@ -330,7 +330,7 @@ def test_cli_validation_errors_return_nonzero_exit_code(
         ]
     )
     assert bad_cutoff_code == 2
-    assert "--max-penalty-days" in capsys.readouterr().err
+    assert "max_penalty_days" in capsys.readouterr().err
 
     bad_weight_code = main(
         [
@@ -343,7 +343,7 @@ def test_cli_validation_errors_return_nonzero_exit_code(
         ]
     )
     assert bad_weight_code == 2
-    assert "--high-load-weight" in capsys.readouterr().err
+    assert "high_load_penalty_weight" in capsys.readouterr().err
 
     bad_threshold_code = main(
         [
@@ -356,7 +356,7 @@ def test_cli_validation_errors_return_nonzero_exit_code(
         ]
     )
     assert bad_threshold_code == 2
-    assert "--high-load-threshold" in capsys.readouterr().err
+    assert "high_load_threshold" in capsys.readouterr().err
 
 
 def test_cli_max_penalty_days_flag_banner_serialization_and_resume_guard(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import json
 import math
 import subprocess
 from collections.abc import Mapping, Sequence
@@ -13,30 +12,21 @@ from pathlib import Path
 from typing import Any, get_args
 
 import solvers
+from benchmarks.store import (
+    DEFAULT_RESULTS_DIRECTORY,
+    BenchmarkRecord,
+    BenchmarkStore,
+    append_benchmark_record,
+    load_benchmark_records,
+    validate_seed,
+)
 from benchmarks.synthetic import SyntheticInstance
 from benchmarks.uet_dataset import OfficialBaseline, UetDataset
 
-DEFAULT_RESULTS_DIRECTORY = Path("results")
 DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION = 0.5
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 _PENALTY_RELATIVE_TOLERANCE = 1e-9
 _PENALTY_ABSOLUTE_TOLERANCE = 1e-9
-_REQUIRED_RECORD_FIELDS = frozenset(
-    {
-        "git_commit",
-        "timestamp",
-        "instance_name",
-        "dataset_metadata",
-        "baseline",
-        "algorithm",
-        "evaluation_params",
-        "room_params",
-        "base_seed",
-        "budget",
-        "stage_1",
-        "stage_2",
-    }
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,108 +124,14 @@ class BenchmarkRunConfig:
     room_params: solvers.RoomAssignmentParams | None = None
     enforce_single_thread: bool = True
 
-
-def _require_mapping_field(
-    payload: Mapping[str, Any],
-    field_name: str,
-    *,
-    allow_none: bool = False,
-) -> dict[str, Any] | None:
-    value = payload[field_name]
-    if value is None and allow_none:
-        return None
-    if not isinstance(value, Mapping):
-        raise ValueError(f"{field_name} must be a JSON object, got {type(value).__name__}")
-    return copy.deepcopy(dict(value))
-
-
-def _require_string_field(
-    payload: Mapping[str, Any],
-    field_name: str,
-    *,
-    allow_none: bool = False,
-) -> str | None:
-    value = payload[field_name]
-    if value is None and allow_none:
-        return None
-    if not isinstance(value, str):
-        raise ValueError(f"{field_name} must be a string, got {type(value).__name__}")
-    return value
-
-
-@dataclass(frozen=True, slots=True)
-class BenchmarkRecord:
-    """One persisted JSONL record for a completed (instance, algorithm, seed) run."""
-
-    git_commit: str | None
-    timestamp: str
-    instance_name: str
-    dataset_metadata: dict[str, Any]
-    baseline: dict[str, Any] | None
-    algorithm: dict[str, Any]
-    evaluation_params: dict[str, Any]
-    room_params: dict[str, Any] | None
-    base_seed: int
-    budget: dict[str, Any]
-    stage_1: dict[str, Any]
-    stage_2: dict[str, Any] | None
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize this benchmark record into a detached JSON-compatible dictionary."""
+    def to_budget_dict(self, *, stage_1a_time_fraction: float | None = None) -> dict[str, Any]:
+        """Serialize execution budget policy for JSONL persistence and --resume checks."""
         return {
-            "git_commit": self.git_commit,
-            "timestamp": self.timestamp,
-            "instance_name": self.instance_name,
-            "dataset_metadata": copy.deepcopy(self.dataset_metadata),
-            "baseline": copy.deepcopy(self.baseline),
-            "algorithm": copy.deepcopy(self.algorithm),
-            "evaluation_params": copy.deepcopy(self.evaluation_params),
-            "room_params": copy.deepcopy(self.room_params),
-            "base_seed": self.base_seed,
-            "budget": copy.deepcopy(self.budget),
-            "stage_1": copy.deepcopy(self.stage_1),
-            "stage_2": copy.deepcopy(self.stage_2),
+            "stage_1_time_limit": self.stage_1_time_limit,
+            "stage_1a_time_fraction": stage_1a_time_fraction,
+            "run_stage_2": self.run_stage_2,
+            "enforce_single_thread": self.enforce_single_thread,
         }
-
-    @classmethod
-    def from_dict(cls, payload: Mapping[str, Any]) -> BenchmarkRecord:
-        """Reconstruct and validate a BenchmarkRecord from a parsed JSON dictionary."""
-        missing_fields = sorted(_REQUIRED_RECORD_FIELDS - set(payload.keys()))
-        if missing_fields:
-            raise ValueError(f"BenchmarkRecord payload missing required fields: {missing_fields}")
-        base_seed = _validate_seed(payload["base_seed"])
-        git_commit = _require_string_field(payload, "git_commit", allow_none=True)
-        timestamp = _require_string_field(payload, "timestamp")
-        instance_name = _require_string_field(payload, "instance_name")
-        dataset_metadata = _require_mapping_field(payload, "dataset_metadata")
-        baseline = _require_mapping_field(payload, "baseline", allow_none=True)
-        algorithm = _require_mapping_field(payload, "algorithm")
-        evaluation_params = _require_mapping_field(payload, "evaluation_params")
-        room_params = _require_mapping_field(payload, "room_params", allow_none=True)
-        budget = _require_mapping_field(payload, "budget")
-        stage_1 = _require_mapping_field(payload, "stage_1")
-        stage_2 = _require_mapping_field(payload, "stage_2", allow_none=True)
-        assert timestamp is not None
-        assert instance_name is not None
-        assert dataset_metadata is not None
-        assert algorithm is not None
-        assert evaluation_params is not None
-        assert budget is not None
-        assert stage_1 is not None
-        return cls(
-            git_commit=git_commit,
-            timestamp=timestamp,
-            instance_name=instance_name,
-            dataset_metadata=dataset_metadata,
-            baseline=baseline,
-            algorithm=algorithm,
-            evaluation_params=evaluation_params,
-            room_params=room_params,
-            base_seed=base_seed,
-            budget=budget,
-            stage_1=stage_1,
-            stage_2=stage_2,
-        )
 
 
 def build_standard_algorithms(
@@ -348,39 +244,6 @@ def resolve_git_commit(repository_directory: Path | None = None) -> str | None:
         return None
     commit_sha = completed.stdout.strip()
     return commit_sha if commit_sha else None
-
-
-def append_benchmark_record(path: Path, record: BenchmarkRecord) -> None:
-    """Append a single BenchmarkRecord as one strict JSON line to an append-only JSONL file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    serialized = json.dumps(record.to_dict(), allow_nan=False)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(serialized + "\n")
-        handle.flush()
-
-
-def load_benchmark_records(path: Path) -> list[BenchmarkRecord]:
-    """Load all BenchmarkRecord entries from a JSONL file."""
-    records: list[BenchmarkRecord] = []
-    with path.open("r", encoding="utf-8") as handle:
-        for line_number, raw_line in enumerate(handle, start=1):
-            stripped = raw_line.strip()
-            if not stripped:
-                continue
-            try:
-                parsed = json.loads(stripped)
-            except json.JSONDecodeError as error:
-                raise ValueError(f"Invalid JSON at {path}:{line_number}: {error}") from error
-            if not isinstance(parsed, Mapping):
-                raise ValueError(f"Expected JSON object at {path}:{line_number}")
-            records.append(BenchmarkRecord.from_dict(parsed))
-    return records
-
-
-def _validate_seed(seed: Any) -> int:
-    if isinstance(seed, bool) or not isinstance(seed, int):
-        raise ValueError(f"base_seed must be an integer, got {seed!r}")
-    return seed
 
 
 def _validate_time_fraction(fraction: Any) -> float:
@@ -515,7 +378,7 @@ def run_benchmark_run(
     git_commit: str | None = None,
 ) -> BenchmarkRecord:
     """Execute one (instance, algorithm, seed) benchmark run, verify it, and optionally persist."""
-    validated_seed = _validate_seed(base_seed)
+    validated_seed = validate_seed(base_seed)
     config = run_config if run_config is not None else BenchmarkRunConfig()
     _validate_run_config(config)
     _validate_algorithm_config(algorithm, config)
@@ -588,18 +451,13 @@ def run_benchmark_run(
         evaluation_params=evaluation_snapshot.to_dict(),
         room_params=room_snapshot.to_dict() if room_snapshot is not None else None,
         base_seed=validated_seed,
-        budget={
-            "stage_1_time_limit": config.stage_1_time_limit,
-            "stage_1a_time_fraction": algorithm.stage_1a_time_fraction,
-            "run_stage_2": config.run_stage_2,
-            "enforce_single_thread": config.enforce_single_thread,
-        },
+        budget=config.to_budget_dict(stage_1a_time_fraction=algorithm.stage_1a_time_fraction),
         stage_1=slot_result.to_dict(),
         stage_2=room_assignment.to_dict() if room_assignment is not None else None,
     )
 
     if output_path is not None:
-        append_benchmark_record(output_path, record)
+        BenchmarkStore(output_path).append(record)
 
     return record
 
@@ -622,7 +480,7 @@ def run_benchmark_suite(
 
     config = run_config if run_config is not None else BenchmarkRunConfig()
     _validate_run_config(config)
-    validated_seeds = [_validate_seed(seed) for seed in seeds]
+    validated_seeds = [validate_seed(seed) for seed in seeds]
     for algorithm in algorithms:
         _validate_algorithm_config(algorithm, config)
 
@@ -641,3 +499,19 @@ def run_benchmark_suite(
                 )
                 records.append(record)
     return records
+
+
+__all__ = [
+    "DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION",
+    "DEFAULT_RESULTS_DIRECTORY",
+    "AlgorithmConfig",
+    "BenchmarkInstance",
+    "BenchmarkRecord",
+    "BenchmarkRunConfig",
+    "append_benchmark_record",
+    "build_standard_algorithms",
+    "load_benchmark_records",
+    "resolve_git_commit",
+    "run_benchmark_run",
+    "run_benchmark_suite",
+]

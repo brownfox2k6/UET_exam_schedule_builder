@@ -1,10 +1,9 @@
-"""Benchmark dataset adapters, synthetic generators, execution engine, and CLI for CETP."""
+"""Benchmark dataset adapters, synthetic generators, execution engine, store, and CLI for CETP."""
 
 from benchmarks.cli import (
     BENCHMARK_PRESETS,
     BenchmarkPreset,
     PresetName,
-    ResumeState,
     build_argument_parser,
     get_benchmark_preset,
     main,
@@ -13,17 +12,22 @@ from benchmarks.cli import (
 )
 from benchmarks.runner import (
     DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
-    DEFAULT_RESULTS_DIRECTORY,
     AlgorithmConfig,
     BenchmarkInstance,
-    BenchmarkRecord,
     BenchmarkRunConfig,
-    append_benchmark_record,
     build_standard_algorithms,
-    load_benchmark_records,
     resolve_git_commit,
     run_benchmark_run,
     run_benchmark_suite,
+)
+from benchmarks.store import (
+    DEFAULT_RESULTS_DIRECTORY,
+    BenchmarkRecord,
+    BenchmarkStore,
+    ResumeState,
+    RunKey,
+    append_benchmark_record,
+    load_benchmark_records,
 )
 from benchmarks.synthetic import (
     SYNTHETIC_TIERS,
@@ -56,10 +60,12 @@ __all__ = [
     "BenchmarkPreset",
     "BenchmarkRecord",
     "BenchmarkRunConfig",
+    "BenchmarkStore",
     "ExamGrouping",
     "OfficialBaseline",
     "PresetName",
     "ResumeState",
+    "RunKey",
     "SectionRecord",
     "SyntheticGeneratorConfig",
     "SyntheticInstance",
