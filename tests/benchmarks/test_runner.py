@@ -923,7 +923,7 @@ def test_run_benchmark_suite_validates_resume_destination_and_bool_time_limit():
         )
 
 
-def test_run_benchmark_suite_resume_checks_legacy_inactive_threshold_and_corrupt_keys(
+def test_run_benchmark_suite_resume_rejects_missing_mismatched_and_unexpected_keys(
     tmp_path: Path,
 ):
     instance, _planted = _make_small_fixture_bundle(seed=41)
@@ -937,26 +937,36 @@ def test_run_benchmark_suite_resume_checks_legacy_inactive_threshold_and_corrupt
         run_config=run_config,
     )
 
-    # 1. Legacy record omitting penalty_decay_base and using a different inactive
-    # high_load_threshold.
-    legacy_path = tmp_path / "legacy.jsonl"
-    legacy_payload = base_record.to_dict()
-    legacy_payload["evaluation_params"] = {
-        "max_penalty_days": None,
-        "high_load_penalty_weight": 0.0,
-        "high_load_threshold": 0.5,
-    }
-    legacy_path.write_text(json.dumps(legacy_payload) + "\n", encoding="utf-8")
-    resumed = run_benchmark_suite(
-        [instance],
-        [dsatur],
-        [1, 2],
-        run_config=run_config,
-        output_path=legacy_path,
-        resume=True,
+    # 1. Missing evaluation_params keys or mismatched high_load_threshold are rejected strictly.
+    missing_key_path = tmp_path / "missing_key.jsonl"
+    missing_key_payload = base_record.to_dict()
+    missing_key_payload["evaluation_params"].pop("penalty_decay_base")
+    missing_key_path.write_text(json.dumps(missing_key_payload) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="missing evaluation_params key 'penalty_decay_base'"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=run_config,
+            output_path=missing_key_path,
+            resume=True,
+        )
+
+    inactive_threshold_path = tmp_path / "inactive_threshold.jsonl"
+    inactive_threshold_payload = base_record.to_dict()
+    inactive_threshold_payload["evaluation_params"]["high_load_threshold"] = 0.5
+    inactive_threshold_path.write_text(
+        json.dumps(inactive_threshold_payload) + "\n", encoding="utf-8"
     )
-    assert len(resumed) == 1
-    assert resumed[0].base_seed == 2
+    with pytest.raises(ValueError, match="high_load_threshold"):
+        run_benchmark_suite(
+            [instance],
+            [dsatur],
+            [1, 2],
+            run_config=run_config,
+            output_path=inactive_threshold_path,
+            resume=True,
+        )
 
     # 2. Active high_load_threshold mismatch is rejected; bool vs int budget mismatch is rejected.
     active_path = tmp_path / "active_threshold.jsonl"

@@ -28,10 +28,6 @@ class _BudgetPolicy(Protocol):
     def to_budget_dict(self, *, stage_1a_time_fraction: float | None = None) -> dict[str, Any]: ...
 
 
-def _is_positive_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and float(value) > 0.0
-
-
 def _values_match(left: Any, right: Any) -> bool:
     if left is None or right is None:
         return left is right
@@ -71,36 +67,18 @@ def _verify_mapping_matches(
                 f"Cannot resume {output_path}: record at line {entry.line_number} has unexpected "
                 f"{section_name} key {field_name!r}={existing_values[field_name]!r}"
             )
+        if field_name not in existing_values:
+            raise ValueError(
+                f"Cannot resume {output_path}: record at line {entry.line_number} is missing "
+                f"{section_name} key {field_name!r}"
+            )
         _require_matching_field(
             entry,
             field_name,
-            existing_values.get(field_name),
+            existing_values[field_name],
             expected_values[field_name],
             output_path=output_path,
         )
-
-
-def _normalize_existing_evaluation_params(
-    existing_evaluation_params: Mapping[str, Any],
-    *,
-    expected_evaluation_params: Mapping[str, Any],
-    default_evaluation_params: Mapping[str, Any],
-) -> dict[str, Any]:
-    normalized = dict(existing_evaluation_params)
-    active_weight = expected_evaluation_params.get("high_load_penalty_weight", 0.0)
-    existing_weight = existing_evaluation_params.get(
-        "high_load_penalty_weight",
-        default_evaluation_params.get("high_load_penalty_weight", 0.0),
-    )
-    high_load_active = _is_positive_number(active_weight) or _is_positive_number(existing_weight)
-    for field_name, expected_value in expected_evaluation_params.items():
-        if field_name == "penalty_decay_base" and field_name not in normalized:
-            normalized[field_name] = expected_value
-        elif field_name == "high_load_threshold" and not high_load_active:
-            normalized[field_name] = expected_value
-        elif field_name not in normalized:
-            normalized[field_name] = default_evaluation_params.get(field_name)
-    return normalized
 
 
 def _verify_entry_resume_compatibility(
@@ -108,7 +86,6 @@ def _verify_entry_resume_compatibility(
     *,
     expected_budget: Mapping[str, Any],
     expected_evaluation_params: Mapping[str, Any],
-    default_evaluation_params: Mapping[str, Any],
     output_path: Path,
 ) -> None:
     record = entry.record
@@ -119,15 +96,10 @@ def _verify_entry_resume_compatibility(
         expected_values=expected_budget,
         output_path=output_path,
     )
-    normalized_evaluation_params = _normalize_existing_evaluation_params(
-        record.evaluation_params,
-        expected_evaluation_params=expected_evaluation_params,
-        default_evaluation_params=default_evaluation_params,
-    )
     _verify_mapping_matches(
         entry,
         section_name="evaluation_params",
-        existing_values=normalized_evaluation_params,
+        existing_values=record.evaluation_params,
         expected_values=expected_evaluation_params,
         output_path=output_path,
     )
@@ -144,7 +116,6 @@ def prepare_resume_state(
     repair_result = store.load_and_repair_tail()
     algorithms_by_name = {algorithm.name: algorithm for algorithm in algorithms}
     expected_evaluation_params = evaluation_params.to_dict()
-    default_evaluation_params = solvers.EvaluationParams().to_dict()
 
     completed_keys: set[RunKey] = set()
     for entry in repair_result.entries:
@@ -163,7 +134,6 @@ def prepare_resume_state(
             entry,
             expected_budget=expected_budget,
             expected_evaluation_params=expected_evaluation_params,
-            default_evaluation_params=default_evaluation_params,
             output_path=store.path,
         )
         completed_keys.add((record.instance_name, algorithm_name, record.base_seed))
