@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, get_args
@@ -32,6 +33,18 @@ DEFAULT_BASE_SEED = 42
 ProgressCallback = Callable[[int, float, float], bool | None]
 SlotConstructorConfig = DsaturConstruction | AntColonyOptimization
 SlotImproverConfig = LocalSearch | TabuSearch | SimulatedAnnealing | LateAcceptance | GreatDeluge
+
+
+def _validate_stage_1a_time_fraction(fraction: Any) -> float:
+    if (
+        isinstance(fraction, bool)
+        or not isinstance(fraction, (int, float))
+        or not math.isfinite(fraction)
+        or fraction <= 0.0
+        or fraction >= 1.0
+    ):
+        raise ValueError(f"stage_1a_time_fraction must lie in (0.0, 1.0), got {fraction!r}")
+    return float(fraction)
 
 
 def _format_config_type_names(config_union: object) -> str:
@@ -104,6 +117,7 @@ def solve_slots(
     improver: SlotImproverConfig | None = None,
     budget: SearchBudget | None = None,
     improver_budget: SearchBudget | None = None,
+    stage_1a_time_fraction: float | None = None,
     base_seed: int = DEFAULT_BASE_SEED,
     callback: ProgressCallback | None = None,
 ) -> SlotResult:
@@ -123,6 +137,16 @@ def solve_slots(
     if improver is None and improver_budget is not None:
         raise ValueError("improver_budget requires an improver config")
 
+    validated_stage_1a_fraction: float | None = None
+    if stage_1a_time_fraction is not None:
+        validated_stage_1a_fraction = _validate_stage_1a_time_fraction(stage_1a_time_fraction)
+        if improver is None:
+            raise ValueError("stage_1a_time_fraction requires an improver config")
+        if improver_budget is not None:
+            raise ValueError("stage_1a_time_fraction cannot be combined with improver_budget")
+        if budget is None or budget.time_limit is None:
+            raise ValueError("stage_1a_time_fraction requires a finite budget.time_limit")
+
     constructor_snapshot = (
         copy.copy(constructor) if constructor is not None else DsaturConstruction()
     )
@@ -132,6 +156,11 @@ def solve_slots(
     improver_snapshot = copy.copy(improver) if improver is not None else None
     slot_budget = copy.copy(budget) if budget is not None else SearchBudget()
     explicit_improver_budget = copy.copy(improver_budget) if improver_budget is not None else None
+    stage_1a_budget = (
+        SearchBudget(time_limit=slot_budget.time_limit * validated_stage_1a_fraction)
+        if validated_stage_1a_fraction is not None and slot_budget.time_limit is not None
+        else slot_budget
+    )
 
     cancelled = False
 
@@ -159,7 +188,7 @@ def solve_slots(
         problem,
         constructor_snapshot,
         evaluation_snapshot,
-        budget=slot_budget,
+        budget=stage_1a_budget,
         base_seed=base_seed,
         callback=stage_1a_callback,
     )
@@ -199,6 +228,7 @@ def solve_timetable(
     room_params: RoomAssignmentParams | None = None,
     budget: SearchBudget | None = None,
     improver_budget: SearchBudget | None = None,
+    stage_1a_time_fraction: float | None = None,
     base_seed: int = DEFAULT_BASE_SEED,
     callback: ProgressCallback | None = None,
 ) -> TimetableResult:
@@ -211,6 +241,7 @@ def solve_timetable(
         improver=improver,
         budget=budget,
         improver_budget=improver_budget,
+        stage_1a_time_fraction=stage_1a_time_fraction,
         base_seed=base_seed,
         callback=callback,
     )

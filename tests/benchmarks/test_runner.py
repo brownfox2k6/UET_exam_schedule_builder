@@ -207,50 +207,37 @@ def test_repeated_runs_with_same_seed_are_deterministic():
     assert first.stage_2["unused_capacity"] == second.stage_2["unused_capacity"]
 
 
-def test_hybrid_stage_1a_unused_time_rolls_into_stage_1b(monkeypatch: pytest.MonkeyPatch):
+def test_hybrid_stage_1a_time_fraction_forwards_through_solve_slots_seam(
+    monkeypatch: pytest.MonkeyPatch,
+):
     instance, planted = _make_small_fixture_bundle(seed=5)
     planted_penalty = solvers.evaluate_schedule(instance.problem, planted)
-    observed_budgets: dict[str, float | None] = {}
+    captured: dict[str, Any] = {}
 
-    def fake_construct_slots(
+    def fake_solve_slots(
         problem: solvers.ProblemData,
         constructor: Any,
         evaluation_params: solvers.EvaluationParams,
         *,
-        budget: solvers.SearchBudget,
-        base_seed: int,
+        improver: Any = None,
+        budget: solvers.SearchBudget | None = None,
+        stage_1a_time_fraction: float | None = None,
+        base_seed: int = 42,
     ) -> solvers.SlotResult:
-        observed_budgets["stage_1a"] = budget.time_limit
+        del problem, constructor, evaluation_params, improver
+        captured["time_limit"] = budget.time_limit if budget is not None else None
+        captured["stage_1a_time_fraction"] = stage_1a_time_fraction
+        captured["base_seed"] = base_seed
         return solvers.SlotResult(
             schedule=planted,
             penalty=planted_penalty,
-            elapsed_seconds=1.5,
-            iterations=10,
+            elapsed_seconds=2.0,
+            iterations=30,
             stopped_early=False,
             history=[solvers.ProgressPoint(elapsed_seconds=1.0, penalty=planted_penalty)],
         )
 
-    def fake_improve_slots(
-        problem: solvers.ProblemData,
-        schedule: list[int],
-        improver: Any,
-        evaluation_params: solvers.EvaluationParams,
-        *,
-        budget: solvers.SearchBudget,
-        base_seed: int,
-    ) -> solvers.SlotResult:
-        observed_budgets["stage_1b"] = budget.time_limit
-        return solvers.SlotResult(
-            schedule=schedule,
-            penalty=planted_penalty,
-            elapsed_seconds=0.5,
-            iterations=20,
-            stopped_early=False,
-            history=[solvers.ProgressPoint(elapsed_seconds=0.2, penalty=planted_penalty)],
-        )
-
-    monkeypatch.setattr(solvers, "construct_slots", fake_construct_slots)
-    monkeypatch.setattr(solvers, "improve_slots", fake_improve_slots)
+    monkeypatch.setattr(solvers, "solve_slots", fake_solve_slots)
 
     algorithm = AlgorithmConfig(
         name="ACO+TS",
@@ -265,9 +252,9 @@ def test_hybrid_stage_1a_unused_time_rolls_into_stage_1b(monkeypatch: pytest.Mon
         run_config=BenchmarkRunConfig(stage_1_time_limit=10.0, run_stage_2=False),
     )
 
-    assert observed_budgets["stage_1a"] == pytest.approx(4.0)
-    # Stage-1a used 1.5s of its 4.0s cap, so Stage-1b receives 10.0 - 1.5 = 8.5s.
-    assert observed_budgets["stage_1b"] == pytest.approx(8.5)
+    assert captured["time_limit"] == pytest.approx(10.0)
+    assert captured["stage_1a_time_fraction"] == pytest.approx(0.4)
+    assert captured["base_seed"] == 7
     assert record.stage_1["elapsed_seconds"] == pytest.approx(2.0)
     assert record.stage_1["iterations"] == 30
 

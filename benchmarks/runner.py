@@ -478,92 +478,6 @@ def _validate_run_config(run_config: BenchmarkRunConfig) -> None:
         )
 
 
-def _mark_stopped_early(result: solvers.SlotResult) -> solvers.SlotResult:
-    if result.stopped_early:
-        return result
-    return solvers.SlotResult(
-        schedule=result.schedule,
-        penalty=result.penalty,
-        elapsed_seconds=result.elapsed_seconds,
-        iterations=result.iterations,
-        stopped_early=True,
-        history=result.history,
-    )
-
-
-def _merge_slot_results(
-    primary: solvers.SlotResult,
-    improved: solvers.SlotResult,
-) -> solvers.SlotResult:
-    base_elapsed = primary.elapsed_seconds
-    merged_history = list(primary.history)
-    last_penalty = merged_history[-1].penalty if merged_history else primary.penalty
-
-    for point in improved.history:
-        if not merged_history or point.penalty < last_penalty:
-            merged_history.append(
-                solvers.ProgressPoint(
-                    elapsed_seconds=base_elapsed + point.elapsed_seconds,
-                    penalty=point.penalty,
-                )
-            )
-            last_penalty = point.penalty
-
-    return solvers.SlotResult(
-        schedule=improved.schedule,
-        penalty=improved.penalty,
-        elapsed_seconds=base_elapsed + improved.elapsed_seconds,
-        iterations=primary.iterations + improved.iterations,
-        stopped_early=primary.stopped_early or improved.stopped_early,
-        history=merged_history,
-    )
-
-
-def _execute_split_hybrid(
-    problem: solvers.ProblemData,
-    constructor: solvers.SlotConstructorConfig,
-    improver: solvers.SlotImproverConfig,
-    evaluation_params: solvers.EvaluationParams,
-    *,
-    total_time_limit: float,
-    stage_1a_time_fraction: float,
-    room_params: solvers.RoomAssignmentParams | None,
-    base_seed: int,
-) -> tuple[solvers.SlotResult, solvers.RoomAssignment | None]:
-    stage_1a_budget = solvers.SearchBudget(time_limit=total_time_limit * stage_1a_time_fraction)
-    primary = solvers.construct_slots(
-        problem,
-        constructor,
-        evaluation_params,
-        budget=stage_1a_budget,
-        base_seed=base_seed,
-    )
-
-    if primary.found:
-        remaining_time = max(0.0, total_time_limit - primary.elapsed_seconds)
-        if remaining_time <= 0.0:
-            slot_result = _mark_stopped_early(primary)
-        else:
-            improved = solvers.improve_slots(
-                problem,
-                primary.schedule,
-                improver,
-                evaluation_params,
-                budget=solvers.SearchBudget(time_limit=remaining_time),
-                base_seed=base_seed,
-            )
-            slot_result = _merge_slot_results(primary, improved)
-    else:
-        slot_result = primary
-
-    room_assignment = (
-        solvers.assign_rooms(problem, slot_result.schedule, room_params, base_seed=base_seed)
-        if room_params is not None and slot_result.found
-        else None
-    )
-    return slot_result, room_assignment
-
-
 def _verify_feasible_stage_1(
     problem: solvers.ProblemData,
     slot_result: solvers.SlotResult,
@@ -623,45 +537,31 @@ def run_benchmark_run(
         else None
     )
 
-    if (
-        algorithm.stage_1a_time_fraction is not None
-        and improver_snapshot is not None
-        and config.stage_1_time_limit is not None
-    ):
-        slot_result, room_assignment = _execute_split_hybrid(
+    slot_budget = solvers.SearchBudget(time_limit=config.stage_1_time_limit)
+    if config.run_stage_2:
+        timetable = solvers.solve_timetable(
             instance.problem,
             constructor_snapshot,
-            improver_snapshot,
             evaluation_snapshot,
-            total_time_limit=config.stage_1_time_limit,
-            stage_1a_time_fraction=algorithm.stage_1a_time_fraction,
+            improver=improver_snapshot,
             room_params=room_snapshot,
+            budget=slot_budget,
+            stage_1a_time_fraction=algorithm.stage_1a_time_fraction,
             base_seed=validated_seed,
         )
+        slot_result = timetable.slots
+        room_assignment = timetable.rooms
     else:
-        slot_budget = solvers.SearchBudget(time_limit=config.stage_1_time_limit)
-        if config.run_stage_2:
-            timetable = solvers.solve_timetable(
-                instance.problem,
-                constructor_snapshot,
-                evaluation_snapshot,
-                improver=improver_snapshot,
-                room_params=room_snapshot,
-                budget=slot_budget,
-                base_seed=validated_seed,
-            )
-            slot_result = timetable.slots
-            room_assignment = timetable.rooms
-        else:
-            slot_result = solvers.solve_slots(
-                instance.problem,
-                constructor_snapshot,
-                evaluation_snapshot,
-                improver=improver_snapshot,
-                budget=slot_budget,
-                base_seed=validated_seed,
-            )
-            room_assignment = None
+        slot_result = solvers.solve_slots(
+            instance.problem,
+            constructor_snapshot,
+            evaluation_snapshot,
+            improver=improver_snapshot,
+            budget=slot_budget,
+            stage_1a_time_fraction=algorithm.stage_1a_time_fraction,
+            base_seed=validated_seed,
+        )
+        room_assignment = None
 
     _verify_feasible_stage_1(
         instance.problem,

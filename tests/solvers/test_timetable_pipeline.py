@@ -1359,3 +1359,177 @@ def test_timetable_result_to_dict_serializes_found_and_infeasible_results(
     assert infeasible_rooms_dict["rooms"]["found"] is False
     assert infeasible_rooms_dict["rooms"]["status"] == "INFEASIBLE"
     assert json.loads(json.dumps(infeasible_rooms_dict, allow_nan=False)) == infeasible_rooms_dict
+
+
+@pytest.mark.parametrize(
+    "bad_fraction",
+    [0.0, 1.0, -0.25, 1.5, float("nan"), float("inf"), True, "0.5"],
+)
+def test_pipeline_rejects_invalid_stage_1a_time_fraction_values(bad_fraction: Any):
+    exam = make_exam(0, 4, ["R0"], [0])
+    problem = make_problem([exam], [10])
+
+    with pytest.raises(ValueError, match="stage_1a_time_fraction must lie in"):
+        solvers.solve_slots(
+            problem,
+            improver=solvers.TabuSearch(num_iterations=2),
+            budget=solvers.SearchBudget(time_limit=1.0),
+            stage_1a_time_fraction=cast(Any, bad_fraction),
+        )
+
+
+def test_pipeline_validates_stage_1a_time_fraction_combinations():
+    exam = make_exam(0, 4, ["R0"], [0])
+    problem = make_problem([exam], [10])
+
+    with pytest.raises(ValueError, match="stage_1a_time_fraction requires an improver config"):
+        solvers.solve_slots(
+            problem,
+            budget=solvers.SearchBudget(time_limit=1.0),
+            stage_1a_time_fraction=0.5,
+        )
+
+    with pytest.raises(
+        ValueError,
+        match="stage_1a_time_fraction cannot be combined with improver_budget",
+    ):
+        solvers.solve_slots(
+            problem,
+            improver=solvers.TabuSearch(num_iterations=2),
+            budget=solvers.SearchBudget(time_limit=1.0),
+            improver_budget=solvers.SearchBudget(time_limit=0.5),
+            stage_1a_time_fraction=0.5,
+        )
+
+    with pytest.raises(
+        ValueError,
+        match="stage_1a_time_fraction requires a finite budget.time_limit",
+    ):
+        solvers.solve_slots(
+            problem,
+            improver=solvers.TabuSearch(num_iterations=2),
+            budget=solvers.SearchBudget(time_limit=None),
+            stage_1a_time_fraction=0.5,
+        )
+
+    with pytest.raises(
+        ValueError,
+        match="stage_1a_time_fraction requires a finite budget.time_limit",
+    ):
+        solvers.solve_timetable(
+            problem,
+            improver=solvers.TabuSearch(num_iterations=2),
+            stage_1a_time_fraction=0.5,
+        )
+
+
+def test_solve_slots_split_stage_1a_time_fraction_rolls_over_unused_time(monkeypatch):
+    exam = make_exam(0, 4, ["R0"], [0])
+    problem = make_problem([exam], [10])
+    observed_budgets: dict[str, float | None] = {}
+
+    def fake_construct_slots(
+        _problem,
+        _constructor,
+        _evaluation_params,
+        *,
+        budget,
+        base_seed,
+        callback=None,
+    ):
+        del base_seed, callback
+        observed_budgets["stage_1a"] = budget.time_limit
+        return solvers.SlotResult(
+            schedule=[0],
+            penalty=10.0,
+            elapsed_seconds=1.5,
+            iterations=10,
+            stopped_early=False,
+            history=[solvers.ProgressPoint(elapsed_seconds=1.0, penalty=10.0)],
+        )
+
+    def fake_improve_slots(
+        _problem,
+        schedule,
+        _improver,
+        _evaluation_params,
+        *,
+        budget,
+        base_seed,
+        callback=None,
+    ):
+        del base_seed, callback
+        observed_budgets["stage_1b"] = budget.time_limit
+        return solvers.SlotResult(
+            schedule=schedule,
+            penalty=8.0,
+            elapsed_seconds=0.5,
+            iterations=20,
+            stopped_early=False,
+            history=[solvers.ProgressPoint(elapsed_seconds=0.2, penalty=8.0)],
+        )
+
+    monkeypatch.setattr(pipeline, "construct_slots", fake_construct_slots)
+    monkeypatch.setattr(pipeline, "improve_slots", fake_improve_slots)
+
+    result = solvers.solve_slots(
+        problem,
+        solvers.AntColonyOptimization(num_iterations=10, num_workers=1),
+        improver=solvers.TabuSearch(num_iterations=20),
+        budget=solvers.SearchBudget(time_limit=10.0),
+        stage_1a_time_fraction=0.4,
+        base_seed=7,
+    )
+
+    assert observed_budgets["stage_1a"] == pytest.approx(4.0)
+    # Stage-1a used 1.5s of its 4.0s cap, so Stage-1b receives 10.0 - 1.5 = 8.5s.
+    assert observed_budgets["stage_1b"] == pytest.approx(8.5)
+    assert result.elapsed_seconds == pytest.approx(2.0)
+    assert result.iterations == 30
+    assert [point.elapsed_seconds for point in result.history] == pytest.approx([1.0, 1.7])
+    assert [point.penalty for point in result.history] == pytest.approx([10.0, 8.0])
+
+
+def test_solve_timetable_forwards_stage_1a_time_fraction_and_handles_overrun(monkeypatch):
+    exam = make_exam(0, 4, ["R0"], [0])
+    problem = make_problem([exam], [10])
+    observed_stage_1a_limit: list[float | None] = []
+
+    def fake_overrunning_construct(
+        _problem,
+        _constructor,
+        _evaluation_params,
+        *,
+        budget,
+        base_seed,
+        callback=None,
+    ):
+        del base_seed, callback
+        observed_stage_1a_limit.append(budget.time_limit)
+        return solvers.SlotResult(
+            schedule=[0],
+            penalty=10.0,
+            elapsed_seconds=10.2,
+            iterations=3,
+            stopped_early=False,
+            history=[solvers.ProgressPoint(elapsed_seconds=1.0, penalty=10.0)],
+        )
+
+    monkeypatch.setattr(pipeline, "construct_slots", fake_overrunning_construct)
+    monkeypatch.setattr(pipeline, "improve_slots", _fail_improve_slots)
+
+    timetable = solvers.solve_timetable(
+        problem,
+        solvers.AntColonyOptimization(num_iterations=10, num_workers=1),
+        improver=solvers.TabuSearch(num_iterations=20),
+        budget=solvers.SearchBudget(time_limit=10.0),
+        stage_1a_time_fraction=0.4,
+        base_seed=7,
+    )
+
+    assert observed_stage_1a_limit == [pytest.approx(4.0)]
+    assert timetable.slots.found
+    assert timetable.slots.stopped_early
+    assert timetable.slots.iterations == 3
+    assert timetable.rooms is not None
+    assert timetable.rooms.found
