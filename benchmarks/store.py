@@ -141,11 +141,18 @@ class BenchmarkRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class StoredBenchmarkRecord:
+    """One parsed BenchmarkRecord paired with its 1-based JSONL source line number."""
+
+    line_number: int
+    record: BenchmarkRecord
+
+
+@dataclass(frozen=True, slots=True)
 class TailRepairResult:
     """Validated JSONL records recovered from disk after optional trailing-line repair."""
 
-    records: tuple[BenchmarkRecord, ...]
-    line_numbers: tuple[int, ...]
+    entries: tuple[StoredBenchmarkRecord, ...]
     repaired_truncated_tail: bool
 
 
@@ -225,8 +232,7 @@ class BenchmarkStore:
         """Load valid JSONL records, atomically repairing a crashed truncated trailing line."""
         if not self._path.exists():
             return TailRepairResult(
-                records=(),
-                line_numbers=(),
+                entries=(),
                 repaired_truncated_tail=False,
             )
 
@@ -235,14 +241,12 @@ class BenchmarkStore:
         non_empty_indices = [index for index, line in enumerate(raw_lines) if line.strip()]
         if not non_empty_indices:
             return TailRepairResult(
-                records=(),
-                line_numbers=(),
+                entries=(),
                 repaired_truncated_tail=False,
             )
 
         last_non_empty_index = non_empty_indices[-1]
-        valid_records: list[BenchmarkRecord] = []
-        valid_line_numbers: list[int] = []
+        valid_entries: list[StoredBenchmarkRecord] = []
         valid_lines: list[str] = []
         repaired_truncated_tail = False
 
@@ -265,8 +269,7 @@ class BenchmarkStore:
                     f"Corrupt non-final JSONL record at {self._path}:{line_number}: {error}"
                 ) from error
 
-            valid_records.append(record)
-            valid_line_numbers.append(line_number)
+            valid_entries.append(StoredBenchmarkRecord(line_number=line_number, record=record))
             valid_lines.append(raw_line if raw_line.endswith("\n") else raw_line + "\n")
 
         if repaired_truncated_tail or (
@@ -275,8 +278,7 @@ class BenchmarkStore:
             _atomic_write_text(self._path, "".join(valid_lines))
 
         return TailRepairResult(
-            records=tuple(valid_records),
-            line_numbers=tuple(valid_line_numbers),
+            entries=tuple(valid_entries),
             repaired_truncated_tail=repaired_truncated_tail,
         )
 
@@ -285,6 +287,7 @@ __all__ = [
     "DEFAULT_RESULTS_DIRECTORY",
     "BenchmarkRecord",
     "BenchmarkStore",
+    "StoredBenchmarkRecord",
     "TailRepairResult",
     "validate_seed",
 ]

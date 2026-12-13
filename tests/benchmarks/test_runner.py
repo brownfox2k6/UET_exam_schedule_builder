@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -432,6 +432,21 @@ def test_single_thread_policy_and_parameter_validation(tmp_path: Path):
             instance,
             AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction()),
             run_config=BenchmarkRunConfig(stage_1_time_limit=0.0, run_stage_2=False),
+        )
+
+    with pytest.raises(ValueError, match="algorithm.constructor"):
+        run_benchmark_run(
+            instance,
+            AlgorithmConfig(name="MISSING_CONSTRUCTOR", constructor=cast(Any, None)),
+            run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
+        )
+
+    with pytest.raises(ValueError, match="algorithm.constructor"):
+        run_benchmark_suite(
+            [instance],
+            [AlgorithmConfig(name="MISSING_CONSTRUCTOR", constructor=cast(Any, None))],
+            [1],
+            run_config=BenchmarkRunConfig(stage_1_time_limit=1.0, run_stage_2=False),
         )
 
     with pytest.raises(ValueError, match="SearchBudget.time_limit"):

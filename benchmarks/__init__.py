@@ -33,6 +33,7 @@ from benchmarks.store import (
     DEFAULT_RESULTS_DIRECTORY,
     BenchmarkRecord,
     BenchmarkStore,
+    StoredBenchmarkRecord,
     TailRepairResult,
 )
 from benchmarks.synthetic import (
@@ -77,6 +78,7 @@ __all__ = [
     "RunKey",
     "RunStartedEvent",
     "SectionRecord",
+    "StoredBenchmarkRecord",
     "SuiteCompletedEvent",
     "SuitePreparedEvent",
     "SuiteProgressCallback",

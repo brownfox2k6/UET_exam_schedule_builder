@@ -1580,13 +1580,34 @@ def test_prepare_timetable_plan_matches_cpp_stopping_rules(
     improver,
     expected_message: str,
 ):
-    with pytest.raises(ValueError, match=expected_message):
+    with pytest.raises(ValueError, match=expected_message) as plan_error:
         solvers.prepare_timetable_plan(
             constructor,
             improver=improver,
             budget=solvers.SearchBudget(time_limit=None),
             has_callback=False,
         )
+
+    exam = make_exam(0, 4, ["R0"], [0])
+    problem = make_problem([exam], [10])
+    if improver is None:
+        with pytest.raises(ValueError, match=expected_message) as cpp_error:
+            solvers.construct_slots(
+                problem,
+                constructor,
+                solvers.EvaluationParams(),
+                budget=solvers.SearchBudget(time_limit=None),
+            )
+    else:
+        with pytest.raises(ValueError, match=expected_message) as cpp_error:
+            solvers.improve_slots(
+                problem,
+                [0],
+                improver,
+                solvers.EvaluationParams(),
+                budget=solvers.SearchBudget(time_limit=None),
+            )
+    assert str(plan_error.value) == str(cpp_error.value)
 
     plan_with_callback = solvers.prepare_timetable_plan(
         constructor,
@@ -1617,11 +1638,24 @@ def test_prepare_timetable_plan_snapshots_configs_and_permits_zero_improvement_l
     evaluation_params.high_load_penalty_weight = 999.0
     room_params.num_workers = 4
 
+    # Mutating objects returned by plan properties must not mutate the plan's internal snapshots.
+    returned_constructor = plan.constructor
+    assert isinstance(returned_constructor, solvers.DsaturConstruction)
+    returned_constructor.max_retries = 99
+    returned_evaluation = plan.evaluation_params
+    returned_evaluation.high_load_penalty_weight = 500.0
+    returned_room_params = plan.room_params
+    assert returned_room_params is not None
+    returned_room_params.num_workers = 8
+    returned_budget = plan.budget
+    returned_budget.time_limit = 99.0
+
     assert isinstance(plan.constructor, solvers.DsaturConstruction)
     assert plan.constructor.max_retries == 5
     assert plan.evaluation_params.high_load_penalty_weight == 0.0
     assert plan.room_params is not None
     assert plan.room_params.num_workers == 1
+    assert plan.budget.time_limit is None
 
     exam = make_exam(0, 4, ["R0"], [0])
     problem = make_problem([exam], [10])

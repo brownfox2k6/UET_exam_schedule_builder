@@ -220,14 +220,54 @@ def _merge_slot_results(primary: SlotResult, improved: SlotResult) -> SlotResult
 class TimetablePlan:
     """Validated, defensively snapshotted Stage-1 and Stage-2 execution plan."""
 
-    constructor: SlotConstructorConfig
-    evaluation_params: EvaluationParams
-    improver: SlotImproverConfig | None
-    room_params: RoomAssignmentParams | None
-    budget: SearchBudget
-    improver_budget: SearchBudget | None
-    stage_1a_time_fraction: float | None
-    stage_1a_budget: SearchBudget
+    _constructor: SlotConstructorConfig
+    _evaluation_params: EvaluationParams
+    _improver: SlotImproverConfig | None
+    _room_params: RoomAssignmentParams | None
+    _budget: SearchBudget
+    _improver_budget: SearchBudget | None
+    _stage_1a_time_fraction: float | None
+    _stage_1a_budget: SearchBudget
+
+    @property
+    def constructor(self) -> SlotConstructorConfig:
+        """Return a defensive copy of the Stage-1a constructor config."""
+        return copy.copy(self._constructor)
+
+    @property
+    def evaluation_params(self) -> EvaluationParams:
+        """Return a defensive copy of the evaluation parameters."""
+        return copy.copy(self._evaluation_params)
+
+    @property
+    def improver(self) -> SlotImproverConfig | None:
+        """Return a defensive copy of the optional Stage-1b improver config."""
+        return copy.copy(self._improver) if self._improver is not None else None
+
+    @property
+    def room_params(self) -> RoomAssignmentParams | None:
+        """Return a defensive copy of the optional Stage-2 Room Assignment config."""
+        return copy.copy(self._room_params) if self._room_params is not None else None
+
+    @property
+    def budget(self) -> SearchBudget:
+        """Return a defensive copy of the shared Stage-1 search budget."""
+        return copy.copy(self._budget)
+
+    @property
+    def improver_budget(self) -> SearchBudget | None:
+        """Return a defensive copy of the optional explicit Stage-1b search budget."""
+        return copy.copy(self._improver_budget) if self._improver_budget is not None else None
+
+    @property
+    def stage_1a_time_fraction(self) -> float | None:
+        """Return the split Stage-1a time fraction, if configured."""
+        return self._stage_1a_time_fraction
+
+    @property
+    def stage_1a_budget(self) -> SearchBudget:
+        """Return a defensive copy of the resolved Stage-1a search budget."""
+        return copy.copy(self._stage_1a_budget)
 
     def run_slots(
         self,
@@ -240,11 +280,11 @@ class TimetablePlan:
         _validate_callback(callback)
         if callback is None:
             _validate_plan_stopping(
-                self.constructor,
-                self.improver,
-                self.budget,
-                self.improver_budget,
-                self.stage_1a_budget,
+                self._constructor,
+                self._improver,
+                self._budget,
+                self._improver_budget,
+                self._stage_1a_budget,
                 False,
             )
 
@@ -274,18 +314,18 @@ class TimetablePlan:
         stage_1a_callback = make_stage_callback(0, 0.0)
         slot_result = construct_slots(
             problem,
-            self.constructor,
-            self.evaluation_params,
-            budget=self.stage_1a_budget,
+            self._constructor,
+            self._evaluation_params,
+            budget=self._stage_1a_budget,
             base_seed=base_seed,
             callback=stage_1a_callback,
         )
 
-        if slot_result.found and self.improver is not None and not cancelled:
-            if self.improver_budget is not None:
-                stage_improver_budget = self.improver_budget
-            elif self.budget.time_limit is not None:
-                remaining_time = max(0.0, self.budget.time_limit - slot_result.elapsed_seconds)
+        if slot_result.found and self._improver is not None and not cancelled:
+            if self._improver_budget is not None:
+                stage_improver_budget = self._improver_budget
+            elif self._budget.time_limit is not None:
+                remaining_time = max(0.0, self._budget.time_limit - slot_result.elapsed_seconds)
                 if remaining_time <= 0.0:
                     return _mark_stopped_early(slot_result)
                 stage_improver_budget = SearchBudget(time_limit=remaining_time)
@@ -298,8 +338,8 @@ class TimetablePlan:
             improved = improve_slots(
                 problem,
                 slot_result.schedule,
-                self.improver,
-                self.evaluation_params,
+                self._improver,
+                self._evaluation_params,
                 budget=stage_improver_budget,
                 base_seed=base_seed,
                 callback=stage_1b_callback,
@@ -318,8 +358,8 @@ class TimetablePlan:
         """Execute Stage-1 slot search and optional Stage-2 Room Assignment."""
         slot_result = self.run_slots(problem, base_seed=base_seed, callback=callback)
         rooms = (
-            assign_rooms(problem, slot_result.schedule, self.room_params, base_seed=base_seed)
-            if slot_result.found and self.room_params is not None
+            assign_rooms(problem, slot_result.schedule, self._room_params, base_seed=base_seed)
+            if slot_result.found and self._room_params is not None
             else None
         )
         return TimetableResult(slots=slot_result, rooms=rooms)
@@ -409,14 +449,14 @@ def prepare_timetable_plan(
     )
 
     return TimetablePlan(
-        constructor=constructor_snapshot,
-        evaluation_params=evaluation_snapshot,
-        improver=improver_snapshot,
-        room_params=room_snapshot,
-        budget=slot_budget,
-        improver_budget=explicit_improver_budget,
-        stage_1a_time_fraction=validated_stage_1a_fraction,
-        stage_1a_budget=stage_1a_budget,
+        _constructor=constructor_snapshot,
+        _evaluation_params=evaluation_snapshot,
+        _improver=improver_snapshot,
+        _room_params=room_snapshot,
+        _budget=slot_budget,
+        _improver_budget=explicit_improver_budget,
+        _stage_1a_time_fraction=validated_stage_1a_fraction,
+        _stage_1a_budget=stage_1a_budget,
     )
 
 

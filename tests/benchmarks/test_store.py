@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from benchmarks.store import BenchmarkRecord, BenchmarkStore
+from benchmarks.store import BenchmarkRecord, BenchmarkStore, StoredBenchmarkRecord
 
 _DEFAULT_EVALUATION_PARAMS: dict[str, Any] = {
     "penalty_decay_base": 2.0,
@@ -75,15 +75,13 @@ def test_store_rejects_directory_path(tmp_path: Path):
 def test_load_and_repair_tail_handles_missing_and_empty_files(tmp_path: Path):
     missing_store = BenchmarkStore(tmp_path / "missing.jsonl")
     missing_result = missing_store.load_and_repair_tail()
-    assert missing_result.records == ()
-    assert missing_result.line_numbers == ()
+    assert missing_result.entries == ()
     assert missing_result.repaired_truncated_tail is False
 
     empty_path = tmp_path / "empty.jsonl"
     empty_path.write_text("   \n\n", encoding="utf-8")
     empty_result = BenchmarkStore(empty_path).load_and_repair_tail()
-    assert empty_result.records == ()
-    assert empty_result.line_numbers == ()
+    assert empty_result.entries == ()
     assert empty_result.repaired_truncated_tail is False
 
 
@@ -97,8 +95,7 @@ def test_load_and_repair_tail_atomically_repairs_truncated_tail_and_missing_newl
 
     repair_result = store.load_and_repair_tail()
     assert repair_result.repaired_truncated_tail is True
-    assert repair_result.records == (record,)
-    assert repair_result.line_numbers == (1,)
+    assert repair_result.entries == (StoredBenchmarkRecord(line_number=1, record=record),)
     assert store.load() == [record]
     assert output_path.read_text(encoding="utf-8").endswith("\n")
 
@@ -107,8 +104,7 @@ def test_load_and_repair_tail_atomically_repairs_truncated_tail_and_missing_newl
     no_newline_path.write_text(json.dumps(record.to_dict()), encoding="utf-8")
     normalized_result = BenchmarkStore(no_newline_path).load_and_repair_tail()
     assert normalized_result.repaired_truncated_tail is False
-    assert normalized_result.records == (record,)
-    assert normalized_result.line_numbers == (1,)
+    assert normalized_result.entries == (StoredBenchmarkRecord(line_number=1, record=record),)
     assert no_newline_path.read_text(encoding="utf-8").endswith("\n")
 
 
@@ -129,8 +125,10 @@ def test_load_and_repair_tail_rejects_mid_file_corruption_and_tracks_line_number
         encoding="utf-8",
     )
     spaced_result = BenchmarkStore(spaced_path).load_and_repair_tail()
-    assert spaced_result.records == (first, second)
-    assert spaced_result.line_numbers == (2, 4)
+    assert spaced_result.entries == (
+        StoredBenchmarkRecord(line_number=2, record=first),
+        StoredBenchmarkRecord(line_number=4, record=second),
+    )
 
 
 def test_store_rejects_non_finite_values_and_corrupt_load_inputs(tmp_path: Path):

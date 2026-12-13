@@ -23,18 +23,6 @@ from benchmarks.synthetic import SyntheticInstance
 from benchmarks.uet_dataset import OfficialBaseline, UetDataset
 
 DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION = 0.5
-STANDARD_ALGORITHM_NAMES: tuple[str, ...] = (
-    "DSATUR",
-    "DSATUR+LS",
-    "DSATUR+TS",
-    "DSATUR+SA",
-    "DSATUR+LAHC",
-    "DSATUR+GD",
-    "ACO",
-    "ACO+LS",
-    "ACO+TS",
-    "ACO+SA",
-)
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 _PENALTY_RELATIVE_TOLERANCE = 1e-9
 _PENALTY_ABSOLUTE_TOLERANCE = 1e-9
@@ -291,6 +279,11 @@ def build_standard_algorithms(
     )
 
 
+STANDARD_ALGORITHM_NAMES: tuple[str, ...] = tuple(
+    algorithm.name for algorithm in build_standard_algorithms()
+)
+
+
 def select_standard_algorithms(
     selected_names: Sequence[str],
     *,
@@ -370,6 +363,11 @@ def _prepare_algorithm_plan(
 ) -> solvers.TimetablePlan:
     if not isinstance(algorithm.name, str) or not algorithm.name.strip():
         raise ValueError("algorithm.name must be a non-empty string")
+    if algorithm.constructor is None:
+        raise ValueError(
+            "algorithm.constructor must be DsaturConstruction or AntColonyOptimization, "
+            "got NoneType"
+        )
     plan = solvers.prepare_timetable_plan(
         algorithm.constructor,
         run_config.evaluation_params,
@@ -620,7 +618,8 @@ def _prepare_resume_state(
     default_evaluation_params = solvers.EvaluationParams().to_dict()
 
     completed_keys: set[RunKey] = set()
-    for record, line_number in zip(repair_result.records, repair_result.line_numbers, strict=True):
+    for entry in repair_result.entries:
+        record = entry.record
         algorithm_name = record.algorithm.get("name")
         if not isinstance(algorithm_name, str):
             raise ValueError(f"Existing record in {store.path} is missing algorithm.name")
@@ -636,14 +635,14 @@ def _prepare_resume_state(
             expected_budget=expected_budget,
             expected_evaluation_params=expected_evaluation_params,
             default_evaluation_params=default_evaluation_params,
-            line_number=line_number,
+            line_number=entry.line_number,
             output_path=store.path,
         )
         completed_keys.add((record.instance_name, algorithm_name, record.base_seed))
 
     return ResumeState(
         completed_keys=frozenset(completed_keys),
-        existing_record_count=len(repair_result.records),
+        existing_record_count=len(repair_result.entries),
         repaired_truncated_tail=repair_result.repaired_truncated_tail,
     )
 
