@@ -4,11 +4,26 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import solvers
+if TYPE_CHECKING:
+    import solvers
 
 DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION = 0.5
+STANDARD_ALGORITHM_NAMES: tuple[str, ...] = (
+    "DSATUR",
+    "DSATUR+LS",
+    "DSATUR+TS",
+    "DSATUR+SA",
+    "DSATUR+LAHC",
+    "DSATUR+GD",
+    "ACO",
+    "ACO+LS",
+    "ACO+TS",
+    "ACO+SA",
+    "ACO+LAHC",
+    "ACO+GD",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +61,8 @@ def build_standard_algorithms(
     time_budgeted: bool = True,
 ) -> tuple[AlgorithmConfig, ...]:
     """Return the standard pure and hybrid Stage-1 algorithm suite for thesis benchmarks."""
+    import solvers
+
     solvers.validate_stage_1a_time_fraction(stage_1a_time_fraction)
 
     def make_local_search() -> solvers.LocalSearch:
@@ -138,11 +155,6 @@ def build_standard_algorithms(
             stage_1a_time_fraction=stage_1a_time_fraction,
         ),
     )
-
-
-STANDARD_ALGORITHM_NAMES: tuple[str, ...] = tuple(
-    algorithm.name for algorithm in build_standard_algorithms()
-)
 
 
 def select_standard_algorithms(

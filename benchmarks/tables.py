@@ -1,27 +1,28 @@
-"""Thesis summary table aggregation and Markdown, CSV, and LaTeX booktabs exporters."""
+"""Multi-seed CETP benchmark table loading, aggregation, and exporter CLI."""
 
 from __future__ import annotations
 
 import argparse
-import csv
-import io
 import math
 import statistics
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from benchmarks.catalog import STANDARD_ALGORITHM_NAMES
 from benchmarks.store import BenchmarkRecord, BenchmarkStore
+from benchmarks.table_renderers import (
+    ExportFormat,
+    LatexTableOptions,
+    render_table_for_format,
+)
 
 _ALGORITHM_RANK: dict[str, int] = {
     name: index for index, name in enumerate(STANDARD_ALGORITHM_NAMES)
 }
 _TIE_TOLERANCE = 1e-9
-
-ExportFormat = Literal["markdown", "csv", "latex"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +59,7 @@ class BaselineReference:
     stage_1_feasible: bool
     room_count: int | None
     shared_room_conflicts: int | None
-    extra_locations: int | None
+    extra_campuses: int | None
     unused_capacity: int | None
 
     @property
@@ -78,7 +79,7 @@ class BaselineReference:
             self.stage_1_feasible,
             self.room_count,
             self.shared_room_conflicts,
-            self.extra_locations,
+            self.extra_campuses,
             self.unused_capacity,
         )
 
@@ -103,8 +104,10 @@ class SummaryRow:
     stage_2_feasible_runs: int
     stage_2_optimal_runs: int
     room_count_mean: float | None
-    extra_locations_mean: float | None
+    room_count_gap_percent: float | None
+    extra_campuses_mean: float | None
     unused_capacity_mean: float | None
+    unused_capacity_gap_percent: float | None
     stage_1_time_mean: float | None
     stage_2_time_mean: float | None
     is_best_penalty: bool
@@ -120,11 +123,6 @@ class BenchmarkSummaryTable:
     has_series_labels: bool
 
 
-@dataclass(frozen=True, slots=True)
-class _DisplayGroup:
-    rows: tuple[tuple[str, ...], ...]
-
-
 def parse_input_specification(raw_specification: str) -> TableInput:
     """Parse ``path.jsonl`` or ``label=path.jsonl`` into a validated ``TableInput``."""
     stripped = raw_specification.strip()
@@ -133,7 +131,19 @@ def parse_input_specification(raw_specification: str) -> TableInput:
     direct_path = Path(raw_specification)
     if direct_path.is_file():
         return TableInput(path=direct_path, label=None)
+
     if "=" in raw_specification:
+        for index, character in enumerate(raw_specification):
+            if character != "=":
+                continue
+            candidate_label = raw_specification[:index].strip()
+            candidate_path_text = raw_specification[index + 1 :].strip()
+            if not candidate_label or not candidate_path_text:
+                continue
+            candidate_path = Path(candidate_path_text)
+            if candidate_path.is_file():
+                return TableInput(path=candidate_path, label=candidate_label)
+
         label, path_text = raw_specification.rsplit("=", 1)
         clean_label = label.strip()
         clean_path = path_text.strip()
@@ -143,6 +153,7 @@ def parse_input_specification(raw_specification: str) -> TableInput:
                 "expected non-empty label=path.jsonl"
             )
         return TableInput(path=Path(clean_path), label=clean_label)
+
     return TableInput(path=direct_path, label=None)
 
 
@@ -277,15 +288,16 @@ def _baseline_from_record(
         stage_1_feasible=stage_1_feasible,
         room_count=_optional_int(baseline_payload.get("room_count")),
         shared_room_conflicts=_optional_int(baseline_payload.get("shared_room_conflicts")),
-        extra_locations=_optional_int(baseline_payload.get("extra_locations")),
+        # JSONL schema stores `extra_locations` from OfficialBaseline.to_dict() / C++.
+        extra_campuses=_optional_int(baseline_payload.get("extra_locations")),
         unused_capacity=_optional_int(baseline_payload.get("unused_capacity")),
     )
 
 
-def _relative_gap_percent(penalty: float | None, baseline_total: float | None) -> float | None:
-    if penalty is None or baseline_total is None or baseline_total <= 0.0:
+def _relative_gap_percent(metric_value: float | None, baseline_value: float | None) -> float | None:
+    if metric_value is None or baseline_value is None or baseline_value <= 0.0:
         return None
-    return ((penalty - baseline_total) / baseline_total) * 100.0
+    return ((metric_value - baseline_value) / baseline_value) * 100.0
 
 
 def _summarize_group(
@@ -297,7 +309,7 @@ def _summarize_group(
     stage_1_times: list[float] = []
     stage_2_times: list[float] = []
     room_counts: list[float] = []
-    extra_locations: list[float] = []
+    extra_campuses: list[float] = []
     unused_capacities: list[float] = []
 
     stage_2_enabled = False
@@ -346,12 +358,13 @@ def _summarize_group(
                 if stage_2.get("status") == "OPTIMAL":
                     stage_2_optimal_runs += 1
                 room_count = _finite_float(stage_2.get("room_count"))
-                extra_location = _finite_float(stage_2.get("extra_locations"))
+                # JSONL schema stores `extra_locations` from RoomAssignment.to_dict().
+                campus_splits = _finite_float(stage_2.get("extra_locations"))
                 unused_seat_count = _finite_float(stage_2.get("unused_capacity"))
                 if room_count is not None:
                     room_counts.append(room_count)
-                if extra_location is not None:
-                    extra_locations.append(extra_location)
+                if campus_splits is not None:
+                    extra_campuses.append(campus_splits)
                 if unused_seat_count is not None:
                     unused_capacities.append(unused_seat_count)
 
@@ -366,6 +379,19 @@ def _summarize_group(
     penalty_median = statistics.median(feasible_penalties) if feasible_penalties else None
 
     baseline_total = group_baseline.total_penalty if group_baseline is not None else None
+    baseline_rooms = (
+        float(group_baseline.room_count)
+        if group_baseline is not None and group_baseline.room_count is not None
+        else None
+    )
+    baseline_unused_capacity = (
+        float(group_baseline.unused_capacity)
+        if group_baseline is not None and group_baseline.unused_capacity is not None
+        else None
+    )
+
+    room_count_mean = _compute_mean(room_counts)
+    unused_capacity_mean = _compute_mean(unused_capacities)
 
     row = SummaryRow(
         instance_name=group.instance_name,
@@ -383,9 +409,13 @@ def _summarize_group(
         stage_2_enabled=stage_2_enabled,
         stage_2_feasible_runs=stage_2_feasible_runs,
         stage_2_optimal_runs=stage_2_optimal_runs,
-        room_count_mean=_compute_mean(room_counts),
-        extra_locations_mean=_compute_mean(extra_locations),
-        unused_capacity_mean=_compute_mean(unused_capacities),
+        room_count_mean=room_count_mean,
+        room_count_gap_percent=_relative_gap_percent(room_count_mean, baseline_rooms),
+        extra_campuses_mean=_compute_mean(extra_campuses),
+        unused_capacity_mean=unused_capacity_mean,
+        unused_capacity_gap_percent=_relative_gap_percent(
+            unused_capacity_mean, baseline_unused_capacity
+        ),
         stage_1_time_mean=_compute_mean(stage_1_times),
         stage_2_time_mean=_compute_mean(stage_2_times),
         is_best_penalty=False,
@@ -399,6 +429,33 @@ def _algorithm_sort_key(algorithm_name: str) -> tuple[int, str]:
     if rank is not None:
         return (rank, algorithm_name)
     return (len(STANDARD_ALGORITHM_NAMES), algorithm_name)
+
+
+def _minimum_by_scope(
+    entries: Sequence[tuple[SummaryRow, _ObjectiveSignature]],
+    extract_value: Any,
+) -> dict[tuple[str, _ObjectiveSignature], float]:
+    minimums: dict[tuple[str, _ObjectiveSignature], float] = {}
+    for row, objective in entries:
+        value = extract_value(row)
+        if value is None:
+            continue
+        scope = (row.instance_name, objective)
+        previous = minimums.get(scope)
+        if previous is None or value < previous:
+            minimums[scope] = value
+    return minimums
+
+
+def _matches_scope_minimum(
+    value: float | None,
+    scope: tuple[str, _ObjectiveSignature],
+    minimums: Mapping[tuple[str, _ObjectiveSignature], float],
+) -> bool:
+    target = minimums.get(scope)
+    if value is None or target is None:
+        return False
+    return math.isclose(value, target, rel_tol=_TIE_TOLERANCE, abs_tol=_TIE_TOLERANCE)
 
 
 def aggregate_benchmark_records(
@@ -474,40 +531,20 @@ def aggregate_benchmark_records(
                     f"({group.instance_name!r}, {group.series_label!r})"
                 )
 
-    best_penalty_by_scope: dict[tuple[str, _ObjectiveSignature], float] = {}
-    best_mean_by_scope: dict[tuple[str, _ObjectiveSignature], float] = {}
-    for row, objective in summarized:
-        scope = (row.instance_name, objective)
-        if row.penalty_best is not None:
-            previous_best = best_penalty_by_scope.get(scope)
-            if previous_best is None or row.penalty_best < previous_best:
-                best_penalty_by_scope[scope] = row.penalty_best
-        if row.penalty_mean is not None:
-            previous_mean = best_mean_by_scope.get(scope)
-            if previous_mean is None or row.penalty_mean < previous_mean:
-                best_mean_by_scope[scope] = row.penalty_mean
+    best_penalty_by_scope = _minimum_by_scope(summarized, lambda row: row.penalty_best)
+    best_mean_by_scope = _minimum_by_scope(summarized, lambda row: row.penalty_mean)
 
     highlighted_rows: list[SummaryRow] = []
     for row, objective in summarized:
         scope = (row.instance_name, objective)
-        target_best = best_penalty_by_scope.get(scope)
-        target_mean = best_mean_by_scope.get(scope)
-        is_best_penalty = (
-            row.penalty_best is not None
-            and target_best is not None
-            and math.isclose(
-                row.penalty_best, target_best, rel_tol=_TIE_TOLERANCE, abs_tol=_TIE_TOLERANCE
-            )
-        )
-        is_best_mean = (
-            row.penalty_mean is not None
-            and target_mean is not None
-            and math.isclose(
-                row.penalty_mean, target_mean, rel_tol=_TIE_TOLERANCE, abs_tol=_TIE_TOLERANCE
-            )
-        )
         highlighted_rows.append(
-            replace(row, is_best_penalty=is_best_penalty, is_best_mean=is_best_mean)
+            replace(
+                row,
+                is_best_penalty=_matches_scope_minimum(
+                    row.penalty_best, scope, best_penalty_by_scope
+                ),
+                is_best_mean=_matches_scope_minimum(row.penalty_mean, scope, best_mean_by_scope),
+            )
         )
 
     has_series_labels = any(label is not None for label in series_order)
@@ -536,416 +573,6 @@ def aggregate_benchmark_records(
         baselines=tuple(deduplicated_baselines),
         has_series_labels=has_series_labels,
     )
-
-
-_LATEX_REPLACEMENTS: dict[str, str] = {
-    "\\": r"\textbackslash{}",
-    "&": r"\&",
-    "%": r"\%",
-    "$": r"\$",
-    "#": r"\#",
-    "_": r"\_",
-    "{": r"\{",
-    "}": r"\}",
-    "~": r"\textasciitilde{}",
-    "^": r"\textasciicircum{}",
-    "+": "{+}",
-}
-
-
-def escape_latex(text: str) -> str:
-    """Escape LaTeX special characters cleanly without double-escaping."""
-    return "".join(_LATEX_REPLACEMENTS.get(character, character) for character in text)
-
-
-def _format_optional_float(value: float | None, precision: int, missing: str) -> str:
-    if value is None:
-        return missing
-    return f"{value:.{precision}f}"
-
-
-def _format_mean_and_standard_deviation(
-    mean_value: float | None,
-    standard_deviation: float | None,
-    *,
-    plus_minus: str,
-    missing: str,
-) -> str:
-    if mean_value is None:
-        return missing
-    standard_deviation_text = (
-        f"{standard_deviation:.2f}" if standard_deviation is not None else "0.00"
-    )
-    return f"{mean_value:.2f} {plus_minus} {standard_deviation_text}"
-
-
-def _format_gap(value: float | None, *, percent_symbol: str, missing: str) -> str:
-    if value is None:
-        return missing
-    return f"{value:+.2f}{percent_symbol}"
-
-
-def _format_baseline_stage_2_feasibility(baseline: BaselineReference, missing: str) -> str:
-    feasible = baseline.stage_2_feasible
-    if feasible is None:
-        return missing
-    if feasible:
-        return "Yes"
-    return f"No ({baseline.shared_room_conflicts} shared)"
-
-
-def _rows_grouped_by_instance(
-    table: BenchmarkSummaryTable,
-    *,
-    include_baseline: bool,
-) -> list[tuple[list[BaselineReference], list[SummaryRow]]]:
-    instance_names: list[str] = []
-    seen_instances: set[str] = set()
-    for row in table.rows:
-        if row.instance_name not in seen_instances:
-            seen_instances.add(row.instance_name)
-            instance_names.append(row.instance_name)
-
-    groups: list[tuple[list[BaselineReference], list[SummaryRow]]] = []
-    for instance_name in instance_names:
-        instance_baselines = (
-            [baseline for baseline in table.baselines if baseline.instance_name == instance_name]
-            if include_baseline
-            else []
-        )
-        instance_rows = [row for row in table.rows if row.instance_name == instance_name]
-        groups.append((instance_baselines, instance_rows))
-    return groups
-
-
-def _format_display_groups(
-    table: BenchmarkSummaryTable,
-    *,
-    include_baseline: bool,
-    latex: bool,
-) -> tuple[_DisplayGroup, ...]:
-    missing = "---" if latex else "—"
-    plus_minus = r"$\pm$" if latex else "±"
-    percent_symbol = r"\%" if latex else "%"
-
-    def wrap_text(value: str) -> str:
-        return escape_latex(value) if latex else value
-
-    def wrap_bold(value: str, highlight: bool) -> str:
-        if not highlight or value == missing:
-            return value
-        return f"\\textbf{{{value}}}" if latex else f"**{value}**"
-
-    rendered_groups: list[_DisplayGroup] = []
-    for baselines, rows in _rows_grouped_by_instance(table, include_baseline=include_baseline):
-        group_rows: list[tuple[str, ...]] = []
-        for baseline in baselines:
-            series_cell = (
-                (
-                    wrap_text(baseline.series_label)
-                    if baseline.series_label is not None
-                    else missing,
-                )
-                if table.has_series_labels
-                else ()
-            )
-            group_rows.append(
-                (
-                    wrap_text(baseline.instance_name),
-                    *series_cell,
-                    wrap_text("Official UET"),
-                    "Yes" if baseline.stage_1_feasible else "No",
-                    f"{baseline.total_penalty:.2f}",
-                    missing,
-                    missing,
-                    f"0.00{percent_symbol}",
-                    wrap_text(_format_baseline_stage_2_feasibility(baseline, missing)),
-                    missing,
-                    str(baseline.room_count) if baseline.room_count is not None else missing,
-                    (
-                        str(baseline.extra_locations)
-                        if baseline.extra_locations is not None
-                        else missing
-                    ),
-                    (
-                        str(baseline.unused_capacity)
-                        if baseline.unused_capacity is not None
-                        else missing
-                    ),
-                    missing,
-                    missing,
-                )
-            )
-        for row in rows:
-            series_cell = (
-                (wrap_text(row.series_label) if row.series_label is not None else missing,)
-                if table.has_series_labels
-                else ()
-            )
-            best_text = wrap_bold(
-                _format_optional_float(row.penalty_best, 2, missing), row.is_best_penalty
-            )
-            mean_standard_deviation_text = wrap_bold(
-                _format_mean_and_standard_deviation(
-                    row.penalty_mean,
-                    row.penalty_standard_deviation,
-                    plus_minus=plus_minus,
-                    missing=missing,
-                ),
-                row.is_best_mean,
-            )
-            stage_2_feasible_text = (
-                f"{row.stage_2_feasible_runs}/{row.total_runs}" if row.stage_2_enabled else missing
-            )
-            stage_2_optimal_text = (
-                f"{row.stage_2_optimal_runs}/{row.total_runs}" if row.stage_2_enabled else missing
-            )
-            stage_2_time_text = (
-                _format_optional_float(row.stage_2_time_mean, 2, missing)
-                if row.stage_2_enabled
-                else missing
-            )
-            group_rows.append(
-                (
-                    wrap_text(row.instance_name),
-                    *series_cell,
-                    wrap_text(row.algorithm_name),
-                    f"{row.stage_1_feasible_runs}/{row.total_runs}",
-                    best_text,
-                    mean_standard_deviation_text,
-                    _format_optional_float(row.penalty_median, 2, missing),
-                    _format_gap(
-                        row.mean_gap_percent, percent_symbol=percent_symbol, missing=missing
-                    ),
-                    stage_2_feasible_text,
-                    stage_2_optimal_text,
-                    _format_optional_float(row.room_count_mean, 1, missing),
-                    _format_optional_float(row.extra_locations_mean, 2, missing),
-                    _format_optional_float(row.unused_capacity_mean, 1, missing),
-                    _format_optional_float(row.stage_1_time_mean, 2, missing),
-                    stage_2_time_text,
-                )
-            )
-        rendered_groups.append(_DisplayGroup(rows=tuple(group_rows)))
-    return tuple(rendered_groups)
-
-
-def _display_headers(has_series_labels: bool, *, latex: bool) -> list[str]:
-    series_header = ["Series"] if has_series_labels else []
-    headers = [
-        "Instance",
-        *series_header,
-        "Algorithm",
-        "S1 Feas",
-        "Best",
-        "Mean ± Std",
-        "Median",
-        "Gap (%)",
-        "S2 Feas",
-        "S2 Opt",
-        "Rooms",
-        "Extra Campuses",
-        "Unused Seats",
-        "S1 Time (s)",
-        "S2 Time (s)",
-    ]
-    if not latex:
-        return headers
-    return [
-        r"Mean $\pm$ Std" if header == "Mean ± Std" else escape_latex(header) for header in headers
-    ]
-
-
-def render_markdown_table(
-    table: BenchmarkSummaryTable,
-    *,
-    include_baseline: bool = True,
-) -> str:
-    """Render an aggregated ``BenchmarkSummaryTable`` as a Markdown table."""
-    headers = _display_headers(table.has_series_labels, latex=False)
-    numeric_start = 4 if table.has_series_labels else 3
-    alignments = [":---" if index < numeric_start else "---:" for index in range(len(headers))]
-    lines = [
-        "| " + " | ".join(headers) + " |",
-        "| " + " | ".join(alignments) + " |",
-    ]
-    for group in _format_display_groups(table, include_baseline=include_baseline, latex=False):
-        for cells in group.rows:
-            lines.append("| " + " | ".join(cells) + " |")
-    return "\n".join(lines) + "\n"
-
-
-def render_latex_table(
-    table: BenchmarkSummaryTable,
-    *,
-    include_baseline: bool = True,
-    caption: str | None = None,
-    label: str | None = None,
-) -> str:
-    """Render an aggregated ``BenchmarkSummaryTable`` as a LaTeX ``booktabs`` table."""
-    headers = _display_headers(table.has_series_labels, latex=True)
-    text_columns = 3 if table.has_series_labels else 2
-    column_specification = ("l" * text_columns) + ("r" * (len(headers) - text_columns))
-    rendered_caption = (
-        escape_latex(caption)
-        if caption is not None
-        else "CETP Stage-1 and Stage-2 Benchmark Summary"
-    )
-    rendered_label = label if label is not None else "tab:benchmark_summary"
-
-    lines = [
-        r"\begin{table}[htbp]",
-        r"\centering",
-        f"\\caption{{{rendered_caption}}}",
-        f"\\label{{{rendered_label}}}",
-        f"\\begin{{tabular}}{{{column_specification}}}",
-        r"\toprule",
-        " & ".join(headers) + r" \\",
-        r"\midrule",
-    ]
-    rendered_groups = _format_display_groups(table, include_baseline=include_baseline, latex=True)
-    for group_index, group in enumerate(rendered_groups):
-        for cells in group.rows:
-            lines.append(" & ".join(cells) + r" \\")
-        if group_index + 1 < len(rendered_groups):
-            lines.append(r"\midrule")
-
-    lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}"])
-    return "\n".join(lines) + "\n"
-
-
-def _csv_float(value: float | None) -> str:
-    return repr(value) if value is not None else ""
-
-
-def _csv_int(value: int | None) -> str:
-    return str(value) if value is not None else ""
-
-
-def render_csv_table(
-    table: BenchmarkSummaryTable,
-    *,
-    include_baseline: bool = True,
-) -> str:
-    """Render an aggregated ``BenchmarkSummaryTable`` as an RFC-4180 CSV string."""
-    series_header = ["series"] if table.has_series_labels else []
-    headers = [
-        "row_type",
-        "instance",
-        *series_header,
-        "algorithm",
-        "total_runs",
-        "stage_1_feasible_runs",
-        "stage_1_feasible_rate",
-        "penalty_best",
-        "penalty_mean",
-        "penalty_standard_deviation",
-        "penalty_median",
-        "baseline_total_penalty",
-        "mean_gap_percent",
-        "best_gap_percent",
-        "stage_2_enabled",
-        "stage_2_feasible_runs",
-        "stage_2_feasible_rate",
-        "stage_2_optimal_runs",
-        "stage_2_optimal_rate",
-        "room_count_mean",
-        "extra_locations_mean",
-        "unused_capacity_mean",
-        "stage_1_time_mean",
-        "stage_2_time_mean",
-        "is_best_penalty",
-        "is_best_mean",
-    ]
-
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(headers)
-
-    for baselines, rows in _rows_grouped_by_instance(table, include_baseline=include_baseline):
-        for baseline in baselines:
-            series_cell = [baseline.series_label or ""] if table.has_series_labels else []
-            baseline_stage_2_feasible = (
-                ""
-                if baseline.stage_2_feasible is None
-                else ("1" if baseline.stage_2_feasible else "0")
-            )
-            baseline_stage_2_rate = (
-                ""
-                if baseline.stage_2_feasible is None
-                else ("1.0" if baseline.stage_2_feasible else "0.0")
-            )
-            writer.writerow(
-                [
-                    "baseline",
-                    baseline.instance_name,
-                    *series_cell,
-                    "Official UET",
-                    "1",
-                    "1" if baseline.stage_1_feasible else "0",
-                    "1.0" if baseline.stage_1_feasible else "0.0",
-                    repr(baseline.total_penalty),
-                    "",
-                    "",
-                    "",
-                    repr(baseline.total_penalty),
-                    "0.0",
-                    "0.0",
-                    "True" if baseline.room_count is not None else "False",
-                    baseline_stage_2_feasible,
-                    baseline_stage_2_rate,
-                    "",
-                    "",
-                    _csv_int(baseline.room_count),
-                    _csv_int(baseline.extra_locations),
-                    _csv_int(baseline.unused_capacity),
-                    "",
-                    "",
-                    "False",
-                    "False",
-                ]
-            )
-        for row in rows:
-            series_cell = [row.series_label or ""] if table.has_series_labels else []
-            stage_1_feasible_rate = row.stage_1_feasible_runs / row.total_runs
-            stage_2_feasible_rate = (
-                repr(row.stage_2_feasible_runs / row.total_runs) if row.stage_2_enabled else ""
-            )
-            stage_2_optimal_rate = (
-                repr(row.stage_2_optimal_runs / row.total_runs) if row.stage_2_enabled else ""
-            )
-            writer.writerow(
-                [
-                    "algorithm",
-                    row.instance_name,
-                    *series_cell,
-                    row.algorithm_name,
-                    str(row.total_runs),
-                    str(row.stage_1_feasible_runs),
-                    repr(stage_1_feasible_rate),
-                    _csv_float(row.penalty_best),
-                    _csv_float(row.penalty_mean),
-                    _csv_float(row.penalty_standard_deviation),
-                    _csv_float(row.penalty_median),
-                    _csv_float(row.baseline_total_penalty),
-                    _csv_float(row.mean_gap_percent),
-                    _csv_float(row.best_gap_percent),
-                    str(row.stage_2_enabled),
-                    str(row.stage_2_feasible_runs) if row.stage_2_enabled else "",
-                    stage_2_feasible_rate,
-                    str(row.stage_2_optimal_runs) if row.stage_2_enabled else "",
-                    stage_2_optimal_rate,
-                    _csv_float(row.room_count_mean),
-                    _csv_float(row.extra_locations_mean),
-                    _csv_float(row.unused_capacity_mean),
-                    _csv_float(row.stage_1_time_mean),
-                    _csv_float(row.stage_2_time_mean) if row.stage_2_enabled else "",
-                    str(row.is_best_penalty),
-                    str(row.is_best_mean),
-                ]
-            )
-
-    return buffer.getvalue()
 
 
 def build_tables_argument_parser() -> argparse.ArgumentParser:
@@ -995,6 +622,7 @@ def build_tables_argument_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--output-dir",
+        dest="output_directory",
         type=Path,
         default=None,
         help="Optional directory in which to write <stem>.md, <stem>.csv, and <stem>.tex.",
@@ -1022,26 +650,6 @@ def build_tables_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _render_table_for_format(
-    table: BenchmarkSummaryTable,
-    export_format: ExportFormat,
-    *,
-    include_baseline: bool,
-    caption: str | None,
-    label: str | None,
-) -> str:
-    if export_format == "markdown":
-        return render_markdown_table(table, include_baseline=include_baseline)
-    if export_format == "csv":
-        return render_csv_table(table, include_baseline=include_baseline)
-    return render_latex_table(
-        table,
-        include_baseline=include_baseline,
-        caption=caption,
-        label=label,
-    )
-
-
 def _write_table_file(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
@@ -1055,46 +663,39 @@ def run_tables_cli(argv: Sequence[str] | None = None) -> BenchmarkSummaryTable:
     records = load_labeled_records(parsed.inputs)
     table = aggregate_benchmark_records(records, algorithms=parsed.algorithms)
     include_baseline = not parsed.no_baseline
+    latex_options = LatexTableOptions(caption=parsed.caption, label=parsed.label)
+
+    def render(export_format: ExportFormat) -> str:
+        return render_table_for_format(
+            table,
+            export_format,
+            include_baseline=include_baseline,
+            latex_options=latex_options,
+        )
 
     output_paths: dict[ExportFormat, Path | None] = {
         "markdown": parsed.markdown_output,
         "csv": parsed.csv_output,
         "latex": parsed.latex_output,
     }
-    if parsed.output_dir is not None:
+    if parsed.output_directory is not None:
         clean_stem = parsed.stem.strip()
         if not clean_stem:
             raise ValueError("--stem must not be empty")
         extensions: dict[ExportFormat, str] = {"markdown": "md", "csv": "csv", "latex": "tex"}
         for export_format, extension in extensions.items():
             if output_paths[export_format] is None:
-                output_paths[export_format] = parsed.output_dir / f"{clean_stem}.{extension}"
+                output_paths[export_format] = parsed.output_directory / f"{clean_stem}.{extension}"
 
     wrote_file = False
     for export_format, target_path in output_paths.items():
         if target_path is None:
             continue
-        content = _render_table_for_format(
-            table,
-            export_format,
-            include_baseline=include_baseline,
-            caption=parsed.caption,
-            label=parsed.label,
-        )
-        _write_table_file(target_path, content)
+        _write_table_file(target_path, render(export_format))
         wrote_file = True
 
     if not wrote_file:
-        print(
-            _render_table_for_format(
-                table,
-                parsed.format,
-                include_baseline=include_baseline,
-                caption=parsed.caption,
-                label=parsed.label,
-            ),
-            end="",
-        )
+        print(render(parsed.format), end="")
 
     return table
 
@@ -1112,18 +713,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 __all__ = [
     "BaselineReference",
     "BenchmarkSummaryTable",
-    "ExportFormat",
     "SummaryRow",
     "TableInput",
     "aggregate_benchmark_records",
     "build_tables_argument_parser",
-    "escape_latex",
     "load_labeled_records",
     "main",
     "parse_input_specification",
-    "render_csv_table",
-    "render_latex_table",
-    "render_markdown_table",
     "run_tables_cli",
 ]
 

@@ -14,16 +14,18 @@ import pytest
 import benchmarks
 from benchmarks.catalog import STANDARD_ALGORITHM_NAMES
 from benchmarks.store import BenchmarkRecord, BenchmarkStore
-from benchmarks.tables import (
-    TableInput,
-    aggregate_benchmark_records,
+from benchmarks.table_renderers import (
     escape_latex,
-    load_labeled_records,
-    main,
-    parse_input_specification,
     render_csv_table,
     render_latex_table,
     render_markdown_table,
+)
+from benchmarks.tables import (
+    TableInput,
+    aggregate_benchmark_records,
+    load_labeled_records,
+    main,
+    parse_input_specification,
     run_tables_cli,
 )
 
@@ -115,9 +117,14 @@ def _make_record(
 def test_parse_input_specification_handles_labeled_and_unlabeled_paths(tmp_path: Path):
     existing_file = tmp_path / "run=with=equals.jsonl"
     existing_file.write_text("", encoding="utf-8")
+    equals_target_file = tmp_path / "run_hlp=500.jsonl"
+    equals_target_file.write_text("", encoding="utf-8")
 
     assert parse_input_specification(str(existing_file)) == TableInput(
         path=existing_file, label=None
+    )
+    assert parse_input_specification(f"HLP=500={equals_target_file}") == TableInput(
+        path=equals_target_file, label="HLP=500"
     )
     assert parse_input_specification("results/main.jsonl") == TableInput(
         path=Path("results/main.jsonl"), label=None
@@ -229,7 +236,7 @@ def test_aggregate_benchmark_records_math_canonical_order_and_best_highlighting(
     assert tabu_row.stage_2_feasible_runs == 3
     assert tabu_row.stage_2_optimal_runs == 3
     assert tabu_row.room_count_mean == pytest.approx(31.0 / 3.0)
-    assert tabu_row.extra_locations_mean == pytest.approx(1.0)
+    assert tabu_row.extra_campuses_mean == pytest.approx(1.0)
     assert tabu_row.unused_capacity_mean == pytest.approx(14.0)
     assert tabu_row.stage_1_time_mean == pytest.approx(2.0)
     assert tabu_row.stage_2_time_mean == pytest.approx(0.4)
@@ -240,6 +247,21 @@ def test_aggregate_benchmark_records_math_canonical_order_and_best_highlighting(
     assert hybrid_row.stage_2_optimal_runs == 1
     assert hybrid_row.is_best_penalty is False
     assert hybrid_row.is_best_mean is False
+
+
+def test_aggregate_preserves_canonical_order_for_all_12_standard_algorithms():
+    reversed_records = [
+        _make_record(
+            algorithm_name=algorithm_name,
+            base_seed=1,
+            stage_1_penalty=float(100 + index),
+        )
+        for index, algorithm_name in reversed(list(enumerate(STANDARD_ALGORITHM_NAMES)))
+    ]
+
+    table = aggregate_benchmark_records(reversed_records)
+    assert tuple(row.algorithm_name for row in table.rows) == STANDARD_ALGORITHM_NAMES
+    assert len(table.rows) == 12
 
 
 def test_aggregate_handles_partial_and_zero_feasible_and_skipped_stage2():
@@ -316,7 +338,7 @@ def test_aggregate_handles_partial_and_zero_feasible_and_skipped_stage2():
     assert dsatur_row.stage_2_enabled is True
     assert dsatur_row.stage_2_feasible_runs == 0
     assert dsatur_row.room_count_mean is None
-    assert dsatur_row.extra_locations_mean is None
+    assert dsatur_row.extra_campuses_mean is None
     assert dsatur_row.unused_capacity_mean is None
     assert dsatur_row.stage_2_time_mean == pytest.approx(0.3)
 
@@ -436,6 +458,8 @@ def test_labeled_ablation_uses_matching_objective_baseline_and_highlights_per_ob
     assert no_high_load_tabu.is_best_mean is True
     assert no_high_load_tabu.stage_2_feasible_runs == 0
     assert no_high_load_tabu.room_count_mean is None
+    assert no_high_load_tabu.room_count_gap_percent is None
+    assert no_high_load_tabu.unused_capacity_gap_percent is None
 
 
 def test_exporters_markdown_csv_and_latex_booktabs():
@@ -444,7 +468,7 @@ def test_exporters_markdown_csv_and_latex_booktabs():
         "high_load_penalty": 50.0,
         "total_penalty": 250.0,
         "stage1_feasible": True,
-        "room_count": 12,
+        "room_count": 20,
         "shared_room_conflicts": 2,
         "extra_locations": 1,
         "unused_capacity": 40,
@@ -458,7 +482,7 @@ def test_exporters_markdown_csv_and_latex_booktabs():
             stage_1_time=0.2,
             run_stage_2=True,
             stage_2_found=True,
-            room_count=11,
+            room_count=15,
             extra_locations=0,
             unused_capacity=30,
             stage_2_time=0.1,
@@ -478,14 +502,22 @@ def test_exporters_markdown_csv_and_latex_booktabs():
         ),
     ]
     table = aggregate_benchmark_records(records)
+    assert table.baselines[0].extra_campuses == 1
+    assert table.rows[0].room_count_gap_percent == pytest.approx(-25.0)
+    assert table.rows[0].unused_capacity_gap_percent == pytest.approx(-25.0)
+    assert table.rows[1].room_count_gap_percent is None
+    assert table.rows[1].unused_capacity_gap_percent is None
 
     assert escape_latex("UET_242_1 100% + TS #1 & $a") == (r"UET\_242\_1 100\% {+} TS \#1 \& \$a")
     assert escape_latex(r"a\b~^_{}") == (
         r"a\textbackslash{}b\textasciitilde{}\textasciicircum{}\_\{\}"
     )
 
-    # Markdown output
+    # Markdown output and shared alignment check (Instance, Algorithm left; S1 Feas..S2 Time right)
     markdown = render_markdown_table(table)
+    markdown_lines = markdown.splitlines()
+    markdown_alignments = [cell.strip() for cell in markdown_lines[1].strip("|").split("|")]
+    assert markdown_alignments == [":---", ":---"] + ["---:"] * 12
     assert "Official UET" in markdown
     assert "| DSATUR+TS |" in markdown
     assert "**200.00**" in markdown
@@ -506,24 +538,27 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     assert parsed_rows[0]["algorithm"] == "Official UET"
     assert parsed_rows[0]["baseline_total_penalty"] == "250.0"
     assert parsed_rows[0]["stage_2_feasible_runs"] == "0"
+    assert parsed_rows[1]["room_count_gap_percent"] == "-25.0"
+    assert parsed_rows[1]["unused_capacity_gap_percent"] == "-25.0"
     assert parsed_rows[2]["algorithm"] == "DSATUR+TS"
     assert parsed_rows[2]["room_count_mean"] == ""
+    assert parsed_rows[2]["room_count_gap_percent"] == ""
     assert parsed_rows[2]["is_best_mean"] == "True"
     assert "nan" not in csv_text.lower()
 
     csv_no_baseline = render_csv_table(table, include_baseline=False)
     assert len(list(csv.DictReader(io.StringIO(csv_no_baseline)))) == 2
 
-    # LaTeX booktabs output
+    # LaTeX booktabs output and matching alignment spec (`ll` + 12 `r`s)
     latex = render_latex_table(
         table,
         caption="Comparison on UET_242_1 (100% feasible)",
         label="tab:uet_242_1",
     )
+    assert r"\begin{tabular}{llrrrrrrrrrrrr}" in latex
     assert r"\toprule" in latex
     assert r"\midrule" in latex
     assert r"\bottomrule" in latex
-    assert r"\begin{tabular}" in latex
     assert r"\end{tabular}" in latex
     assert r"\caption{Comparison on UET\_242\_1 (100\% feasible)}" in latex
     assert r"\label{tab:uet_242_1}" in latex
@@ -546,12 +581,13 @@ def test_exporters_markdown_csv_and_latex_booktabs():
         "room_count": 12,
         "shared_room_conflicts": None,
         "extra_locations": 1,
-        "unused_capacity": 40,
+        "unused_capacity": 0,
     }
     partial_table = aggregate_benchmark_records(
         [_make_record(algorithm_name="DSATUR", stage_1_penalty=180.0, baseline=partial_baseline)]
     )
     assert partial_table.baselines[0].stage_2_feasible is None
+    assert partial_table.rows[0].unused_capacity_gap_percent is None
     partial_baseline_cells = [
         cell.strip()
         for cell in render_markdown_table(partial_table).splitlines()[-2].strip("|").split("|")
@@ -560,17 +596,23 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     partial_csv_baseline = list(csv.DictReader(io.StringIO(render_csv_table(partial_table))))[0]
     assert partial_csv_baseline["stage_2_feasible_runs"] == ""
     assert partial_csv_baseline["stage_2_feasible_rate"] == ""
+    assert partial_csv_baseline["unused_capacity_gap_percent"] == ""
 
-    # Labeled multi-series Markdown includes Series column and separates baselines cleanly.
+    # Labeled multi-series Markdown and LaTeX include Series column with matching alignment.
     labeled_table = aggregate_benchmark_records([("f=0.2", records[0]), ("f=0.5", records[1])])
     assert len(labeled_table.baselines) == 1
     labeled_markdown = render_markdown_table(labeled_table)
+    labeled_alignments = [
+        cell.strip() for cell in labeled_markdown.splitlines()[1].strip("|").split("|")
+    ]
+    assert labeled_alignments == [":---", ":---", ":---"] + ["---:"] * 12
     assert "| Series |" in labeled_markdown
     assert "| f=0.2 |" in labeled_markdown
     assert "| f=0.5 |" in labeled_markdown
     assert "Official UET" in labeled_markdown
     labeled_latex = render_latex_table(labeled_table)
     assert "Series" in labeled_latex
+    assert r"\begin{tabular}{lllrrrrrrrrrrrr}" in labeled_latex
 
 
 def test_tables_cli_exports_files_filters_algorithms_and_runs_as_module(
@@ -684,3 +726,23 @@ def test_tables_cli_exports_files_filters_algorithms_and_runs_as_module(
     assert completed.returncode == 0, completed.stderr
     assert r"\toprule" in completed.stdout
     assert r"\bottomrule" in completed.stdout
+
+    # Verify benchmarks.tables runs cleanly even when the C++ `solvers` extension is unavailable.
+    without_solvers = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys; sys.modules['solvers'] = None; "
+                "from benchmarks.tables import main; "
+                f"raise SystemExit(main([{str(first_store.path)!r}, '--format', 'markdown']))"
+            ),
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert without_solvers.returncode == 0, without_solvers.stderr
+    assert "| DSATUR+TS |" in without_solvers.stdout

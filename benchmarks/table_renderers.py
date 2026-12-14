@@ -1,0 +1,490 @@
+"""Markdown, CSV, and LaTeX booktabs renderers for aggregated CETP benchmark tables."""
+
+from __future__ import annotations
+
+import csv
+import io
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from benchmarks.tables import BaselineReference, BenchmarkSummaryTable, SummaryRow
+
+ExportFormat = Literal["markdown", "csv", "latex"]
+
+_LATEX_REPLACEMENTS: dict[str, str] = {
+    "\\": r"\textbackslash{}",
+    "&": r"\&",
+    "%": r"\%",
+    "$": r"\$",
+    "#": r"\#",
+    "_": r"\_",
+    "{": r"\{",
+    "}": r"\}",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+    "+": "{+}",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class LatexTableOptions:
+    """Optional caption and label metadata for rendered LaTeX ``booktabs`` tables."""
+
+    caption: str | None = None
+    label: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _ColumnDefinition:
+    header: str
+    latex_header: str
+    alignment: Literal["left", "right"]
+
+
+@dataclass(frozen=True, slots=True)
+class _DisplayGroup:
+    rows: tuple[tuple[str, ...], ...]
+
+
+def escape_latex(text: str) -> str:
+    """Escape LaTeX special characters cleanly without double-escaping."""
+    return "".join(_LATEX_REPLACEMENTS.get(character, character) for character in text)
+
+
+def _display_columns(has_series_labels: bool) -> tuple[_ColumnDefinition, ...]:
+    columns: list[_ColumnDefinition] = [
+        _ColumnDefinition(header="Instance", latex_header="Instance", alignment="left")
+    ]
+    if has_series_labels:
+        columns.append(_ColumnDefinition(header="Series", latex_header="Series", alignment="left"))
+    columns.extend(
+        [
+            _ColumnDefinition(header="Algorithm", latex_header="Algorithm", alignment="left"),
+            _ColumnDefinition(header="S1 Feas", latex_header="S1 Feas", alignment="right"),
+            _ColumnDefinition(header="Best", latex_header="Best", alignment="right"),
+            _ColumnDefinition(
+                header="Mean ± Std", latex_header=r"Mean $\pm$ Std", alignment="right"
+            ),
+            _ColumnDefinition(header="Median", latex_header="Median", alignment="right"),
+            _ColumnDefinition(header="Gap (%)", latex_header=r"Gap (\%)", alignment="right"),
+            _ColumnDefinition(header="S2 Feas", latex_header="S2 Feas", alignment="right"),
+            _ColumnDefinition(header="S2 Opt", latex_header="S2 Opt", alignment="right"),
+            _ColumnDefinition(header="Rooms", latex_header="Rooms", alignment="right"),
+            _ColumnDefinition(
+                header="Extra Campuses", latex_header="Extra Campuses", alignment="right"
+            ),
+            _ColumnDefinition(
+                header="Unused Seats", latex_header="Unused Seats", alignment="right"
+            ),
+            _ColumnDefinition(header="S1 Time (s)", latex_header="S1 Time (s)", alignment="right"),
+            _ColumnDefinition(header="S2 Time (s)", latex_header="S2 Time (s)", alignment="right"),
+        ]
+    )
+    return tuple(columns)
+
+
+def _format_optional_float(value: float | None, precision: int, missing: str) -> str:
+    if value is None:
+        return missing
+    return f"{value:.{precision}f}"
+
+
+def _format_mean_and_standard_deviation(
+    mean_value: float | None,
+    standard_deviation: float | None,
+    *,
+    plus_minus: str,
+    missing: str,
+) -> str:
+    if mean_value is None:
+        return missing
+    standard_deviation_text = (
+        f"{standard_deviation:.2f}" if standard_deviation is not None else "0.00"
+    )
+    return f"{mean_value:.2f} {plus_minus} {standard_deviation_text}"
+
+
+def _format_gap(value: float | None, *, percent_symbol: str, missing: str) -> str:
+    if value is None:
+        return missing
+    return f"{value:+.2f}{percent_symbol}"
+
+
+def _format_baseline_stage_2_feasibility(baseline: BaselineReference, missing: str) -> str:
+    feasible = baseline.stage_2_feasible
+    if feasible is None:
+        return missing
+    if feasible:
+        return "Yes"
+    return f"No ({baseline.shared_room_conflicts} shared)"
+
+
+def _rows_grouped_by_instance(
+    table: BenchmarkSummaryTable,
+    *,
+    include_baseline: bool,
+) -> list[tuple[list[BaselineReference], list[SummaryRow]]]:
+    instance_names: list[str] = []
+    seen_instances: set[str] = set()
+    for row in table.rows:
+        if row.instance_name not in seen_instances:
+            seen_instances.add(row.instance_name)
+            instance_names.append(row.instance_name)
+
+    groups: list[tuple[list[BaselineReference], list[SummaryRow]]] = []
+    for instance_name in instance_names:
+        instance_baselines = (
+            [baseline for baseline in table.baselines if baseline.instance_name == instance_name]
+            if include_baseline
+            else []
+        )
+        instance_rows = [row for row in table.rows if row.instance_name == instance_name]
+        groups.append((instance_baselines, instance_rows))
+    return groups
+
+
+def _format_display_groups(
+    table: BenchmarkSummaryTable,
+    *,
+    include_baseline: bool,
+    latex: bool,
+) -> tuple[_DisplayGroup, ...]:
+    missing = "---" if latex else "—"
+    plus_minus = r"$\pm$" if latex else "±"
+    percent_symbol = r"\%" if latex else "%"
+
+    def wrap_text(value: str) -> str:
+        return escape_latex(value) if latex else value
+
+    def wrap_bold(value: str, highlight: bool) -> str:
+        if not highlight or value == missing:
+            return value
+        return f"\\textbf{{{value}}}" if latex else f"**{value}**"
+
+    rendered_groups: list[_DisplayGroup] = []
+    for baselines, rows in _rows_grouped_by_instance(table, include_baseline=include_baseline):
+        group_rows: list[tuple[str, ...]] = []
+        for baseline in baselines:
+            series_cell = (
+                (
+                    wrap_text(baseline.series_label)
+                    if baseline.series_label is not None
+                    else missing,
+                )
+                if table.has_series_labels
+                else ()
+            )
+            group_rows.append(
+                (
+                    wrap_text(baseline.instance_name),
+                    *series_cell,
+                    wrap_text("Official UET"),
+                    "Yes" if baseline.stage_1_feasible else "No",
+                    f"{baseline.total_penalty:.2f}",
+                    missing,
+                    missing,
+                    f"0.00{percent_symbol}",
+                    wrap_text(_format_baseline_stage_2_feasibility(baseline, missing)),
+                    missing,
+                    str(baseline.room_count) if baseline.room_count is not None else missing,
+                    (
+                        str(baseline.extra_campuses)
+                        if baseline.extra_campuses is not None
+                        else missing
+                    ),
+                    (
+                        str(baseline.unused_capacity)
+                        if baseline.unused_capacity is not None
+                        else missing
+                    ),
+                    missing,
+                    missing,
+                )
+            )
+        for row in rows:
+            series_cell = (
+                (wrap_text(row.series_label) if row.series_label is not None else missing,)
+                if table.has_series_labels
+                else ()
+            )
+            best_text = wrap_bold(
+                _format_optional_float(row.penalty_best, 2, missing), row.is_best_penalty
+            )
+            mean_standard_deviation_text = wrap_bold(
+                _format_mean_and_standard_deviation(
+                    row.penalty_mean,
+                    row.penalty_standard_deviation,
+                    plus_minus=plus_minus,
+                    missing=missing,
+                ),
+                row.is_best_mean,
+            )
+            stage_2_feasible_text = (
+                f"{row.stage_2_feasible_runs}/{row.total_runs}" if row.stage_2_enabled else missing
+            )
+            stage_2_optimal_text = (
+                f"{row.stage_2_optimal_runs}/{row.total_runs}" if row.stage_2_enabled else missing
+            )
+            stage_2_time_text = (
+                _format_optional_float(row.stage_2_time_mean, 2, missing)
+                if row.stage_2_enabled
+                else missing
+            )
+            group_rows.append(
+                (
+                    wrap_text(row.instance_name),
+                    *series_cell,
+                    wrap_text(row.algorithm_name),
+                    f"{row.stage_1_feasible_runs}/{row.total_runs}",
+                    best_text,
+                    mean_standard_deviation_text,
+                    _format_optional_float(row.penalty_median, 2, missing),
+                    _format_gap(
+                        row.mean_gap_percent, percent_symbol=percent_symbol, missing=missing
+                    ),
+                    stage_2_feasible_text,
+                    stage_2_optimal_text,
+                    _format_optional_float(row.room_count_mean, 1, missing),
+                    _format_optional_float(row.extra_campuses_mean, 2, missing),
+                    _format_optional_float(row.unused_capacity_mean, 1, missing),
+                    _format_optional_float(row.stage_1_time_mean, 2, missing),
+                    stage_2_time_text,
+                )
+            )
+        rendered_groups.append(_DisplayGroup(rows=tuple(group_rows)))
+    return tuple(rendered_groups)
+
+
+def render_markdown_table(
+    table: BenchmarkSummaryTable,
+    *,
+    include_baseline: bool = True,
+) -> str:
+    """Render an aggregated ``BenchmarkSummaryTable`` as a Markdown table."""
+    columns = _display_columns(table.has_series_labels)
+    headers = [column.header for column in columns]
+    alignments = [":---" if column.alignment == "left" else "---:" for column in columns]
+    lines = [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join(alignments) + " |",
+    ]
+    for group in _format_display_groups(table, include_baseline=include_baseline, latex=False):
+        for cells in group.rows:
+            lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def render_latex_table(
+    table: BenchmarkSummaryTable,
+    *,
+    include_baseline: bool = True,
+    caption: str | None = None,
+    label: str | None = None,
+) -> str:
+    """Render an aggregated ``BenchmarkSummaryTable`` as a LaTeX ``booktabs`` table."""
+    columns = _display_columns(table.has_series_labels)
+    headers = [column.latex_header for column in columns]
+    column_specification = "".join("l" if column.alignment == "left" else "r" for column in columns)
+    rendered_caption = (
+        escape_latex(caption)
+        if caption is not None
+        else "CETP Stage-1 and Stage-2 Benchmark Summary"
+    )
+    rendered_label = label if label is not None else "tab:benchmark_summary"
+
+    lines = [
+        r"\begin{table}[htbp]",
+        r"\centering",
+        f"\\caption{{{rendered_caption}}}",
+        f"\\label{{{rendered_label}}}",
+        f"\\begin{{tabular}}{{{column_specification}}}",
+        r"\toprule",
+        " & ".join(headers) + r" \\",
+        r"\midrule",
+    ]
+    rendered_groups = _format_display_groups(table, include_baseline=include_baseline, latex=True)
+    for group_index, group in enumerate(rendered_groups):
+        for cells in group.rows:
+            lines.append(" & ".join(cells) + r" \\")
+        if group_index + 1 < len(rendered_groups):
+            lines.append(r"\midrule")
+
+    lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}"])
+    return "\n".join(lines) + "\n"
+
+
+def _csv_float(value: float | None) -> str:
+    return repr(value) if value is not None else ""
+
+
+def _csv_integer(value: int | None) -> str:
+    return str(value) if value is not None else ""
+
+
+def render_csv_table(
+    table: BenchmarkSummaryTable,
+    *,
+    include_baseline: bool = True,
+) -> str:
+    """Render an aggregated ``BenchmarkSummaryTable`` as an RFC-4180 CSV string."""
+    series_header = ["series"] if table.has_series_labels else []
+    headers = [
+        "row_type",
+        "instance",
+        *series_header,
+        "algorithm",
+        "total_runs",
+        "stage_1_feasible_runs",
+        "stage_1_feasible_rate",
+        "penalty_best",
+        "penalty_mean",
+        "penalty_standard_deviation",
+        "penalty_median",
+        "baseline_total_penalty",
+        "mean_gap_percent",
+        "best_gap_percent",
+        "stage_2_enabled",
+        "stage_2_feasible_runs",
+        "stage_2_feasible_rate",
+        "stage_2_optimal_runs",
+        "stage_2_optimal_rate",
+        "room_count_mean",
+        "room_count_gap_percent",
+        "extra_campuses_mean",
+        "unused_capacity_mean",
+        "unused_capacity_gap_percent",
+        "stage_1_time_mean",
+        "stage_2_time_mean",
+        "is_best_penalty",
+        "is_best_mean",
+    ]
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(headers)
+
+    for baselines, rows in _rows_grouped_by_instance(table, include_baseline=include_baseline):
+        for baseline in baselines:
+            series_cell = [baseline.series_label or ""] if table.has_series_labels else []
+            baseline_stage_2_feasible = (
+                ""
+                if baseline.stage_2_feasible is None
+                else ("1" if baseline.stage_2_feasible else "0")
+            )
+            baseline_stage_2_rate = (
+                ""
+                if baseline.stage_2_feasible is None
+                else ("1.0" if baseline.stage_2_feasible else "0.0")
+            )
+            writer.writerow(
+                [
+                    "baseline",
+                    baseline.instance_name,
+                    *series_cell,
+                    "Official UET",
+                    "1",
+                    "1" if baseline.stage_1_feasible else "0",
+                    "1.0" if baseline.stage_1_feasible else "0.0",
+                    repr(baseline.total_penalty),
+                    "",
+                    "",
+                    "",
+                    repr(baseline.total_penalty),
+                    "0.0",
+                    "0.0",
+                    "True" if baseline.room_count is not None else "False",
+                    baseline_stage_2_feasible,
+                    baseline_stage_2_rate,
+                    "",
+                    "",
+                    _csv_integer(baseline.room_count),
+                    "0.0" if baseline.room_count is not None and baseline.room_count > 0 else "",
+                    _csv_integer(baseline.extra_campuses),
+                    _csv_integer(baseline.unused_capacity),
+                    (
+                        "0.0"
+                        if baseline.unused_capacity is not None and baseline.unused_capacity > 0
+                        else ""
+                    ),
+                    "",
+                    "",
+                    "False",
+                    "False",
+                ]
+            )
+        for row in rows:
+            series_cell = [row.series_label or ""] if table.has_series_labels else []
+            stage_1_feasible_rate = row.stage_1_feasible_runs / row.total_runs
+            stage_2_feasible_rate = (
+                repr(row.stage_2_feasible_runs / row.total_runs) if row.stage_2_enabled else ""
+            )
+            stage_2_optimal_rate = (
+                repr(row.stage_2_optimal_runs / row.total_runs) if row.stage_2_enabled else ""
+            )
+            writer.writerow(
+                [
+                    "algorithm",
+                    row.instance_name,
+                    *series_cell,
+                    row.algorithm_name,
+                    str(row.total_runs),
+                    str(row.stage_1_feasible_runs),
+                    repr(stage_1_feasible_rate),
+                    _csv_float(row.penalty_best),
+                    _csv_float(row.penalty_mean),
+                    _csv_float(row.penalty_standard_deviation),
+                    _csv_float(row.penalty_median),
+                    _csv_float(row.baseline_total_penalty),
+                    _csv_float(row.mean_gap_percent),
+                    _csv_float(row.best_gap_percent),
+                    str(row.stage_2_enabled),
+                    str(row.stage_2_feasible_runs) if row.stage_2_enabled else "",
+                    stage_2_feasible_rate,
+                    str(row.stage_2_optimal_runs) if row.stage_2_enabled else "",
+                    stage_2_optimal_rate,
+                    _csv_float(row.room_count_mean),
+                    _csv_float(row.room_count_gap_percent),
+                    _csv_float(row.extra_campuses_mean),
+                    _csv_float(row.unused_capacity_mean),
+                    _csv_float(row.unused_capacity_gap_percent),
+                    _csv_float(row.stage_1_time_mean),
+                    _csv_float(row.stage_2_time_mean) if row.stage_2_enabled else "",
+                    str(row.is_best_penalty),
+                    str(row.is_best_mean),
+                ]
+            )
+
+    return buffer.getvalue()
+
+
+def render_table_for_format(
+    table: BenchmarkSummaryTable,
+    export_format: ExportFormat,
+    *,
+    include_baseline: bool = True,
+    latex_options: LatexTableOptions | None = None,
+) -> str:
+    """Render an aggregated ``BenchmarkSummaryTable`` in the requested output format."""
+    if export_format == "markdown":
+        return render_markdown_table(table, include_baseline=include_baseline)
+    if export_format == "csv":
+        return render_csv_table(table, include_baseline=include_baseline)
+    active_latex_options = latex_options if latex_options is not None else LatexTableOptions()
+    return render_latex_table(
+        table,
+        include_baseline=include_baseline,
+        caption=active_latex_options.caption,
+        label=active_latex_options.label,
+    )
+
+
+__all__ = [
+    "ExportFormat",
+    "LatexTableOptions",
+    "escape_latex",
+    "render_csv_table",
+    "render_latex_table",
+    "render_markdown_table",
+    "render_table_for_format",
+]
