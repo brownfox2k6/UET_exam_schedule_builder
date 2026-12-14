@@ -1,5 +1,6 @@
 [dependency-groups]
 dev = [
+  "matplotlib",
   "nanobind",
   "nanobind-stubgen",
   "pytest",

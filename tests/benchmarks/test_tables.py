@@ -797,6 +797,8 @@ def test_tables_cli_exports_files_filters_algorithms_and_runs_as_module(
 def test_benchmarks_package_lazy_exports_stay_in_sync():
     solver_free_modules = {
         "benchmarks.catalog",
+        "benchmarks.plot_data",
+        "benchmarks.plots",
         "benchmarks.resume",
         "benchmarks.store",
         "benchmarks.table_renderers",

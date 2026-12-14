@@ -194,16 +194,15 @@ def load_labeled_records(
     return labeled_records
 
 
-def _is_finite_number(value: Any) -> bool:
-    return (
+def finite_float(value: Any) -> float | None:
+    """Convert numeric values (excluding bool and non-finite floats) to ``float`` or None."""
+    if (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
         and math.isfinite(float(value))
-    )
-
-
-def _finite_float(value: Any) -> float | None:
-    return float(value) if _is_finite_number(value) else None
+    ):
+        return float(value)
+    return None
 
 
 def _optional_int(value: Any) -> int | None:
@@ -246,12 +245,12 @@ def _extract_algorithm_name(record: BenchmarkRecord) -> str:
 
 def _extract_objective_signature(record: BenchmarkRecord) -> _ObjectiveSignature:
     evaluation = record.evaluation_params
-    raw_decay = _finite_float(evaluation.get("penalty_decay_base"))
+    raw_decay = finite_float(evaluation.get("penalty_decay_base"))
     decay_base = raw_decay if raw_decay is not None else 2.0
-    cutoff = _finite_float(evaluation.get("max_penalty_days"))
-    raw_weight = _finite_float(evaluation.get("high_load_penalty_weight"))
+    cutoff = finite_float(evaluation.get("max_penalty_days"))
+    raw_weight = finite_float(evaluation.get("high_load_penalty_weight"))
     high_load_weight = raw_weight if raw_weight is not None else 0.0
-    raw_threshold = _finite_float(evaluation.get("high_load_threshold"))
+    raw_threshold = finite_float(evaluation.get("high_load_threshold"))
     high_load_threshold = (
         (raw_threshold if raw_threshold is not None else 0.8) if high_load_weight > 0.0 else 0.0
     )
@@ -269,13 +268,13 @@ def _baseline_from_record(
 ) -> BaselineReference | None:
     if baseline_payload is None:
         return None
-    total_penalty = _finite_float(baseline_payload.get("total_penalty"))
-    proximity_penalty = _finite_float(baseline_payload.get("proximity_penalty"))
+    total_penalty = finite_float(baseline_payload.get("total_penalty"))
+    proximity_penalty = finite_float(baseline_payload.get("proximity_penalty"))
     if total_penalty is None or proximity_penalty is None:
         raise ValueError(
             f"Baseline for instance {group.instance_name!r} is missing finite penalty totals"
         )
-    raw_high_load = _finite_float(baseline_payload.get("high_load_penalty"))
+    raw_high_load = finite_float(baseline_payload.get("high_load_penalty"))
     high_load_penalty = raw_high_load if raw_high_load is not None else 0.0
     stage_1_feasible = bool(
         baseline_payload.get("stage1_feasible", baseline_payload.get("stage_1_feasible", False))
@@ -322,7 +321,8 @@ def _summarize_group(
     stage_2_optimal_runs = 0
 
     group_baseline: BaselineReference | None = None
-    group_objective = _extract_objective_signature(group_records[0])
+    reference_record = group_records[0]
+    group_objective = _extract_objective_signature(reference_record)
 
     for record in group_records:
         if _extract_objective_signature(record) != group_objective:
@@ -330,6 +330,17 @@ def _summarize_group(
                 f"Conflicting evaluation_params within group "
                 f"({group.instance_name!r}, {group.series_label!r}, {algorithm_name!r})"
             )
+        for field_name, existing_value, reference_value in (
+            ("budget", record.budget, reference_record.budget),
+            ("room_params", record.room_params, reference_record.room_params),
+            ("algorithm", record.algorithm, reference_record.algorithm),
+        ):
+            if existing_value != reference_value:
+                raise ValueError(
+                    f"Conflicting {field_name} within group "
+                    f"({group.instance_name!r}, {group.series_label!r}, {algorithm_name!r}); "
+                    "pass label=path.jsonl inputs to compare distinct configurations"
+                )
 
         candidate_baseline = _baseline_from_record(group, record.baseline)
         if candidate_baseline is not None:
@@ -342,11 +353,11 @@ def _summarize_group(
                 )
 
         stage_1 = record.stage_1
-        stage_1_time = _finite_float(stage_1.get("elapsed_seconds"))
+        stage_1_time = finite_float(stage_1.get("elapsed_seconds"))
         if stage_1_time is not None:
             stage_1_times.append(stage_1_time)
 
-        stage_1_penalty = _finite_float(stage_1.get("penalty"))
+        stage_1_penalty = finite_float(stage_1.get("penalty"))
         if bool(stage_1.get("found")) and stage_1_penalty is not None:
             feasible_penalties.append(stage_1_penalty)
 
@@ -355,17 +366,17 @@ def _summarize_group(
 
         stage_2 = record.stage_2
         if stage_2 is not None:
-            stage_2_time = _finite_float(stage_2.get("elapsed_seconds"))
+            stage_2_time = finite_float(stage_2.get("elapsed_seconds"))
             if stage_2_time is not None:
                 stage_2_times.append(stage_2_time)
             if bool(stage_2.get("found")):
                 stage_2_feasible_runs += 1
                 if stage_2.get("status") == "OPTIMAL":
                     stage_2_optimal_runs += 1
-                room_count = _finite_float(stage_2.get("room_count"))
+                room_count = finite_float(stage_2.get("room_count"))
                 # JSONL schema stores `extra_locations` from RoomAssignment.to_dict().
-                campus_splits = _finite_float(stage_2.get("extra_locations"))
-                unused_seat_count = _finite_float(stage_2.get("unused_capacity"))
+                campus_splits = finite_float(stage_2.get("extra_locations"))
+                unused_seat_count = finite_float(stage_2.get("unused_capacity"))
                 if room_count is not None:
                     room_counts.append(room_count)
                 if campus_splits is not None:
@@ -725,6 +736,7 @@ __all__ = [
     "TableInput",
     "aggregate_benchmark_records",
     "build_tables_argument_parser",
+    "finite_float",
     "load_labeled_records",
     "main",
     "parse_input_specification",
