@@ -105,10 +105,27 @@ def _format_mean_and_standard_deviation(
     return f"{mean_value:.2f} {plus_minus} {standard_deviation_text}"
 
 
-def _format_gap(value: float | None, *, percent_symbol: str, missing: str) -> str:
+def _format_gap(value: float | None, *, latex: bool, missing: str) -> str:
     if value is None:
         return missing
-    return f"{value:+.2f}{percent_symbol}"
+    raw_gap = f"{value:+.2f}%"
+    return escape_latex(raw_gap) if latex else raw_gap
+
+
+def _format_metric_with_gap(
+    value: float | None,
+    precision: int,
+    gap_percent: float | None,
+    *,
+    latex: bool,
+    missing: str,
+) -> str:
+    if value is None:
+        return missing
+    base_text = f"{value:.{precision}f}"
+    if gap_percent is None:
+        return base_text
+    return f"{base_text} ({_format_gap(gap_percent, latex=latex, missing=missing)})"
 
 
 def _format_baseline_stage_2_feasibility(baseline: BaselineReference, missing: str) -> str:
@@ -152,7 +169,6 @@ def _format_display_groups(
 ) -> tuple[_DisplayGroup, ...]:
     missing = "---" if latex else "—"
     plus_minus = r"$\pm$" if latex else "±"
-    percent_symbol = r"\%" if latex else "%"
 
     def wrap_text(value: str) -> str:
         return escape_latex(value) if latex else value
@@ -175,6 +191,7 @@ def _format_display_groups(
                 if table.has_series_labels
                 else ()
             )
+            baseline_gap_text = wrap_text("0.00%") if baseline.total_penalty > 0.0 else missing
             group_rows.append(
                 (
                     wrap_text(baseline.instance_name),
@@ -184,7 +201,7 @@ def _format_display_groups(
                     f"{baseline.total_penalty:.2f}",
                     missing,
                     missing,
-                    f"0.00{percent_symbol}",
+                    baseline_gap_text,
                     wrap_text(_format_baseline_stage_2_feasibility(baseline, missing)),
                     missing,
                     str(baseline.room_count) if baseline.room_count is not None else missing,
@@ -240,14 +257,30 @@ def _format_display_groups(
                     best_text,
                     mean_standard_deviation_text,
                     _format_optional_float(row.penalty_median, 2, missing),
-                    _format_gap(
-                        row.mean_gap_percent, percent_symbol=percent_symbol, missing=missing
-                    ),
+                    _format_gap(row.mean_gap_percent, latex=latex, missing=missing),
                     stage_2_feasible_text,
                     stage_2_optimal_text,
-                    _format_optional_float(row.room_count_mean, 1, missing),
-                    _format_optional_float(row.extra_campuses_mean, 2, missing),
-                    _format_optional_float(row.unused_capacity_mean, 1, missing),
+                    _format_metric_with_gap(
+                        row.room_count_mean,
+                        1,
+                        row.room_count_gap_percent,
+                        latex=latex,
+                        missing=missing,
+                    ),
+                    _format_metric_with_gap(
+                        row.extra_campuses_mean,
+                        2,
+                        row.extra_campuses_gap_percent,
+                        latex=latex,
+                        missing=missing,
+                    ),
+                    _format_metric_with_gap(
+                        row.unused_capacity_mean,
+                        1,
+                        row.unused_capacity_gap_percent,
+                        latex=latex,
+                        missing=missing,
+                    ),
                     _format_optional_float(row.stage_1_time_mean, 2, missing),
                     stage_2_time_text,
                 )
@@ -279,19 +312,21 @@ def render_latex_table(
     table: BenchmarkSummaryTable,
     *,
     include_baseline: bool = True,
-    caption: str | None = None,
-    label: str | None = None,
+    options: LatexTableOptions | None = None,
 ) -> str:
     """Render an aggregated ``BenchmarkSummaryTable`` as a LaTeX ``booktabs`` table."""
+    active_options = options if options is not None else LatexTableOptions()
     columns = _display_columns(table.has_series_labels)
     headers = [column.latex_header for column in columns]
     column_specification = "".join("l" if column.alignment == "left" else "r" for column in columns)
     rendered_caption = (
-        escape_latex(caption)
-        if caption is not None
+        escape_latex(active_options.caption)
+        if active_options.caption is not None
         else "CETP Stage-1 and Stage-2 Benchmark Summary"
     )
-    rendered_label = label if label is not None else "tab:benchmark_summary"
+    rendered_label = (
+        active_options.label if active_options.label is not None else "tab:benchmark_summary"
+    )
 
     lines = [
         r"\begin{table}[htbp]",
@@ -352,6 +387,7 @@ def render_csv_table(
         "room_count_mean",
         "room_count_gap_percent",
         "extra_campuses_mean",
+        "extra_campuses_gap_percent",
         "unused_capacity_mean",
         "unused_capacity_gap_percent",
         "stage_1_time_mean",
@@ -391,8 +427,8 @@ def render_csv_table(
                     "",
                     "",
                     repr(baseline.total_penalty),
-                    "0.0",
-                    "0.0",
+                    "0.0" if baseline.total_penalty > 0.0 else "",
+                    "0.0" if baseline.total_penalty > 0.0 else "",
                     "True" if baseline.room_count is not None else "False",
                     baseline_stage_2_feasible,
                     baseline_stage_2_rate,
@@ -401,6 +437,11 @@ def render_csv_table(
                     _csv_integer(baseline.room_count),
                     "0.0" if baseline.room_count is not None and baseline.room_count > 0 else "",
                     _csv_integer(baseline.extra_campuses),
+                    (
+                        "0.0"
+                        if baseline.extra_campuses is not None and baseline.extra_campuses > 0
+                        else ""
+                    ),
                     _csv_integer(baseline.unused_capacity),
                     (
                         "0.0"
@@ -446,6 +487,7 @@ def render_csv_table(
                     _csv_float(row.room_count_mean),
                     _csv_float(row.room_count_gap_percent),
                     _csv_float(row.extra_campuses_mean),
+                    _csv_float(row.extra_campuses_gap_percent),
                     _csv_float(row.unused_capacity_mean),
                     _csv_float(row.unused_capacity_gap_percent),
                     _csv_float(row.stage_1_time_mean),
@@ -470,12 +512,10 @@ def render_table_for_format(
         return render_markdown_table(table, include_baseline=include_baseline)
     if export_format == "csv":
         return render_csv_table(table, include_baseline=include_baseline)
-    active_latex_options = latex_options if latex_options is not None else LatexTableOptions()
     return render_latex_table(
         table,
         include_baseline=include_baseline,
-        caption=active_latex_options.caption,
-        label=active_latex_options.label,
+        options=latex_options,
     )
 
 

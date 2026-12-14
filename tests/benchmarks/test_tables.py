@@ -15,6 +15,7 @@ import benchmarks
 from benchmarks.catalog import STANDARD_ALGORITHM_NAMES
 from benchmarks.store import BenchmarkRecord, BenchmarkStore
 from benchmarks.table_renderers import (
+    LatexTableOptions,
     escape_latex,
     render_csv_table,
     render_latex_table,
@@ -504,8 +505,10 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     table = aggregate_benchmark_records(records)
     assert table.baselines[0].extra_campuses == 1
     assert table.rows[0].room_count_gap_percent == pytest.approx(-25.0)
+    assert table.rows[0].extra_campuses_gap_percent == pytest.approx(-100.0)
     assert table.rows[0].unused_capacity_gap_percent == pytest.approx(-25.0)
     assert table.rows[1].room_count_gap_percent is None
+    assert table.rows[1].extra_campuses_gap_percent is None
     assert table.rows[1].unused_capacity_gap_percent is None
 
     assert escape_latex("UET_242_1 100% + TS #1 & $a") == (r"UET\_242\_1 100\% {+} TS \#1 \& \$a")
@@ -523,6 +526,9 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     assert "**200.00**" in markdown
     assert "**200.00 ± 0.00**" in markdown
     assert "-20.00%" in markdown
+    assert "15.0 (-25.00%)" in markdown
+    assert "0.00 (-100.00%)" in markdown
+    assert "30.0 (-25.00%)" in markdown
     assert "| 0/1 | 0/1 | — | — | — |" in markdown
     assert "No (2 shared)" in markdown
     assert "nan" not in markdown.lower()
@@ -537,12 +543,15 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     assert parsed_rows[0]["row_type"] == "baseline"
     assert parsed_rows[0]["algorithm"] == "Official UET"
     assert parsed_rows[0]["baseline_total_penalty"] == "250.0"
+    assert parsed_rows[0]["extra_campuses_gap_percent"] == "0.0"
     assert parsed_rows[0]["stage_2_feasible_runs"] == "0"
     assert parsed_rows[1]["room_count_gap_percent"] == "-25.0"
+    assert parsed_rows[1]["extra_campuses_gap_percent"] == "-100.0"
     assert parsed_rows[1]["unused_capacity_gap_percent"] == "-25.0"
     assert parsed_rows[2]["algorithm"] == "DSATUR+TS"
     assert parsed_rows[2]["room_count_mean"] == ""
     assert parsed_rows[2]["room_count_gap_percent"] == ""
+    assert parsed_rows[2]["extra_campuses_gap_percent"] == ""
     assert parsed_rows[2]["is_best_mean"] == "True"
     assert "nan" not in csv_text.lower()
 
@@ -552,8 +561,10 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     # LaTeX booktabs output and matching alignment spec (`ll` + 12 `r`s)
     latex = render_latex_table(
         table,
-        caption="Comparison on UET_242_1 (100% feasible)",
-        label="tab:uet_242_1",
+        options=LatexTableOptions(
+            caption="Comparison on UET_242_1 (100% feasible)",
+            label="tab:uet_242_1",
+        ),
     )
     assert r"\begin{tabular}{llrrrrrrrrrrrr}" in latex
     assert r"\toprule" in latex
@@ -568,9 +579,44 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     assert r"\textbf{200.00}" in latex
     assert r"\textbf{200.00 $\pm$ 0.00}" in latex
     assert r"-20.00\%" in latex
+    assert r"15.0 (-25.00\%)" in latex
     assert "Official UET" in latex
     assert "---" in latex
     assert "nan" not in latex.lower()
+
+    # Positive gaps escape `+` cleanly in LaTeX (`{+}10.00\%`).
+    worse_table = aggregate_benchmark_records(
+        [_make_record(algorithm_name="DSATUR", stage_1_penalty=275.0, baseline=baseline)]
+    )
+    assert "+10.00%" in render_markdown_table(worse_table)
+    assert r"{+}10.00\%" in render_latex_table(worse_table)
+
+    # Zero baseline total_penalty produces empty CSV gap cells and missing dash in Markdown/LaTeX.
+    zero_baseline = {
+        "proximity_penalty": 0.0,
+        "high_load_penalty": 0.0,
+        "total_penalty": 0.0,
+        "stage1_feasible": True,
+        "room_count": 0,
+        "shared_room_conflicts": 0,
+        "extra_locations": 0,
+        "unused_capacity": 0,
+    }
+    zero_table = aggregate_benchmark_records(
+        [_make_record(algorithm_name="DSATUR", stage_1_penalty=10.0, baseline=zero_baseline)]
+    )
+    zero_csv_baseline = list(csv.DictReader(io.StringIO(render_csv_table(zero_table))))[0]
+    assert zero_csv_baseline["mean_gap_percent"] == ""
+    assert zero_csv_baseline["best_gap_percent"] == ""
+    assert zero_csv_baseline["room_count_gap_percent"] == ""
+    assert zero_csv_baseline["extra_campuses_gap_percent"] == ""
+    assert zero_csv_baseline["unused_capacity_gap_percent"] == ""
+    zero_markdown_baseline_cells = [
+        cell.strip()
+        for cell in render_markdown_table(zero_table).splitlines()[2].strip("|").split("|")
+    ]
+    assert zero_markdown_baseline_cells[6] == "—"
+    assert "& --- &" in render_latex_table(zero_table)
 
     # Partial baseline without shared_room_conflicts stays consistent across Markdown/LaTeX/CSV.
     partial_baseline = {
@@ -746,3 +792,10 @@ def test_tables_cli_exports_files_filters_algorithms_and_runs_as_module(
     )
     assert without_solvers.returncode == 0, without_solvers.stderr
     assert "| DSATUR+TS |" in without_solvers.stdout
+
+
+def test_benchmarks_package_lazy_exports_stay_in_sync():
+    assert set(benchmarks.__all__) == set(benchmarks._LAZY_EXPORTS)
+    for export_name in benchmarks.__all__:
+        assert getattr(benchmarks, export_name) is not None
+    assert set(benchmarks.__all__).issubset(set(dir(benchmarks)))

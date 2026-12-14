@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -96,65 +96,35 @@ def build_standard_algorithms(
             return solvers.AntColonyOptimization(num_iterations=None, num_workers=1)
         return solvers.AntColonyOptimization(num_workers=1)
 
-    return (
-        AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction()),
-        AlgorithmConfig(
-            name="DSATUR+LS",
-            constructor=solvers.DsaturConstruction(),
-            improver=make_local_search(),
-        ),
-        AlgorithmConfig(
-            name="DSATUR+TS",
-            constructor=solvers.DsaturConstruction(),
-            improver=make_tabu_search(),
-        ),
-        AlgorithmConfig(
-            name="DSATUR+SA",
-            constructor=solvers.DsaturConstruction(),
-            improver=make_simulated_annealing(),
-        ),
-        AlgorithmConfig(
-            name="DSATUR+LAHC",
-            constructor=solvers.DsaturConstruction(),
-            improver=make_late_acceptance(),
-        ),
-        AlgorithmConfig(
-            name="DSATUR+GD",
-            constructor=solvers.DsaturConstruction(),
-            improver=make_great_deluge(),
-        ),
-        AlgorithmConfig(name="ACO", constructor=make_ant_colony()),
-        AlgorithmConfig(
-            name="ACO+LS",
-            constructor=make_ant_colony(),
-            improver=make_local_search(),
-            stage_1a_time_fraction=stage_1a_time_fraction,
-        ),
-        AlgorithmConfig(
-            name="ACO+TS",
-            constructor=make_ant_colony(),
-            improver=make_tabu_search(),
-            stage_1a_time_fraction=stage_1a_time_fraction,
-        ),
-        AlgorithmConfig(
-            name="ACO+SA",
-            constructor=make_ant_colony(),
-            improver=make_simulated_annealing(),
-            stage_1a_time_fraction=stage_1a_time_fraction,
-        ),
-        AlgorithmConfig(
-            name="ACO+LAHC",
-            constructor=make_ant_colony(),
-            improver=make_late_acceptance(),
-            stage_1a_time_fraction=stage_1a_time_fraction,
-        ),
-        AlgorithmConfig(
-            name="ACO+GD",
-            constructor=make_ant_colony(),
-            improver=make_great_deluge(),
-            stage_1a_time_fraction=stage_1a_time_fraction,
-        ),
-    )
+    constructor_factories: dict[str, Callable[[], solvers.SlotConstructorConfig]] = {
+        "DSATUR": solvers.DsaturConstruction,
+        "ACO": make_ant_colony,
+    }
+    improver_factories: dict[str, Callable[[], solvers.SlotImproverConfig]] = {
+        "LS": make_local_search,
+        "TS": make_tabu_search,
+        "SA": make_simulated_annealing,
+        "LAHC": make_late_acceptance,
+        "GD": make_great_deluge,
+    }
+
+    configs: list[AlgorithmConfig] = []
+    for name in STANDARD_ALGORITHM_NAMES:
+        constructor_name, _, improver_name = name.partition("+")
+        constructor = constructor_factories[constructor_name]()
+        improver = improver_factories[improver_name]() if improver_name else None
+        hybrid_fraction = (
+            stage_1a_time_fraction if constructor_name == "ACO" and improver is not None else None
+        )
+        configs.append(
+            AlgorithmConfig(
+                name=name,
+                constructor=constructor,
+                improver=improver,
+                stage_1a_time_fraction=hybrid_fraction,
+            )
+        )
+    return tuple(configs)
 
 
 def select_standard_algorithms(

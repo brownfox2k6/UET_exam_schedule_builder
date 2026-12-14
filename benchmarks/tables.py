@@ -106,6 +106,7 @@ class SummaryRow:
     room_count_mean: float | None
     room_count_gap_percent: float | None
     extra_campuses_mean: float | None
+    extra_campuses_gap_percent: float | None
     unused_capacity_mean: float | None
     unused_capacity_gap_percent: float | None
     stage_1_time_mean: float | None
@@ -384,6 +385,11 @@ def _summarize_group(
         if group_baseline is not None and group_baseline.room_count is not None
         else None
     )
+    baseline_extra_campuses = (
+        float(group_baseline.extra_campuses)
+        if group_baseline is not None and group_baseline.extra_campuses is not None
+        else None
+    )
     baseline_unused_capacity = (
         float(group_baseline.unused_capacity)
         if group_baseline is not None and group_baseline.unused_capacity is not None
@@ -391,6 +397,7 @@ def _summarize_group(
     )
 
     room_count_mean = _compute_mean(room_counts)
+    extra_campuses_mean = _compute_mean(extra_campuses)
     unused_capacity_mean = _compute_mean(unused_capacities)
 
     row = SummaryRow(
@@ -411,7 +418,10 @@ def _summarize_group(
         stage_2_optimal_runs=stage_2_optimal_runs,
         room_count_mean=room_count_mean,
         room_count_gap_percent=_relative_gap_percent(room_count_mean, baseline_rooms),
-        extra_campuses_mean=_compute_mean(extra_campuses),
+        extra_campuses_mean=extra_campuses_mean,
+        extra_campuses_gap_percent=_relative_gap_percent(
+            extra_campuses_mean, baseline_extra_campuses
+        ),
         unused_capacity_mean=unused_capacity_mean,
         unused_capacity_gap_percent=_relative_gap_percent(
             unused_capacity_mean, baseline_unused_capacity

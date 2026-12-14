@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     )
     from benchmarks.table_renderers import (
         ExportFormat,
+        LatexTableOptions,
         escape_latex,
         render_csv_table,
         render_latex_table,
@@ -124,6 +125,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "generate_synthetic_instance": ("benchmarks.synthetic", "generate_synthetic_instance"),
     "get_synthetic_tier_config": ("benchmarks.synthetic", "get_synthetic_tier_config"),
     "ExportFormat": ("benchmarks.table_renderers", "ExportFormat"),
+    "LatexTableOptions": ("benchmarks.table_renderers", "LatexTableOptions"),
     "escape_latex": ("benchmarks.table_renderers", "escape_latex"),
     "render_csv_table": ("benchmarks.table_renderers", "render_csv_table"),
     "render_latex_table": ("benchmarks.table_renderers", "render_latex_table"),
@@ -182,6 +184,7 @@ __all__ = [
     "ExamGrouping",
     "ExpectedResumeConfig",
     "ExportFormat",
+    "LatexTableOptions",
     "OfficialBaseline",
     "PresetName",
     "ResumeState",
