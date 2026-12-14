@@ -15,7 +15,7 @@ from benchmarks.tables import (
     finite_float,
 )
 
-_MIN_LOG_TIME_SECONDS = 1e-6
+_MINIMUM_LOG_TIME_SECONDS = 1e-6
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,12 +27,18 @@ class TracePoint:
 
 
 @dataclass(frozen=True, slots=True)
-class ConvergenceCurve:
-    """Aggregated anytime Stage-1 penalty mean and std deviation over shared wall-clock time."""
+class _PlotSeriesIdentity:
+    """Shared identity fields for one (instance, optional series, algorithm) group."""
 
     instance_name: str
     series_label: str | None
     algorithm_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class ConvergenceCurve(_PlotSeriesIdentity):
+    """Aggregated anytime Stage-1 penalty mean and std deviation over shared wall-clock time."""
+
     times: tuple[float, ...]
     means: tuple[float, ...]
     standard_deviations: tuple[float, ...]
@@ -41,12 +47,9 @@ class ConvergenceCurve:
 
 
 @dataclass(frozen=True, slots=True)
-class DistributionGroup:
+class DistributionGroup(_PlotSeriesIdentity):
     """Final feasible Stage-1 penalty distribution across seeds for one benchmark group."""
 
-    instance_name: str
-    series_label: str | None
-    algorithm_name: str
     feasible_penalties: tuple[float, ...]
     total_runs: int
 
@@ -154,49 +157,47 @@ def _build_time_grid(
     *,
     log_x: bool,
     grid_size: int,
+    extra_timestamps: Sequence[float] = (),
 ) -> tuple[float, tuple[float, ...]]:
-    effective_maximum_time = max(maximum_time_input, _MIN_LOG_TIME_SECONDS if log_x else 0.0)
+    effective_maximum_time = max(maximum_time_input, _MINIMUM_LOG_TIME_SECONDS if log_x else 0.0)
     if effective_maximum_time <= 0.0:
         effective_maximum_time = 1.0
 
     if not log_x:
+        floor_time = 0.0
         step = effective_maximum_time / float(max(grid_size - 1, 1))
         grid_points = {round(step * index, 12) for index in range(grid_size)}
-        grid_points.add(0.0)
-        grid_points.add(effective_maximum_time)
-        for seed_traces in traces_by_group:
-            for trace in seed_traces:
-                for point in trace:
-                    grid_points.add(point.elapsed_seconds)
-        return 0.0, tuple(sorted(grid_points))
+    else:
+        positive_times = [
+            point.elapsed_seconds
+            for seed_traces in traces_by_group
+            for trace in seed_traces
+            for point in trace
+            if point.elapsed_seconds > 0.0
+        ]
+        fallback_floor = max(effective_maximum_time * 1e-4, 1e-4)
+        minimum_positive = (
+            min(fallback_floor, min(positive_times)) if positive_times else fallback_floor
+        )
+        floor_time = max(_MINIMUM_LOG_TIME_SECONDS, min(minimum_positive, effective_maximum_time))
+        log_start = math.log10(floor_time)
+        log_end = math.log10(effective_maximum_time)
+        count = max(grid_size, 2)
+        grid_points = {
+            10.0 ** (log_start + (log_end - log_start) * index / float(count - 1))
+            for index in range(count)
+        }
 
-    positive_times = [
-        point.elapsed_seconds
-        for seed_traces in traces_by_group
-        for trace in seed_traces
-        for point in trace
-        if point.elapsed_seconds > 0.0
-    ]
-    fallback_floor = max(effective_maximum_time * 1e-4, 1e-4)
-    minimum_positive = (
-        min(fallback_floor, min(positive_times)) if positive_times else fallback_floor
-    )
-    minimum_positive = max(_MIN_LOG_TIME_SECONDS, min(minimum_positive, effective_maximum_time))
-
-    log_start = math.log10(minimum_positive)
-    log_end = math.log10(effective_maximum_time)
-    count = max(grid_size, 2)
-    grid_points = {
-        10.0 ** (log_start + (log_end - log_start) * index / float(count - 1))
-        for index in range(count)
-    }
-    grid_points.add(minimum_positive)
+    grid_points.add(floor_time)
     grid_points.add(effective_maximum_time)
+    for timestamp in extra_timestamps:
+        if math.isfinite(timestamp) and timestamp >= 0.0:
+            grid_points.add(max(floor_time, min(effective_maximum_time, timestamp)))
     for seed_traces in traces_by_group:
         for trace in seed_traces:
             for point in trace:
-                grid_points.add(max(minimum_positive, point.elapsed_seconds))
-    return minimum_positive, tuple(sorted(grid_points))
+                grid_points.add(max(floor_time, point.elapsed_seconds))
+    return floor_time, tuple(sorted(grid_points))
 
 
 def build_plot_data(
@@ -215,11 +216,15 @@ def build_plot_data(
     normalized_records: list[tuple[str | None, BenchmarkRecord]] = [
         entry if isinstance(entry, tuple) else (None, entry) for entry in records
     ]
-    grouped_records: dict[tuple[str, str | None, str], list[BenchmarkRecord]] = {}
+    grouped_records: dict[_PlotSeriesIdentity, list[BenchmarkRecord]] = {}
     for series_label, record in normalized_records:
         algorithm_name = str(record.algorithm["name"])
-        group_key = (record.instance_name, series_label, algorithm_name)
-        grouped_records.setdefault(group_key, []).append(record)
+        group_identity = _PlotSeriesIdentity(
+            instance_name=record.instance_name,
+            series_label=series_label,
+            algorithm_name=algorithm_name,
+        )
+        grouped_records.setdefault(group_identity, []).append(record)
 
     instance_names: list[str] = []
     seen_instances: set[str] = set()
@@ -241,31 +246,72 @@ def build_plot_data(
 
         group_traces: list[list[tuple[TracePoint, ...]]] = []
         group_penalties: list[tuple[float, ...]] = []
-        maximum_time = 0.0
+        series_observed_max_times: dict[str | None, float] = {}
+        series_time_limits: dict[str | None, float | None] = {}
+        stage_2_mode_by_series: dict[str | None, bool] = {}
 
         for row in instance_rows:
             matching_records = grouped_records[
-                (row.instance_name, row.series_label, row.algorithm_name)
+                _PlotSeriesIdentity(
+                    instance_name=row.instance_name,
+                    series_label=row.series_label,
+                    algorithm_name=row.algorithm_name,
+                )
             ]
             seed_traces: list[tuple[TracePoint, ...]] = []
             feasible_penalties: list[float] = []
+            observed_series_max = series_observed_max_times.get(row.series_label, 0.0)
+
             for record in matching_records:
+                stage_2_enabled = bool(record.budget.get("run_stage_2", False))
+                previous_stage_2 = stage_2_mode_by_series.get(row.series_label)
+                if previous_stage_2 is None:
+                    stage_2_mode_by_series[row.series_label] = stage_2_enabled
+                elif previous_stage_2 != stage_2_enabled:
+                    raise ValueError(
+                        f"Conflicting budget for ({instance_name!r}, {row.series_label!r}); "
+                        "pass label=path.jsonl inputs to compare distinct configurations"
+                    )
+
+                budget_limit = finite_float(record.budget.get("stage_1_time_limit"))
+                if budget_limit is not None and budget_limit > 0.0:
+                    series_time_limits[row.series_label] = budget_limit
+                else:
+                    series_time_limits.setdefault(row.series_label, None)
+
                 elapsed = finite_float(record.stage_1.get("elapsed_seconds"))
-                if elapsed is not None and elapsed > maximum_time:
-                    maximum_time = elapsed
+                if elapsed is not None and elapsed > observed_series_max:
+                    observed_series_max = elapsed
                 trace = extract_seed_trace(record)
                 if trace:
                     seed_traces.append(trace)
-                    if trace[-1].elapsed_seconds > maximum_time:
-                        maximum_time = trace[-1].elapsed_seconds
+                    if trace[-1].elapsed_seconds > observed_series_max:
+                        observed_series_max = trace[-1].elapsed_seconds
                 final_penalty = finite_float(record.stage_1.get("penalty"))
                 if bool(record.stage_1.get("found")) and final_penalty is not None:
                     feasible_penalties.append(final_penalty)
+
+            series_observed_max_times[row.series_label] = observed_series_max
             group_traces.append(seed_traces)
             group_penalties.append(tuple(feasible_penalties))
 
+        global_maximum_time = max(series_observed_max_times.values(), default=0.0)
+        series_horizons: dict[str | None, float] = {}
+        for series_label, observed_max in series_observed_max_times.items():
+            series_time_limit = series_time_limits.get(series_label)
+            if series_time_limit is not None and series_time_limit > 0.0:
+                series_horizons[series_label] = min(
+                    global_maximum_time, max(observed_max, series_time_limit)
+                )
+            else:
+                series_horizons[series_label] = observed_max
+
         minimum_positive_time, time_grid = _build_time_grid(
-            group_traces, maximum_time, log_x=log_x, grid_size=grid_size
+            group_traces,
+            global_maximum_time,
+            log_x=log_x,
+            grid_size=grid_size,
+            extra_timestamps=tuple(series_horizons.values()),
         )
 
         convergence_curves: list[ConvergenceCurve] = []
@@ -281,6 +327,11 @@ def build_plot_data(
             evaluated_traces = [
                 evaluate_step_trace(trace, time_grid) for trace in prepared_traces if trace
             ]
+            curve_horizon = (
+                max(minimum_positive_time, series_horizons[row.series_label])
+                if log_x
+                else series_horizons[row.series_label]
+            )
 
             active_times: list[float] = []
             curve_means: list[float] = []
@@ -288,12 +339,13 @@ def build_plot_data(
             active_counts: list[int] = []
             if evaluated_traces:
                 for time_index, query_time in enumerate(time_grid):
-                    active_values = [
-                        trace_values[time_index]
+                    if query_time > curve_horizon:
+                        break
+                    resolved_values = [
+                        value
                         for trace_values in evaluated_traces
-                        if trace_values[time_index] is not None
+                        if (value := trace_values[time_index]) is not None
                     ]
-                    resolved_values = [value for value in active_values if value is not None]
                     if not resolved_values:
                         continue
                     active_times.append(query_time)

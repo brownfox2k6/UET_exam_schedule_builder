@@ -531,15 +531,56 @@ def aggregate_benchmark_records(
 
     summarized: list[tuple[SummaryRow, _ObjectiveSignature]] = []
     baselines_by_group: dict[_GroupKey, BaselineReference] = {}
+    objectives_by_series: dict[_GroupKey, _ObjectiveSignature] = {}
+    budgets_by_series: dict[_GroupKey, tuple[Any, Any]] = {}
+    room_params_by_series: dict[_GroupKey, Mapping[str, Any]] = {}
 
     for group_key in sorted_keys:
         group, algorithm_name = group_key
+        group_records = grouped[group_key]
         row, baseline, objective = _summarize_group(
             group=group,
             algorithm_name=algorithm_name,
-            group_records=grouped[group_key],
+            group_records=group_records,
         )
         summarized.append((row, objective))
+
+        existing_objective = objectives_by_series.get(group)
+        if existing_objective is None:
+            objectives_by_series[group] = objective
+        elif existing_objective != objective:
+            raise ValueError(
+                f"Conflicting evaluation_params for "
+                f"({group.instance_name!r}, {group.series_label!r}); "
+                "pass label=path.jsonl inputs to compare distinct configurations"
+            )
+
+        reference_record = group_records[0]
+        series_budget = (
+            reference_record.budget.get("stage_1_time_limit"),
+            reference_record.budget.get("enforce_single_thread"),
+        )
+        existing_budget = budgets_by_series.get(group)
+        if existing_budget is None:
+            budgets_by_series[group] = series_budget
+        elif existing_budget != series_budget:
+            raise ValueError(
+                f"Conflicting budget for "
+                f"({group.instance_name!r}, {group.series_label!r}); "
+                "pass label=path.jsonl inputs to compare distinct configurations"
+            )
+
+        if reference_record.room_params is not None:
+            existing_room_params = room_params_by_series.get(group)
+            if existing_room_params is None:
+                room_params_by_series[group] = reference_record.room_params
+            elif existing_room_params != reference_record.room_params:
+                raise ValueError(
+                    f"Conflicting room_params for "
+                    f"({group.instance_name!r}, {group.series_label!r}); "
+                    "pass label=path.jsonl inputs to compare distinct configurations"
+                )
+
         if baseline is not None:
             existing = baselines_by_group.get(group)
             if existing is None:

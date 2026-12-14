@@ -6,9 +6,9 @@ import argparse
 import re
 import sys
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, Protocol, cast
 
 import matplotlib
 
@@ -29,21 +29,29 @@ from benchmarks.tables import BaselineReference, SummaryRow, load_labeled_record
 PlotFormat = Literal["png", "pdf"]
 FigureKind = Literal["convergence", "boxplot", "stage2"]
 
-# Colorblind-friendly palette giving every standard algorithm a distinct tone so
+
+@dataclass(frozen=True, slots=True)
+class _AlgorithmStyle:
+    color: str
+    linestyle: str
+    marker: str
+
+
+# Colorblind-friendly palette giving every standard algorithm a distinct style so
 # DSATUR+X and ACO+X stay distinguishable even within the same labeled comparison series.
-_STANDARD_ALGORITHM_COLORS: dict[str, str] = {
-    "DSATUR": "#0F172A",
-    "DSATUR+LS": "#0072B2",
-    "DSATUR+TS": "#D55E00",
-    "DSATUR+SA": "#009E73",
-    "DSATUR+LAHC": "#AA3377",
-    "DSATUR+GD": "#B8860B",
-    "ACO": "#475569",
-    "ACO+LS": "#56B4E9",
-    "ACO+TS": "#F97316",
-    "ACO+SA": "#66C2A5",
-    "ACO+LAHC": "#CC79A7",
-    "ACO+GD": "#E69F00",
+_STANDARD_ALGORITHM_STYLES: dict[str, _AlgorithmStyle] = {
+    "DSATUR": _AlgorithmStyle("#0F172A", "-", "o"),
+    "DSATUR+LS": _AlgorithmStyle("#0072B2", "-", "o"),
+    "DSATUR+TS": _AlgorithmStyle("#D55E00", "-", "o"),
+    "DSATUR+SA": _AlgorithmStyle("#009E73", "-", "o"),
+    "DSATUR+LAHC": _AlgorithmStyle("#AA3377", "-", "o"),
+    "DSATUR+GD": _AlgorithmStyle("#B8860B", "-", "o"),
+    "ACO": _AlgorithmStyle("#475569", "--", "^"),
+    "ACO+LS": _AlgorithmStyle("#56B4E9", "--", "^"),
+    "ACO+TS": _AlgorithmStyle("#F97316", "--", "^"),
+    "ACO+SA": _AlgorithmStyle("#66C2A5", "--", "^"),
+    "ACO+LAHC": _AlgorithmStyle("#CC79A7", "--", "^"),
+    "ACO+GD": _AlgorithmStyle("#E69F00", "--", "^"),
 }
 _FALLBACK_COLORS: tuple[str, ...] = (
     "#8C564B",
@@ -69,19 +77,31 @@ class PlotOptions:
 
 
 @dataclass(frozen=True, slots=True)
-class _Stage2PanelSpec:
+class _Stage2PanelSpecification:
     y_label: str
     precision: int
     row_value: Callable[[SummaryRow], float | None]
     baseline_value: Callable[[BaselineReference], int | None]
 
 
-def _algorithm_color(algorithm_name: str, extra_index: dict[str, int]) -> str:
-    standard_color = _STANDARD_ALGORITHM_COLORS.get(algorithm_name)
-    if standard_color is not None:
-        return standard_color
+class _NamedSeriesGroup(Protocol):
+    @property
+    def series_label(self) -> str | None: ...
+
+    @property
+    def algorithm_name(self) -> str: ...
+
+
+def _resolve_algorithm_style(algorithm_name: str, extra_index: dict[str, int]) -> _AlgorithmStyle:
+    standard_style = _STANDARD_ALGORITHM_STYLES.get(algorithm_name)
+    if standard_style is not None:
+        return standard_style
     index = extra_index.setdefault(algorithm_name, len(extra_index))
-    return _FALLBACK_COLORS[index % len(_FALLBACK_COLORS)]
+    return _AlgorithmStyle(
+        color=_FALLBACK_COLORS[index % len(_FALLBACK_COLORS)],
+        linestyle="-",
+        marker="s",
+    )
 
 
 def _series_index_map(instance_data: InstancePlotData) -> dict[str, int]:
@@ -92,15 +112,10 @@ def _series_index_map(instance_data: InstancePlotData) -> dict[str, int]:
     return mapping
 
 
-def _group_display_label(
-    algorithm_name: str,
-    series_label: str | None,
-    *,
-    has_series_labels: bool,
-) -> str:
-    if has_series_labels and series_label is not None:
-        return f"{series_label} · {algorithm_name}"
-    return algorithm_name
+def _group_display_label(group: _NamedSeriesGroup, *, has_series_labels: bool) -> str:
+    if has_series_labels and group.series_label is not None:
+        return f"{group.series_label} · {group.algorithm_name}"
+    return group.algorithm_name
 
 
 def _baseline_display_label(
@@ -174,6 +189,94 @@ def _plot_baseline_horizontal_lines(
         )
 
 
+def _annotate_infeasible_positions(
+    axis: Axes,
+    entries: Sequence[tuple[int, str]],
+    *,
+    y_position: float,
+    fontsize: float,
+) -> None:
+    for position, message in entries:
+        axis.text(
+            position,
+            y_position,
+            message,
+            ha="center",
+            va="bottom",
+            color="#B91C1C",
+            fontsize=fontsize,
+            fontweight="semibold",
+        )
+
+
+def _draw_labeled_bar(
+    axis: Axes,
+    *,
+    position: int,
+    value: float,
+    annotation: str,
+    color: str,
+    edgecolor: str,
+    linewidth: float,
+    hatch: str | None = None,
+) -> None:
+    bar_container = axis.bar(
+        position,
+        value,
+        width=0.62,
+        color=color,
+        alpha=0.85,
+        edgecolor=edgecolor,
+        hatch=hatch,
+        linewidth=linewidth,
+    )
+    bar_height = float(bar_container.patches[0].get_height())
+    axis.annotate(
+        annotation,
+        xy=(position, bar_height),
+        xytext=(0, 3),
+        textcoords="offset points",
+        ha="center",
+        va="bottom",
+        fontsize=7.5,
+    )
+
+
+def _deduplicate_stage_2_baselines(
+    baselines: Sequence[BaselineReference],
+) -> tuple[BaselineReference, ...]:
+    filtered = [
+        baseline
+        for baseline in baselines
+        if (
+            baseline.room_count is not None
+            or baseline.extra_campuses is not None
+            or baseline.unused_capacity is not None
+        )
+    ]
+    if not filtered:
+        return ()
+    unique_signatures = {
+        (baseline.room_count, baseline.extra_campuses, baseline.unused_capacity)
+        for baseline in filtered
+    }
+    if len(unique_signatures) == 1:
+        return (replace(filtered[0], series_label=None),)
+    deduplicated: list[BaselineReference] = []
+    seen: set[tuple[str | None, int | None, int | None, int | None]] = set()
+    for baseline in filtered:
+        key = (
+            baseline.series_label,
+            baseline.room_count,
+            baseline.extra_campuses,
+            baseline.unused_capacity,
+        )
+        if key not in seen:
+            seen.add(key)
+            deduplicated.append(baseline)
+    return tuple(deduplicated)
+
+
 def render_convergence_figure(
     instance_data: InstancePlotData,
     *,
@@ -185,36 +288,34 @@ def render_convergence_figure(
     axis = axes[0]
 
     series_indices = _series_index_map(instance_data)
-    extra_color_indices: dict[str, int] = {}
+    extra_style_indices: dict[str, int] = {}
     plotted_any_curve = False
 
-    def resolve_linestyle(curve: ConvergenceCurve) -> str:
+    def resolve_linestyle(curve: ConvergenceCurve, base_linestyle: str) -> str:
         if instance_data.has_series_labels and curve.series_label is not None:
             return _SERIES_LINESTYLES[series_indices[curve.series_label] % len(_SERIES_LINESTYLES)]
-        return "--" if curve.algorithm_name.startswith("ACO") else "-"
+        return base_linestyle
 
     for curve in instance_data.convergence_curves:
-        color = _algorithm_color(curve.algorithm_name, extra_color_indices)
+        style = _resolve_algorithm_style(curve.algorithm_name, extra_style_indices)
         label = _group_display_label(
-            curve.algorithm_name,
-            curve.series_label,
+            curve,
             has_series_labels=instance_data.has_series_labels,
         )
-        marker = "^" if curve.algorithm_name.startswith("ACO") else "o"
+        linestyle = resolve_linestyle(curve, style.linestyle)
         if not curve.times:
             axis.plot(
                 [],
                 [],
-                color=color,
-                linestyle=resolve_linestyle(curve),
-                marker=marker,
+                color=style.color,
+                linestyle=linestyle,
+                marker=style.marker,
                 markersize=4.5,
-                label=f"{label} (0/{curve.total_runs} feas)",
+                label=f"{label} (0/{curve.total_runs} feasible)",
             )
             continue
 
         plotted_any_curve = True
-        linestyle = resolve_linestyle(curve)
         times = list(curve.times)
         means = list(curve.means)
         lower_bounds = [
@@ -234,10 +335,10 @@ def render_convergence_figure(
             times,
             means,
             where="post",
-            color=color,
+            color=style.color,
             linestyle=linestyle,
             linewidth=2.0,
-            marker=marker,
+            marker=style.marker,
             markersize=4.0,
             markevery=marker_interval,
             label=label,
@@ -248,7 +349,7 @@ def render_convergence_figure(
             lower_bounds,
             upper_bounds,
             step="post",
-            color=color,
+            color=style.color,
             alpha=0.16,
             zorder=1,
         )
@@ -296,26 +397,22 @@ def render_boxplot_figure(
     figure, axes = _create_figure(width=width, height=5.0)
     axis = axes[0]
 
-    extra_color_indices: dict[str, int] = {}
+    extra_style_indices: dict[str, int] = {}
     tick_positions = list(range(1, len(instance_data.distributions) + 1))
     tick_labels = [
-        _group_display_label(
-            group.algorithm_name,
-            group.series_label,
-            has_series_labels=instance_data.has_series_labels,
-        )
+        _group_display_label(group, has_series_labels=instance_data.has_series_labels)
         for group in instance_data.distributions
     ]
 
     non_empty_values: list[list[float]] = []
     non_empty_positions: list[int] = []
     non_empty_colors: list[str] = []
-    infeasible_indices: list[int] = []
+    infeasible_entries: list[tuple[int, str]] = []
 
     for index, group in enumerate(instance_data.distributions, start=1):
-        color = _algorithm_color(group.algorithm_name, extra_color_indices)
+        color = _resolve_algorithm_style(group.algorithm_name, extra_style_indices).color
         if not group.feasible_penalties:
-            infeasible_indices.append(index)
+            infeasible_entries.append((index, f"0/{group.total_runs}\nInfeasible"))
             continue
         values = list(group.feasible_penalties)
         non_empty_values.append(values)
@@ -368,23 +465,18 @@ def render_boxplot_figure(
     axis.set_xticklabels(tick_labels, rotation=30, ha="right")
     axis.set_xlim(0.4, len(instance_data.distributions) + 0.6)
 
-    y_min, y_max = axis.get_ylim()
+    y_minimum, y_maximum = axis.get_ylim()
     if not non_empty_values and not (show_baseline and instance_data.baselines):
         axis.set_ylim(0.0, 1.0)
-        y_min, y_max = 0.0, 1.0
+        y_minimum, y_maximum = 0.0, 1.0
 
-    infeasible_y = y_min + 0.06 * (y_max - y_min)
-    for position in infeasible_indices:
-        axis.text(
-            position,
-            infeasible_y,
-            "0/N\nInfeasible",
-            ha="center",
-            va="bottom",
-            color="#B91C1C",
-            fontsize=8.0,
-            fontweight="semibold",
-        )
+    infeasible_y_position = y_minimum + 0.06 * (y_maximum - y_minimum)
+    _annotate_infeasible_positions(
+        axis,
+        infeasible_entries,
+        y_position=infeasible_y_position,
+        fontsize=8.0,
+    )
 
     axis.set_ylabel("Stage-1 Penalty")
     axis.set_title(f"{instance_data.instance_name} — Final Stage-1 Penalty Distribution")
@@ -398,41 +490,35 @@ def render_stage_2_figure(instance_data: InstancePlotData) -> Figure | None:
     if not enabled_rows:
         return None
 
-    stage_2_baselines = [
-        baseline for baseline in instance_data.baselines if baseline.room_count is not None
-    ]
-    total_slots = len(enabled_rows) + len(stage_2_baselines)
-    width = max(8.0, min(15.0, 2.5 + 0.9 * total_slots))
+    stage_2_baselines = _deduplicate_stage_2_baselines(instance_data.baselines)
+    bar_count = len(enabled_rows) + len(stage_2_baselines)
+    width = max(8.0, min(15.0, 2.5 + 0.9 * bar_count))
     figure, axes = _create_figure(width=width, height=7.8, row_count=3, sharex=True)
 
-    extra_color_indices: dict[str, int] = {}
-    x_positions = list(range(total_slots))
+    extra_style_indices: dict[str, int] = {}
+    x_positions = list(range(bar_count))
     x_labels = [
-        _group_display_label(
-            row.algorithm_name,
-            row.series_label,
-            has_series_labels=instance_data.has_series_labels,
-        )
+        _group_display_label(row, has_series_labels=instance_data.has_series_labels)
         for row in enabled_rows
     ] + [
         _baseline_display_label(baseline, has_series_labels=instance_data.has_series_labels)
         for baseline in stage_2_baselines
     ]
 
-    panel_specs: tuple[_Stage2PanelSpec, ...] = (
-        _Stage2PanelSpec(
+    panel_specifications: tuple[_Stage2PanelSpecification, ...] = (
+        _Stage2PanelSpecification(
             y_label="Opened Rooms",
             precision=1,
             row_value=lambda row: row.room_count_mean,
             baseline_value=lambda baseline: baseline.room_count,
         ),
-        _Stage2PanelSpec(
+        _Stage2PanelSpecification(
             y_label="Extra Campuses",
             precision=2,
             row_value=lambda row: row.extra_campuses_mean,
             baseline_value=lambda baseline: baseline.extra_campuses,
         ),
-        _Stage2PanelSpec(
+        _Stage2PanelSpecification(
             y_label="Unused Seats",
             precision=1,
             row_value=lambda row: row.unused_capacity_mean,
@@ -440,88 +526,64 @@ def render_stage_2_figure(instance_data: InstancePlotData) -> Figure | None:
         ),
     )
 
-    for panel_index, spec in enumerate(panel_specs):
+    for panel_index, specification in enumerate(panel_specifications):
         axis = axes[panel_index]
         positive_heights: list[float] = []
-        infeasible_positions: list[int] = []
+        infeasible_entries: list[tuple[int, str]] = []
 
         for position, row in enumerate(enabled_rows):
-            color = _algorithm_color(row.algorithm_name, extra_color_indices)
-            value = spec.row_value(row) if row.stage_2_feasible_runs > 0 else None
+            color = _resolve_algorithm_style(row.algorithm_name, extra_style_indices).color
+            value = specification.row_value(row) if row.stage_2_feasible_runs > 0 else None
             if value is not None:
                 positive_heights.append(value)
-                bar_container = axis.bar(
-                    position,
-                    value,
-                    width=0.62,
+                annotation = f"{value:.{specification.precision}f}"
+                if row.stage_2_feasible_runs < row.total_runs:
+                    annotation += f"\n({row.stage_2_feasible_runs}/{row.total_runs})"
+                _draw_labeled_bar(
+                    axis,
+                    position=position,
+                    value=value,
+                    annotation=annotation,
                     color=color,
-                    alpha=0.85,
                     edgecolor="#1F2937",
                     linewidth=0.7,
                 )
-                bar_height = float(bar_container.patches[0].get_height())
-                annotation = f"{value:.{spec.precision}f}"
-                if row.stage_2_feasible_runs < row.total_runs:
-                    annotation += f"\n({row.stage_2_feasible_runs}/{row.total_runs})"
-                axis.annotate(
-                    annotation,
-                    xy=(position, bar_height),
-                    xytext=(0, 3),
-                    textcoords="offset points",
-                    ha="center",
-                    va="bottom",
-                    fontsize=7.5,
-                )
             else:
-                infeasible_positions.append(position)
+                infeasible_entries.append((position, "0%\nInfeasible"))
 
         for offset_index, baseline in enumerate(stage_2_baselines):
             position = len(enabled_rows) + offset_index
-            raw_baseline_value = spec.baseline_value(baseline)
+            raw_baseline_value = specification.baseline_value(baseline)
             if raw_baseline_value is None:
                 continue
             baseline_value = float(raw_baseline_value)
             positive_heights.append(baseline_value)
-            axis.bar(
-                position,
-                baseline_value,
-                width=0.62,
+            _draw_labeled_bar(
+                axis,
+                position=position,
+                value=baseline_value,
+                annotation=f"{int(raw_baseline_value)}",
                 color="#94A3B8",
-                alpha=0.85,
                 edgecolor="#1E293B",
                 hatch="//",
                 linewidth=0.8,
             )
-            axis.annotate(
-                f"{int(raw_baseline_value)}",
-                xy=(position, baseline_value),
-                xytext=(0, 3),
-                textcoords="offset points",
-                ha="center",
-                va="bottom",
-                fontsize=7.5,
-            )
 
         upper_limit = max(1.0, max(positive_heights, default=0.0) * 1.22)
         axis.set_ylim(0.0, upper_limit)
-        annotation_y = 0.04 * upper_limit
-        for position in infeasible_positions:
-            axis.text(
-                position,
-                annotation_y,
-                "0%\nInfeasible",
-                ha="center",
-                va="bottom",
-                color="#B91C1C",
-                fontsize=7.5,
-                fontweight="semibold",
-            )
-        axis.set_ylabel(spec.y_label)
+        annotation_y_position = 0.04 * upper_limit
+        _annotate_infeasible_positions(
+            axis,
+            infeasible_entries,
+            y_position=annotation_y_position,
+            fontsize=7.5,
+        )
+        axis.set_ylabel(specification.y_label)
 
     axes[0].set_title(f"{instance_data.instance_name} — Stage-2 Room Assignment Comparison")
     axes[-1].set_xticks(x_positions)
     axes[-1].set_xticklabels(x_labels, rotation=30, ha="right")
-    axes[-1].set_xlim(-0.6, total_slots - 0.4)
+    axes[-1].set_xlim(-0.6, bar_count - 0.4)
     figure.tight_layout()
     return figure
 
@@ -637,7 +699,8 @@ def build_plots_argument_parser() -> argparse.ArgumentParser:
         "inputs",
         nargs="+",
         help=(
-            "One or more JSONL paths or label=path.jsonl specs (e.g. HLP=500=results/main.jsonl)."
+            "One or more JSONL paths or label=path.jsonl specifications "
+            "(e.g. HLP=500=results/main.jsonl)."
         ),
     )
     parser.add_argument(

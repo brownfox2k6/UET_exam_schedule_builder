@@ -321,6 +321,11 @@ def test_render_and_save_all_figure_types_including_infeasible_and_skipped_stage
     )
     assert "Stage-1 Penalty" in convergence_no_baseline.axes[0].get_ylabel()
     assert boxplot_figure.axes[0].get_ylabel() == "Stage-1 Penalty"
+    # Boxplot annotates infeasible groups with exact run denominator, not hardcoded "0/N".
+    boxplot_texts = [text.get_text() for text in boxplot_figure.axes[0].texts]
+    assert "0/1\nInfeasible" in boxplot_texts
+    assert all("0/N" not in text for text in boxplot_texts)
+
     # All 3 panels annotate 0/N Stage-2 infeasible algorithms at 4% of each panel's final ylim.
     for axis in stage_2_figure.axes:
         axis_texts = [text.get_text() for text in axis.texts]
@@ -329,7 +334,7 @@ def test_render_and_save_all_figure_types_including_infeasible_and_skipped_stage
             text.get_position()[1] for text in axis.texts if text.get_text() == "0%\nInfeasible"
         ]
         _, y_upper = axis.get_ylim()
-        assert all(y == pytest.approx(0.04 * y_upper) for y in infeasible_y_values)
+        assert all(y_value == pytest.approx(0.04 * y_upper) for y_value in infeasible_y_values)
 
     # Save all 3 figure types in both PNG and PDF formats headlessly.
     figures_directory = tmp_path / "figures"
@@ -586,9 +591,167 @@ def test_labeled_curves_keep_distinct_visual_styles_and_reject_unlabeled_config_
     assert plotted_lines[0].get_color() != plotted_lines[1].get_color()
     assert plotted_lines[0].get_marker() != plotted_lines[1].get_marker()
 
-    # Unlabeled records differing in budget (e.g. 90s vs 300s) must raise ValueError cleanly.
+    # Unlabeled records differing in budget (e.g. 90s vs 300s) or evaluation_params across disjoint
+    # algorithms without a baseline must raise ValueError cleanly.
     short_budget_record = _make_record(algorithm_name="ACO", base_seed=1, stage_1_penalty=120.0)
     long_budget_record = _make_record(algorithm_name="ACO", base_seed=2, stage_1_penalty=110.0)
     long_budget_record.budget["stage_1_time_limit"] = 300.0
     with pytest.raises(ValueError, match="Conflicting budget"):
         build_plot_data([short_budget_record, long_budget_record])
+
+    disjoint_high_load = _make_record(
+        algorithm_name="DSATUR",
+        base_seed=1,
+        stage_1_penalty=200.0,
+        evaluation_params={
+            "penalty_decay_base": 2.0,
+            "max_penalty_days": None,
+            "high_load_penalty_weight": 500.0,
+            "high_load_threshold": 0.8,
+        },
+    )
+    disjoint_no_high_load = _make_record(algorithm_name="ACO", base_seed=1, stage_1_penalty=150.0)
+    with pytest.raises(ValueError, match="Conflicting evaluation_params"):
+        build_plot_data([disjoint_high_load, disjoint_no_high_load])
+
+    disjoint_300s = _make_record(algorithm_name="ACO", base_seed=1, stage_1_penalty=140.0)
+    disjoint_300s.budget["stage_1_time_limit"] = 300.0
+    with pytest.raises(ValueError, match="Conflicting budget"):
+        build_plot_data([_make_record(algorithm_name="DSATUR", base_seed=1), disjoint_300s])
+
+    # Single unlabeled suite with DSATUR+TS (stage_1a_time_fraction=None) and ACO+TS (0.3) is valid.
+    aco_hybrid_record = _make_record(
+        algorithm_name="ACO+TS",
+        base_seed=1,
+        stage_1_penalty=105.0,
+        history=[{"elapsed_seconds": 0.5, "penalty": 105.0}],
+    )
+    aco_hybrid_record.budget["stage_1a_time_fraction"] = 0.3
+    suite_plot_data = build_plot_data(
+        [
+            _make_record(
+                algorithm_name="DSATUR+TS",
+                base_seed=1,
+                stage_1_penalty=115.0,
+                history=[{"elapsed_seconds": 0.2, "penalty": 115.0}],
+            ),
+            aco_hybrid_record,
+        ]
+    )
+    assert len(suite_plot_data[0].convergence_curves) == 2
+
+    # Short-budget convergence curve stops at its own 90s horizon instead of stretching to 300s.
+    record_90s = _make_record(
+        algorithm_name="ACO",
+        base_seed=1,
+        stage_1_penalty=120.0,
+        stage_1_time=90.0,
+        history=[
+            {"elapsed_seconds": 5.0, "penalty": 140.0},
+            {"elapsed_seconds": 80.0, "penalty": 120.0},
+        ],
+    )
+    record_90s.budget["stage_1_time_limit"] = 90.0
+    record_300s = _make_record(
+        algorithm_name="ACO",
+        base_seed=1,
+        stage_1_penalty=105.0,
+        stage_1_time=300.0,
+        history=[
+            {"elapsed_seconds": 5.0, "penalty": 135.0},
+            {"elapsed_seconds": 250.0, "penalty": 105.0},
+        ],
+    )
+    record_300s.budget["stage_1_time_limit"] = 300.0
+    for use_log_x in (False, True):
+        budget_comparison = build_plot_data(
+            [("90s", record_90s), ("300s", record_300s)],
+            log_x=use_log_x,
+            grid_size=20,
+        )[0]
+        curve_90s, curve_300s = budget_comparison.convergence_curves
+        assert curve_90s.times[-1] == pytest.approx(90.0)
+        assert curve_300s.times[-1] == pytest.approx(300.0)
+
+
+def test_stage2_figure_deduplicates_identical_baselines_and_formats_infeasible_denominator():
+    high_load_baseline = {
+        "proximity_penalty": 200.0,
+        "high_load_penalty": 300.0,
+        "total_penalty": 500.0,
+        "stage1_feasible": True,
+        "room_count": 18,
+        "shared_room_conflicts": 4,
+        "extra_locations": 2,
+        "unused_capacity": 45,
+    }
+    no_high_load_baseline = {
+        "proximity_penalty": 200.0,
+        "high_load_penalty": 0.0,
+        "total_penalty": 200.0,
+        "stage1_feasible": True,
+        "room_count": 18,
+        "shared_room_conflicts": 4,
+        "extra_locations": 2,
+        "unused_capacity": 45,
+    }
+    ablation_records = [
+        (
+            "HLP=500",
+            _make_record(
+                instance_name="UET_242_2",
+                algorithm_name="DSATUR+TS",
+                base_seed=1,
+                stage_1_penalty=320.0,
+                baseline=high_load_baseline,
+                evaluation_params={
+                    "penalty_decay_base": 2.0,
+                    "max_penalty_days": None,
+                    "high_load_penalty_weight": 500.0,
+                    "high_load_threshold": 0.8,
+                },
+            ),
+        ),
+        (
+            "HLP=0",
+            _make_record(
+                instance_name="UET_242_2",
+                algorithm_name="DSATUR+TS",
+                base_seed=1,
+                stage_1_penalty=180.0,
+                baseline=no_high_load_baseline,
+            ),
+        ),
+        (
+            "HLP=0",
+            _make_record(
+                instance_name="UET_242_2",
+                algorithm_name="ACO",
+                base_seed=1,
+                stage_1_found=False,
+                stage_1_penalty=None,
+                baseline=no_high_load_baseline,
+            ),
+        ),
+        (
+            "HLP=0",
+            _make_record(
+                instance_name="UET_242_2",
+                algorithm_name="ACO",
+                base_seed=2,
+                stage_1_found=False,
+                stage_1_penalty=None,
+                baseline=no_high_load_baseline,
+            ),
+        ),
+    ]
+    ablation_data = build_plot_data(ablation_records)[0]
+    stage_2_figure = render_stage_2_figure(ablation_data)
+    assert stage_2_figure is not None
+    tick_labels = [tick.get_text() for tick in stage_2_figure.axes[-1].get_xticklabels()]
+    assert tick_labels.count("Official UET") == 1
+    assert not any(label.startswith("Official UET (") for label in tick_labels)
+
+    boxplot_figure = render_boxplot_figure(ablation_data)
+    boxplot_texts = [text.get_text() for text in boxplot_figure.axes[0].texts]
+    assert "0/2\nInfeasible" in boxplot_texts
