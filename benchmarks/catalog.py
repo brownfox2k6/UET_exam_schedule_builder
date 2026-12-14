@@ -4,25 +4,83 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     import solvers
 
 DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION = 0.5
-STANDARD_ALGORITHM_NAMES: tuple[str, ...] = (
-    "DSATUR",
-    "DSATUR+LS",
-    "DSATUR+TS",
-    "DSATUR+SA",
-    "DSATUR+LAHC",
-    "DSATUR+GD",
-    "ACO",
-    "ACO+LS",
-    "ACO+TS",
-    "ACO+SA",
-    "ACO+LAHC",
-    "ACO+GD",
+
+ConstructorKind = Literal["dsatur", "ant_colony"]
+ImproverKind = Literal[
+    "local_search",
+    "tabu_search",
+    "simulated_annealing",
+    "late_acceptance",
+    "great_deluge",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class _StandardAlgorithmDefinition:
+    name: str
+    constructor_kind: ConstructorKind
+    improver_kind: ImproverKind | None = None
+    uses_stage_1a_fraction: bool = False
+
+
+_STANDARD_ALGORITHM_DEFINITIONS: tuple[_StandardAlgorithmDefinition, ...] = (
+    _StandardAlgorithmDefinition(name="DSATUR", constructor_kind="dsatur"),
+    _StandardAlgorithmDefinition(
+        name="DSATUR+LS", constructor_kind="dsatur", improver_kind="local_search"
+    ),
+    _StandardAlgorithmDefinition(
+        name="DSATUR+TS", constructor_kind="dsatur", improver_kind="tabu_search"
+    ),
+    _StandardAlgorithmDefinition(
+        name="DSATUR+SA", constructor_kind="dsatur", improver_kind="simulated_annealing"
+    ),
+    _StandardAlgorithmDefinition(
+        name="DSATUR+LAHC", constructor_kind="dsatur", improver_kind="late_acceptance"
+    ),
+    _StandardAlgorithmDefinition(
+        name="DSATUR+GD", constructor_kind="dsatur", improver_kind="great_deluge"
+    ),
+    _StandardAlgorithmDefinition(name="ACO", constructor_kind="ant_colony"),
+    _StandardAlgorithmDefinition(
+        name="ACO+LS",
+        constructor_kind="ant_colony",
+        improver_kind="local_search",
+        uses_stage_1a_fraction=True,
+    ),
+    _StandardAlgorithmDefinition(
+        name="ACO+TS",
+        constructor_kind="ant_colony",
+        improver_kind="tabu_search",
+        uses_stage_1a_fraction=True,
+    ),
+    _StandardAlgorithmDefinition(
+        name="ACO+SA",
+        constructor_kind="ant_colony",
+        improver_kind="simulated_annealing",
+        uses_stage_1a_fraction=True,
+    ),
+    _StandardAlgorithmDefinition(
+        name="ACO+LAHC",
+        constructor_kind="ant_colony",
+        improver_kind="late_acceptance",
+        uses_stage_1a_fraction=True,
+    ),
+    _StandardAlgorithmDefinition(
+        name="ACO+GD",
+        constructor_kind="ant_colony",
+        improver_kind="great_deluge",
+        uses_stage_1a_fraction=True,
+    ),
+)
+
+STANDARD_ALGORITHM_NAMES: tuple[str, ...] = tuple(
+    definition.name for definition in _STANDARD_ALGORITHM_DEFINITIONS
 )
 
 
@@ -96,29 +154,30 @@ def build_standard_algorithms(
             return solvers.AntColonyOptimization(num_iterations=None, num_workers=1)
         return solvers.AntColonyOptimization(num_workers=1)
 
-    constructor_factories: dict[str, Callable[[], solvers.SlotConstructorConfig]] = {
-        "DSATUR": solvers.DsaturConstruction,
-        "ACO": make_ant_colony,
+    constructor_factories: dict[ConstructorKind, Callable[[], solvers.SlotConstructorConfig]] = {
+        "dsatur": solvers.DsaturConstruction,
+        "ant_colony": make_ant_colony,
     }
-    improver_factories: dict[str, Callable[[], solvers.SlotImproverConfig]] = {
-        "LS": make_local_search,
-        "TS": make_tabu_search,
-        "SA": make_simulated_annealing,
-        "LAHC": make_late_acceptance,
-        "GD": make_great_deluge,
+    improver_factories: dict[ImproverKind, Callable[[], solvers.SlotImproverConfig]] = {
+        "local_search": make_local_search,
+        "tabu_search": make_tabu_search,
+        "simulated_annealing": make_simulated_annealing,
+        "late_acceptance": make_late_acceptance,
+        "great_deluge": make_great_deluge,
     }
 
     configs: list[AlgorithmConfig] = []
-    for name in STANDARD_ALGORITHM_NAMES:
-        constructor_name, _, improver_name = name.partition("+")
-        constructor = constructor_factories[constructor_name]()
-        improver = improver_factories[improver_name]() if improver_name else None
-        hybrid_fraction = (
-            stage_1a_time_fraction if constructor_name == "ACO" and improver is not None else None
+    for definition in _STANDARD_ALGORITHM_DEFINITIONS:
+        constructor = constructor_factories[definition.constructor_kind]()
+        improver = (
+            improver_factories[definition.improver_kind]()
+            if definition.improver_kind is not None
+            else None
         )
+        hybrid_fraction = stage_1a_time_fraction if definition.uses_stage_1a_fraction else None
         configs.append(
             AlgorithmConfig(
-                name=name,
+                name=definition.name,
                 constructor=constructor,
                 improver=improver,
                 stage_1a_time_fraction=hybrid_fraction,

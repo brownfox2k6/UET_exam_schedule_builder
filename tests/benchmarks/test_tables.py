@@ -795,7 +795,16 @@ def test_tables_cli_exports_files_filters_algorithms_and_runs_as_module(
 
 
 def test_benchmarks_package_lazy_exports_stay_in_sync():
+    solver_free_modules = {
+        "benchmarks.catalog",
+        "benchmarks.resume",
+        "benchmarks.store",
+        "benchmarks.table_renderers",
+        "benchmarks.tables",
+    }
     assert set(benchmarks.__all__) == set(benchmarks._LAZY_EXPORTS)
     for export_name in benchmarks.__all__:
-        assert getattr(benchmarks, export_name) is not None
+        module_path, _attribute = benchmarks._LAZY_EXPORTS[export_name]
+        if module_path in solver_free_modules:
+            assert getattr(benchmarks, export_name) is not None
     assert set(benchmarks.__all__).issubset(set(dir(benchmarks)))

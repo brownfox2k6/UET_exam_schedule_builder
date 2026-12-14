@@ -295,10 +295,14 @@ def _baseline_from_record(
     )
 
 
-def _relative_gap_percent(metric_value: float | None, baseline_value: float | None) -> float | None:
-    if metric_value is None or baseline_value is None or baseline_value <= 0.0:
+def _relative_gap_percent(
+    metric_value: float | None,
+    baseline_value: int | float | None,
+) -> float | None:
+    if metric_value is None or baseline_value is None or float(baseline_value) <= 0.0:
         return None
-    return ((metric_value - baseline_value) / baseline_value) * 100.0
+    baseline_float = float(baseline_value)
+    return ((metric_value - baseline_float) / baseline_float) * 100.0
 
 
 def _summarize_group(
@@ -379,26 +383,24 @@ def _summarize_group(
         penalty_standard_deviation = statistics.stdev(feasible_penalties)
     penalty_median = statistics.median(feasible_penalties) if feasible_penalties else None
 
-    baseline_total = group_baseline.total_penalty if group_baseline is not None else None
-    baseline_rooms = (
-        float(group_baseline.room_count)
-        if group_baseline is not None and group_baseline.room_count is not None
-        else None
-    )
-    baseline_extra_campuses = (
-        float(group_baseline.extra_campuses)
-        if group_baseline is not None and group_baseline.extra_campuses is not None
-        else None
-    )
-    baseline_unused_capacity = (
-        float(group_baseline.unused_capacity)
-        if group_baseline is not None and group_baseline.unused_capacity is not None
-        else None
-    )
-
     room_count_mean = _compute_mean(room_counts)
     extra_campuses_mean = _compute_mean(extra_campuses)
     unused_capacity_mean = _compute_mean(unused_capacities)
+
+    if group_baseline is not None:
+        baseline_total: float | None = group_baseline.total_penalty
+        room_count_gap_percent = _relative_gap_percent(room_count_mean, group_baseline.room_count)
+        extra_campuses_gap_percent = _relative_gap_percent(
+            extra_campuses_mean, group_baseline.extra_campuses
+        )
+        unused_capacity_gap_percent = _relative_gap_percent(
+            unused_capacity_mean, group_baseline.unused_capacity
+        )
+    else:
+        baseline_total = None
+        room_count_gap_percent = None
+        extra_campuses_gap_percent = None
+        unused_capacity_gap_percent = None
 
     row = SummaryRow(
         instance_name=group.instance_name,
@@ -417,15 +419,11 @@ def _summarize_group(
         stage_2_feasible_runs=stage_2_feasible_runs,
         stage_2_optimal_runs=stage_2_optimal_runs,
         room_count_mean=room_count_mean,
-        room_count_gap_percent=_relative_gap_percent(room_count_mean, baseline_rooms),
+        room_count_gap_percent=room_count_gap_percent,
         extra_campuses_mean=extra_campuses_mean,
-        extra_campuses_gap_percent=_relative_gap_percent(
-            extra_campuses_mean, baseline_extra_campuses
-        ),
+        extra_campuses_gap_percent=extra_campuses_gap_percent,
         unused_capacity_mean=unused_capacity_mean,
-        unused_capacity_gap_percent=_relative_gap_percent(
-            unused_capacity_mean, baseline_unused_capacity
-        ),
+        unused_capacity_gap_percent=unused_capacity_gap_percent,
         stage_1_time_mean=_compute_mean(stage_1_times),
         stage_2_time_mean=_compute_mean(stage_2_times),
         is_best_penalty=False,

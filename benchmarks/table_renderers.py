@@ -357,6 +357,10 @@ def _csv_integer(value: int | None) -> str:
     return str(value) if value is not None else ""
 
 
+def _csv_baseline_gap(value: int | float | None) -> str:
+    return "0.0" if value is not None and float(value) > 0.0 else ""
+
+
 def render_csv_table(
     table: BenchmarkSummaryTable,
     *,
@@ -427,27 +431,19 @@ def render_csv_table(
                     "",
                     "",
                     repr(baseline.total_penalty),
-                    "0.0" if baseline.total_penalty > 0.0 else "",
-                    "0.0" if baseline.total_penalty > 0.0 else "",
+                    _csv_baseline_gap(baseline.total_penalty),
+                    _csv_baseline_gap(baseline.total_penalty),
                     "True" if baseline.room_count is not None else "False",
                     baseline_stage_2_feasible,
                     baseline_stage_2_rate,
                     "",
                     "",
                     _csv_integer(baseline.room_count),
-                    "0.0" if baseline.room_count is not None and baseline.room_count > 0 else "",
+                    _csv_baseline_gap(baseline.room_count),
                     _csv_integer(baseline.extra_campuses),
-                    (
-                        "0.0"
-                        if baseline.extra_campuses is not None and baseline.extra_campuses > 0
-                        else ""
-                    ),
+                    _csv_baseline_gap(baseline.extra_campuses),
                     _csv_integer(baseline.unused_capacity),
-                    (
-                        "0.0"
-                        if baseline.unused_capacity is not None and baseline.unused_capacity > 0
-                        else ""
-                    ),
+                    _csv_baseline_gap(baseline.unused_capacity),
                     "",
                     "",
                     "False",
