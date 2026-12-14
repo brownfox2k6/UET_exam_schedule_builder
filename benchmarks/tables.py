@@ -477,22 +477,41 @@ def _matches_scope_minimum(
     return math.isclose(value, target, rel_tol=_TIE_TOLERANCE, abs_tol=_TIE_TOLERANCE)
 
 
-def aggregate_benchmark_records(
-    records: Sequence[BenchmarkRecord] | Sequence[tuple[str | None, BenchmarkRecord]],
+def _record_series_value[SeriesValue](
+    registry: dict[_GroupKey, SeriesValue],
+    group: _GroupKey,
+    value: SeriesValue,
+    label: str,
     *,
-    algorithms: Sequence[str] | None = None,
-) -> BenchmarkSummaryTable:
-    """Aggregate multi-seed benchmark records into sorted summary rows and baselines."""
-    if not records:
-        raise ValueError("Cannot aggregate an empty sequence of benchmark records")
+    suggest_labels: bool = True,
+) -> None:
+    existing = registry.get(group)
+    if existing is None:
+        registry[group] = value
+        return
+    if existing != value:
+        suffix = (
+            "; pass label=path.jsonl inputs to compare distinct configurations"
+            if suggest_labels
+            else ""
+        )
+        raise ValueError(
+            f"Conflicting {label} for ({group.instance_name!r}, {group.series_label!r}){suffix}"
+        )
 
+
+def _group_records_for_aggregation(
+    records: Sequence[BenchmarkRecord] | Sequence[tuple[str | None, BenchmarkRecord]],
+    algorithms: Sequence[str] | None,
+) -> tuple[
+    dict[tuple[_GroupKey, str], list[BenchmarkRecord]],
+    dict[str, int],
+    dict[str | None, int],
+]:
     normalized_records: list[tuple[str | None, BenchmarkRecord]] = []
     available_algorithm_names: set[str] = set()
     for entry in records:
-        if isinstance(entry, tuple):
-            series_label, record = entry
-        else:
-            series_label, record = None, entry
+        series_label, record = entry if isinstance(entry, tuple) else (None, entry)
         available_algorithm_names.add(_extract_algorithm_name(record))
         normalized_records.append((series_label, record))
 
@@ -510,16 +529,51 @@ def aggregate_benchmark_records(
         algorithm_name = _extract_algorithm_name(record)
         if selected_algorithms is not None and algorithm_name not in selected_algorithms:
             continue
-        if record.instance_name not in instance_order:
-            instance_order[record.instance_name] = len(instance_order)
-        if series_label not in series_order:
-            series_order[series_label] = len(series_order)
+        instance_order.setdefault(record.instance_name, len(instance_order))
+        series_order.setdefault(series_label, len(series_order))
         group_key = (_GroupKey(record.instance_name, series_label), algorithm_name)
         grouped.setdefault(group_key, []).append(record)
 
     if not grouped:
         raise ValueError("No benchmark records matched the selected algorithm filter")
+    return grouped, instance_order, series_order
 
+
+def _deduplicate_baselines(
+    instance_order: Mapping[str, int],
+    baselines_by_group: Mapping[_GroupKey, BaselineReference],
+) -> tuple[BaselineReference, ...]:
+    deduplicated_baselines: list[BaselineReference] = []
+    seen_baseline_signatures: set[tuple[Any, ...]] = set()
+    for instance_name in instance_order:
+        instance_baselines = [
+            baseline
+            for group, baseline in baselines_by_group.items()
+            if group.instance_name == instance_name
+        ]
+        if not instance_baselines:
+            continue
+        if len({item.deduplication_key() for item in instance_baselines}) == 1:
+            deduplicated_baselines.append(replace(instance_baselines[0], series_label=None))
+            continue
+        for baseline in instance_baselines:
+            signature = (baseline.series_label, baseline.deduplication_key())
+            if signature not in seen_baseline_signatures:
+                seen_baseline_signatures.add(signature)
+                deduplicated_baselines.append(baseline)
+    return tuple(deduplicated_baselines)
+
+
+def aggregate_benchmark_records(
+    records: Sequence[BenchmarkRecord] | Sequence[tuple[str | None, BenchmarkRecord]],
+    *,
+    algorithms: Sequence[str] | None = None,
+) -> BenchmarkSummaryTable:
+    """Aggregate multi-seed benchmark records into sorted summary rows and baselines."""
+    if not records:
+        raise ValueError("Cannot aggregate an empty sequence of benchmark records")
+
+    grouped, instance_order, series_order = _group_records_for_aggregation(records, algorithms)
     sorted_keys = sorted(
         grouped,
         key=lambda key: (
@@ -532,7 +586,7 @@ def aggregate_benchmark_records(
     summarized: list[tuple[SummaryRow, _ObjectiveSignature]] = []
     baselines_by_group: dict[_GroupKey, BaselineReference] = {}
     objectives_by_series: dict[_GroupKey, _ObjectiveSignature] = {}
-    budgets_by_series: dict[_GroupKey, tuple[Any, Any]] = {}
+    budgets_by_series: dict[_GroupKey, tuple[Any, bool, Any]] = {}
     room_params_by_series: dict[_GroupKey, Mapping[str, Any]] = {}
 
     for group_key in sorted_keys:
@@ -545,92 +599,48 @@ def aggregate_benchmark_records(
         )
         summarized.append((row, objective))
 
-        existing_objective = objectives_by_series.get(group)
-        if existing_objective is None:
-            objectives_by_series[group] = objective
-        elif existing_objective != objective:
-            raise ValueError(
-                f"Conflicting evaluation_params for "
-                f"({group.instance_name!r}, {group.series_label!r}); "
-                "pass label=path.jsonl inputs to compare distinct configurations"
-            )
-
+        _record_series_value(objectives_by_series, group, objective, "evaluation_params")
         reference_record = group_records[0]
         series_budget = (
             reference_record.budget.get("stage_1_time_limit"),
+            bool(reference_record.budget.get("run_stage_2", False)),
             reference_record.budget.get("enforce_single_thread"),
         )
-        existing_budget = budgets_by_series.get(group)
-        if existing_budget is None:
-            budgets_by_series[group] = series_budget
-        elif existing_budget != series_budget:
-            raise ValueError(
-                f"Conflicting budget for "
-                f"({group.instance_name!r}, {group.series_label!r}); "
-                "pass label=path.jsonl inputs to compare distinct configurations"
-            )
-
+        _record_series_value(budgets_by_series, group, series_budget, "budget")
         if reference_record.room_params is not None:
-            existing_room_params = room_params_by_series.get(group)
-            if existing_room_params is None:
-                room_params_by_series[group] = reference_record.room_params
-            elif existing_room_params != reference_record.room_params:
-                raise ValueError(
-                    f"Conflicting room_params for "
-                    f"({group.instance_name!r}, {group.series_label!r}); "
-                    "pass label=path.jsonl inputs to compare distinct configurations"
-                )
-
+            _record_series_value(
+                room_params_by_series, group, reference_record.room_params, "room_params"
+            )
         if baseline is not None:
-            existing = baselines_by_group.get(group)
-            if existing is None:
-                baselines_by_group[group] = baseline
-            elif existing != baseline:
-                raise ValueError(
-                    f"Conflicting baseline values for "
-                    f"({group.instance_name!r}, {group.series_label!r})"
-                )
+            _record_series_value(
+                baselines_by_group,
+                group,
+                baseline,
+                "baseline values",
+                suggest_labels=False,
+            )
 
     best_penalty_by_scope = _minimum_by_scope(summarized, lambda row: row.penalty_best)
     best_mean_by_scope = _minimum_by_scope(summarized, lambda row: row.penalty_mean)
 
-    highlighted_rows: list[SummaryRow] = []
-    for row, objective in summarized:
-        scope = (row.instance_name, objective)
-        highlighted_rows.append(
-            replace(
-                row,
-                is_best_penalty=_matches_scope_minimum(
-                    row.penalty_best, scope, best_penalty_by_scope
-                ),
-                is_best_mean=_matches_scope_minimum(row.penalty_mean, scope, best_mean_by_scope),
-            )
+    highlighted_rows = tuple(
+        replace(
+            row,
+            is_best_penalty=_matches_scope_minimum(
+                row.penalty_best, (row.instance_name, objective), best_penalty_by_scope
+            ),
+            is_best_mean=_matches_scope_minimum(
+                row.penalty_mean, (row.instance_name, objective), best_mean_by_scope
+            ),
         )
+        for row, objective in summarized
+    )
 
     has_series_labels = any(label is not None for label in series_order)
-    deduplicated_baselines: list[BaselineReference] = []
-    seen_baseline_signatures: set[tuple[Any, ...]] = set()
-    for instance_name in instance_order:
-        instance_baselines = [
-            baseline
-            for group, baseline in baselines_by_group.items()
-            if group.instance_name == instance_name
-        ]
-        if not instance_baselines:
-            continue
-        unique_values = {item.deduplication_key() for item in instance_baselines}
-        if len(unique_values) == 1:
-            deduplicated_baselines.append(replace(instance_baselines[0], series_label=None))
-            continue
-        for baseline in instance_baselines:
-            signature = (baseline.series_label, baseline.deduplication_key())
-            if signature not in seen_baseline_signatures:
-                seen_baseline_signatures.add(signature)
-                deduplicated_baselines.append(baseline)
-
+    deduplicated_baselines = _deduplicate_baselines(instance_order, baselines_by_group)
     return BenchmarkSummaryTable(
-        rows=tuple(highlighted_rows),
-        baselines=tuple(deduplicated_baselines),
+        rows=highlighted_rows,
+        baselines=deduplicated_baselines,
         has_series_labels=has_series_labels,
     )
 

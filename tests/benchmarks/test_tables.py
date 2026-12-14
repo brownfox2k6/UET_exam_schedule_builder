@@ -307,29 +307,34 @@ def test_aggregate_handles_partial_and_zero_feasible_and_skipped_stage2():
             run_stage_2=True,
             stage_2_found=None,
         ),
-        # Stage-2 disabled (--skip-stage2) and zero-baseline guard
-        _make_record(
-            algorithm_name="DSATUR+LS",
-            base_seed=1,
-            stage_1_found=True,
-            stage_1_penalty=180.0,
-            stage_1_time=0.4,
-            run_stage_2=False,
-            baseline={
-                "proximity_penalty": 0.0,
-                "high_load_penalty": 0.0,
-                "total_penalty": 0.0,
-                "stage1_feasible": True,
-                "room_count": None,
-                "shared_room_conflicts": None,
-                "extra_locations": None,
-                "unused_capacity": None,
-            },
-        ),
     ]
+    # Stage-2 disabled (--skip-stage2) and zero-baseline guard
+    skipped_stage_2_record = _make_record(
+        algorithm_name="DSATUR+LS",
+        base_seed=1,
+        stage_1_found=True,
+        stage_1_penalty=180.0,
+        stage_1_time=0.4,
+        run_stage_2=False,
+        baseline={
+            "proximity_penalty": 0.0,
+            "high_load_penalty": 0.0,
+            "total_penalty": 0.0,
+            "stage1_feasible": True,
+            "room_count": None,
+            "shared_room_conflicts": None,
+            "extra_locations": None,
+            "unused_capacity": None,
+        },
+    )
 
     table = aggregate_benchmark_records(records)
-    dsatur_row, local_search_row, ant_colony_row = table.rows
+    dsatur_row, ant_colony_row = table.rows
+    skipped_table = aggregate_benchmark_records([skipped_stage_2_record])
+    local_search_row = skipped_table.rows[0]
+
+    with pytest.raises(ValueError, match="Conflicting budget"):
+        aggregate_benchmark_records([records[0], skipped_stage_2_record])
 
     assert dsatur_row.total_runs == 2
     assert dsatur_row.stage_1_feasible_runs == 1

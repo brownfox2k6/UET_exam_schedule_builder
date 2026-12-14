@@ -200,6 +200,188 @@ def _build_time_grid(
     return floor_time, tuple(sorted(grid_points))
 
 
+def _collect_group_traces_and_penalties(
+    matching_records: Sequence[BenchmarkRecord],
+) -> tuple[list[tuple[TracePoint, ...]], tuple[float, ...], float, float | None]:
+    seed_traces: list[tuple[TracePoint, ...]] = []
+    feasible_penalties: list[float] = []
+    observed_maximum_time = 0.0
+    group_time_limit: float | None = None
+
+    for record in matching_records:
+        budget_limit = finite_float(record.budget.get("stage_1_time_limit"))
+        if budget_limit is not None and budget_limit > 0.0:
+            group_time_limit = budget_limit
+
+        elapsed = finite_float(record.stage_1.get("elapsed_seconds"))
+        if elapsed is not None and elapsed > observed_maximum_time:
+            observed_maximum_time = elapsed
+
+        trace = extract_seed_trace(record)
+        if trace:
+            seed_traces.append(trace)
+            if trace[-1].elapsed_seconds > observed_maximum_time:
+                observed_maximum_time = trace[-1].elapsed_seconds
+
+        final_penalty = finite_float(record.stage_1.get("penalty"))
+        if bool(record.stage_1.get("found")) and final_penalty is not None:
+            feasible_penalties.append(final_penalty)
+
+    return seed_traces, tuple(feasible_penalties), observed_maximum_time, group_time_limit
+
+
+def _compute_series_horizons(
+    series_observed_maximum_times: Mapping[str | None, float],
+    series_time_limits: Mapping[str | None, float | None],
+    global_maximum_time: float,
+) -> dict[str | None, float]:
+    series_horizons: dict[str | None, float] = {}
+    for series_label, observed_maximum in series_observed_maximum_times.items():
+        series_time_limit = series_time_limits.get(series_label)
+        if series_time_limit is not None and series_time_limit > 0.0:
+            series_horizons[series_label] = min(
+                global_maximum_time, max(observed_maximum, series_time_limit)
+            )
+        else:
+            series_horizons[series_label] = observed_maximum
+    return series_horizons
+
+
+def _build_convergence_curve(
+    row: SummaryRow,
+    raw_traces: Sequence[tuple[TracePoint, ...]],
+    *,
+    time_grid: Sequence[float],
+    minimum_positive_time: float,
+    series_horizon: float,
+    log_x: bool,
+) -> ConvergenceCurve:
+    prepared_traces = (
+        [_clamp_trace_for_log_axis(trace, minimum_positive_time) for trace in raw_traces]
+        if log_x
+        else raw_traces
+    )
+    evaluated_traces = [evaluate_step_trace(trace, time_grid) for trace in prepared_traces if trace]
+    curve_horizon = max(minimum_positive_time, series_horizon) if log_x else series_horizon
+
+    active_times: list[float] = []
+    curve_means: list[float] = []
+    curve_standard_deviations: list[float] = []
+    active_counts: list[int] = []
+    if evaluated_traces:
+        for time_index, query_time in enumerate(time_grid):
+            if query_time > curve_horizon:
+                break
+            resolved_values = [
+                value
+                for trace_values in evaluated_traces
+                if (value := trace_values[time_index]) is not None
+            ]
+            if not resolved_values:
+                continue
+            active_times.append(query_time)
+            curve_means.append(statistics.fmean(resolved_values))
+            curve_standard_deviations.append(
+                statistics.stdev(resolved_values) if len(resolved_values) >= 2 else 0.0
+            )
+            active_counts.append(len(resolved_values))
+
+    return ConvergenceCurve(
+        instance_name=row.instance_name,
+        series_label=row.series_label,
+        algorithm_name=row.algorithm_name,
+        times=tuple(active_times),
+        means=tuple(curve_means),
+        standard_deviations=tuple(curve_standard_deviations),
+        active_feasible_counts=tuple(active_counts),
+        total_runs=row.total_runs,
+    )
+
+
+def _build_instance_plot_data(
+    instance_name: str,
+    instance_rows: tuple[SummaryRow, ...],
+    instance_baselines: tuple[BaselineReference, ...],
+    grouped_records: Mapping[_PlotSeriesIdentity, list[BenchmarkRecord]],
+    *,
+    has_series_labels: bool,
+    log_x: bool,
+    grid_size: int,
+) -> InstancePlotData:
+    group_traces: list[list[tuple[TracePoint, ...]]] = []
+    group_penalties: list[tuple[float, ...]] = []
+    series_observed_maximum_times: dict[str | None, float] = {}
+    series_time_limits: dict[str | None, float | None] = {}
+
+    for row in instance_rows:
+        matching_records = grouped_records[
+            _PlotSeriesIdentity(
+                instance_name=row.instance_name,
+                series_label=row.series_label,
+                algorithm_name=row.algorithm_name,
+            )
+        ]
+        seed_traces, feasible_penalties, group_maximum_time, group_time_limit = (
+            _collect_group_traces_and_penalties(matching_records)
+        )
+        previous_series_maximum = series_observed_maximum_times.get(row.series_label, 0.0)
+        series_observed_maximum_times[row.series_label] = max(
+            previous_series_maximum, group_maximum_time
+        )
+        if group_time_limit is not None:
+            series_time_limits[row.series_label] = group_time_limit
+        else:
+            series_time_limits.setdefault(row.series_label, None)
+        group_traces.append(seed_traces)
+        group_penalties.append(feasible_penalties)
+
+    global_maximum_time = max(series_observed_maximum_times.values(), default=0.0)
+    series_horizons = _compute_series_horizons(
+        series_observed_maximum_times, series_time_limits, global_maximum_time
+    )
+    minimum_positive_time, time_grid = _build_time_grid(
+        group_traces,
+        global_maximum_time,
+        log_x=log_x,
+        grid_size=grid_size,
+        extra_timestamps=tuple(series_horizons.values()),
+    )
+
+    convergence_curves: list[ConvergenceCurve] = []
+    distributions: list[DistributionGroup] = []
+    for row, raw_traces, penalties in zip(
+        instance_rows, group_traces, group_penalties, strict=True
+    ):
+        convergence_curves.append(
+            _build_convergence_curve(
+                row,
+                raw_traces,
+                time_grid=time_grid,
+                minimum_positive_time=minimum_positive_time,
+                series_horizon=series_horizons[row.series_label],
+                log_x=log_x,
+            )
+        )
+        distributions.append(
+            DistributionGroup(
+                instance_name=row.instance_name,
+                series_label=row.series_label,
+                algorithm_name=row.algorithm_name,
+                feasible_penalties=penalties,
+                total_runs=row.total_runs,
+            )
+        )
+
+    return InstancePlotData(
+        instance_name=instance_name,
+        has_series_labels=has_series_labels,
+        convergence_curves=tuple(convergence_curves),
+        distributions=tuple(distributions),
+        summary_rows=instance_rows,
+        baselines=instance_baselines,
+    )
+
+
 def build_plot_data(
     records: Sequence[BenchmarkRecord] | Sequence[tuple[str | None, BenchmarkRecord]],
     *,
@@ -213,182 +395,33 @@ def build_plot_data(
 
     summary_table = aggregate_benchmark_records(records, algorithms=algorithms)
 
-    normalized_records: list[tuple[str | None, BenchmarkRecord]] = [
-        entry if isinstance(entry, tuple) else (None, entry) for entry in records
-    ]
     grouped_records: dict[_PlotSeriesIdentity, list[BenchmarkRecord]] = {}
-    for series_label, record in normalized_records:
-        algorithm_name = str(record.algorithm["name"])
+    for entry in records:
+        series_label, record = entry if isinstance(entry, tuple) else (None, entry)
         group_identity = _PlotSeriesIdentity(
             instance_name=record.instance_name,
             series_label=series_label,
-            algorithm_name=algorithm_name,
+            algorithm_name=str(record.algorithm["name"]),
         )
         grouped_records.setdefault(group_identity, []).append(record)
 
-    instance_names: list[str] = []
-    seen_instances: set[str] = set()
-    for row in summary_table.rows:
-        if row.instance_name not in seen_instances:
-            seen_instances.add(row.instance_name)
-            instance_names.append(row.instance_name)
-
-    instance_bundles: list[InstancePlotData] = []
-    for instance_name in instance_names:
-        instance_rows = tuple(
-            row for row in summary_table.rows if row.instance_name == instance_name
-        )
-        instance_baselines = tuple(
-            baseline
-            for baseline in summary_table.baselines
-            if baseline.instance_name == instance_name
-        )
-
-        group_traces: list[list[tuple[TracePoint, ...]]] = []
-        group_penalties: list[tuple[float, ...]] = []
-        series_observed_max_times: dict[str | None, float] = {}
-        series_time_limits: dict[str | None, float | None] = {}
-        stage_2_mode_by_series: dict[str | None, bool] = {}
-
-        for row in instance_rows:
-            matching_records = grouped_records[
-                _PlotSeriesIdentity(
-                    instance_name=row.instance_name,
-                    series_label=row.series_label,
-                    algorithm_name=row.algorithm_name,
-                )
-            ]
-            seed_traces: list[tuple[TracePoint, ...]] = []
-            feasible_penalties: list[float] = []
-            observed_series_max = series_observed_max_times.get(row.series_label, 0.0)
-
-            for record in matching_records:
-                stage_2_enabled = bool(record.budget.get("run_stage_2", False))
-                previous_stage_2 = stage_2_mode_by_series.get(row.series_label)
-                if previous_stage_2 is None:
-                    stage_2_mode_by_series[row.series_label] = stage_2_enabled
-                elif previous_stage_2 != stage_2_enabled:
-                    raise ValueError(
-                        f"Conflicting budget for ({instance_name!r}, {row.series_label!r}); "
-                        "pass label=path.jsonl inputs to compare distinct configurations"
-                    )
-
-                budget_limit = finite_float(record.budget.get("stage_1_time_limit"))
-                if budget_limit is not None and budget_limit > 0.0:
-                    series_time_limits[row.series_label] = budget_limit
-                else:
-                    series_time_limits.setdefault(row.series_label, None)
-
-                elapsed = finite_float(record.stage_1.get("elapsed_seconds"))
-                if elapsed is not None and elapsed > observed_series_max:
-                    observed_series_max = elapsed
-                trace = extract_seed_trace(record)
-                if trace:
-                    seed_traces.append(trace)
-                    if trace[-1].elapsed_seconds > observed_series_max:
-                        observed_series_max = trace[-1].elapsed_seconds
-                final_penalty = finite_float(record.stage_1.get("penalty"))
-                if bool(record.stage_1.get("found")) and final_penalty is not None:
-                    feasible_penalties.append(final_penalty)
-
-            series_observed_max_times[row.series_label] = observed_series_max
-            group_traces.append(seed_traces)
-            group_penalties.append(tuple(feasible_penalties))
-
-        global_maximum_time = max(series_observed_max_times.values(), default=0.0)
-        series_horizons: dict[str | None, float] = {}
-        for series_label, observed_max in series_observed_max_times.items():
-            series_time_limit = series_time_limits.get(series_label)
-            if series_time_limit is not None and series_time_limit > 0.0:
-                series_horizons[series_label] = min(
-                    global_maximum_time, max(observed_max, series_time_limit)
-                )
-            else:
-                series_horizons[series_label] = observed_max
-
-        minimum_positive_time, time_grid = _build_time_grid(
-            group_traces,
-            global_maximum_time,
+    instance_names = list(dict.fromkeys(row.instance_name for row in summary_table.rows))
+    return tuple(
+        _build_instance_plot_data(
+            instance_name,
+            tuple(row for row in summary_table.rows if row.instance_name == instance_name),
+            tuple(
+                baseline
+                for baseline in summary_table.baselines
+                if baseline.instance_name == instance_name
+            ),
+            grouped_records,
+            has_series_labels=summary_table.has_series_labels,
             log_x=log_x,
             grid_size=grid_size,
-            extra_timestamps=tuple(series_horizons.values()),
         )
-
-        convergence_curves: list[ConvergenceCurve] = []
-        distributions: list[DistributionGroup] = []
-        for row, raw_traces, penalties in zip(
-            instance_rows, group_traces, group_penalties, strict=True
-        ):
-            prepared_traces = (
-                [_clamp_trace_for_log_axis(trace, minimum_positive_time) for trace in raw_traces]
-                if log_x
-                else raw_traces
-            )
-            evaluated_traces = [
-                evaluate_step_trace(trace, time_grid) for trace in prepared_traces if trace
-            ]
-            curve_horizon = (
-                max(minimum_positive_time, series_horizons[row.series_label])
-                if log_x
-                else series_horizons[row.series_label]
-            )
-
-            active_times: list[float] = []
-            curve_means: list[float] = []
-            curve_standard_deviations: list[float] = []
-            active_counts: list[int] = []
-            if evaluated_traces:
-                for time_index, query_time in enumerate(time_grid):
-                    if query_time > curve_horizon:
-                        break
-                    resolved_values = [
-                        value
-                        for trace_values in evaluated_traces
-                        if (value := trace_values[time_index]) is not None
-                    ]
-                    if not resolved_values:
-                        continue
-                    active_times.append(query_time)
-                    curve_means.append(statistics.fmean(resolved_values))
-                    curve_standard_deviations.append(
-                        statistics.stdev(resolved_values) if len(resolved_values) >= 2 else 0.0
-                    )
-                    active_counts.append(len(resolved_values))
-
-            convergence_curves.append(
-                ConvergenceCurve(
-                    instance_name=row.instance_name,
-                    series_label=row.series_label,
-                    algorithm_name=row.algorithm_name,
-                    times=tuple(active_times),
-                    means=tuple(curve_means),
-                    standard_deviations=tuple(curve_standard_deviations),
-                    active_feasible_counts=tuple(active_counts),
-                    total_runs=row.total_runs,
-                )
-            )
-            distributions.append(
-                DistributionGroup(
-                    instance_name=row.instance_name,
-                    series_label=row.series_label,
-                    algorithm_name=row.algorithm_name,
-                    feasible_penalties=penalties,
-                    total_runs=row.total_runs,
-                )
-            )
-
-        instance_bundles.append(
-            InstancePlotData(
-                instance_name=instance_name,
-                has_series_labels=summary_table.has_series_labels,
-                convergence_curves=tuple(convergence_curves),
-                distributions=tuple(distributions),
-                summary_rows=instance_rows,
-                baselines=instance_baselines,
-            )
-        )
-
-    return tuple(instance_bundles)
+        for instance_name in instance_names
+    )
 
 
 __all__ = [
