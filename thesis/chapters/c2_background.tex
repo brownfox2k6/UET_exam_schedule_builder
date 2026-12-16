@@ -1,0 +1,71 @@
+\chapter{Theoretical Background and Related Work}
+\label{chap:2}
+
+\section{The Capacitated Examination Timetabling Problem}
+\label{sec:2.1}
+
+\subsection{Formal Problem Structure}
+\label{subsec:2.1.1}
+
+In examination timetabling, an institution schedules a finite set of exams $E$ across available time slots $\mathcal{T}$ and rooms $R$ given student registrations~\cite{carter1986survey,qu2009survey}. Pairwise student overlaps define an undirected weighted conflict graph $G = (E, C)$, where an edge $\{e_i, e_j\} \in C$ exists whenever two exams share $c_{ij} = |S_i \cap S_j| > 0$ enrolled students~\cite{carter1986survey}. A complete timetable specifies a temporal mapping $f : E \to \mathcal{T}$ (the slot schedule) and a spatial mapping assigning each exam section to one or more rooms (the room assignment).
+
+Hard constraints fall into temporal and spatial rules~\cite{mccollum2007,qu2009survey}. Temporally, conflicting exams must occupy distinct time slots ($f(e_i) \neq f(e_j)$ whenever $c_{ij} > 0$), and every exam must use an eligible slot in $\mathcal{T}_i \subseteq \mathcal{T}$. Spatially, each room $r \in R$ can host at most one exam section per time slot, every assigned room must belong to that section's eligible subset $R_k \subseteq R$ (capturing laboratory equipment and campus policies), and total assigned capacity must cover all enrolled students. Beyond feasibility, the primary quality measure is the proximity penalty, which decays exponentially as temporal separation between conflicting exams widens~\cite{mccollum2007,vanbulck2025}.
+
+\subsection{Computational Complexity and Two-Stage Decomposition}
+\label{subsec:2.1.2}
+
+Even without room limits or soft penalties, deciding whether a conflict graph admits a conflict-free assignment in $|\mathcal{T}|$ colors reduces directly to vertex $k$-coloring and is NP-complete~\cite{carter1986survey,samad2011}. Adding heterogeneous room subsets, section-splitting rules, multi-room capacities, and proximity objectives makes the CETP NP-hard~\cite{qu2009survey,siew2024survey}. With $|\mathcal{T}|^{|E|}$ possible slot schedules alone, exact monolithic integer programming stalls on university-scale instances~\cite{mccollum2007,vanbulck2025}.
+
+To preserve search speed without ignoring room limits, practical solvers often adopt a two-stage decomposition~\cite{merlot2003,qu2009survey}: Stage~1 schedules time slots under relaxed capacity constraints, and Stage~2 allocates rooms independently within each time slot. Separating temporal conflicts from geometric bin packing reduces the combinatorial branching factor. However, McCollum et al.~\cite{mccollum2007} and Van Bulck et al.~\cite{vanbulck2025} noted in the Second International Timetabling Competition (ITC-2007) literature that an overly loose Stage-1 capacity relaxation yields slot schedules with no valid Stage-2 room packing. This gap motivates nested room pools and cross-stage capacity regularization in \hyperref[chap:3]{Chapter~\ref{chap:3}}.
+
+\section{Constructive Heuristics and Ant Colony Optimization}
+\label{sec:2.2}
+
+\subsection{DSATUR and Saturation-Based Ordering}
+\label{subsec:2.2.1}
+
+Br{\'e}laz's DSATUR heuristic~\cite{brelaz1979} constructs conflict-free schedules sequentially by selecting next the unscheduled vertex with the fewest remaining conflict-free colors. Burke and Newall~\cite{burke2004} showed that adaptive saturation orderings reliably construct feasible timetables, and Van Bulck et al.~\cite{vanbulck2025} paired saturation ordering with capacity checks on the ITC-2007 CETP track. Unlike static degree orderings, updating saturation dynamically as slots fill exposes dead ends early and yields feasible initial solutions in milliseconds~\cite{qu2009survey}. Because greedy selection can still stall on dense constraint clusters, randomized tie-breaking and bounded restarts provide fast repeated construction attempts.
+
+\subsection{Ant Colony Optimization and Bounded Pheromone Learning}
+\label{subsec:2.2.2}
+
+ACO~\cite{dorigo1996} models positive-feedback constructive search through a colony of artificial ants. Each ant builds a complete assignment sequentially by combining learned pheromone trails $\tau_{ij}$ with immediate heuristic desirability $\eta_{ij}$:
+\begin{equation}
+P_{ij} = \frac{\tau_{ij}^{\alpha}\,\eta_{ij}^{\beta}}{\sum_{k \in F_i} \tau_{ik}^{\alpha}\,\eta_{ik}^{\beta}},
+\label{eq:c2-aco-prob}
+\end{equation}
+where $F_i$ is the feasible slot set of exam $e_i$ and $\alpha, \beta \ge 0$ weigh trail memory against greedy cost $\eta_{ij}$.
+
+Classical Ant System suffers from premature stagnation when early good solutions flood the pheromone matrix. St{\"u}tzle and Hoos~\cite{stutzle2000} resolved this in the MAX--MIN Ant System (MMAS) by restricting updates to the iteration-best (or global-best) ant and bounding every pheromone entry within $[\tau_{\min}, \tau_{\max}]$ so exploration persists. Building on MMAS, Do Duc Dong and Hoang Xuan Huan~\cite{dodong2011} introduced SMMAS, updating pheromone via a convex combination toward $\tau_{\max}$ or $\tau_{\min}$ so all trails remain naturally invariant within $[\tau_{\min}, \tau_{\max}]$ whenever initial trails start in that interval and evaporation $\rho \in [0, 1]$, avoiding abrupt clipping. In timetabling surveys~\cite{qu2009survey,siew2024survey}, researchers regularly pair population-based constructive methods like ACO with trajectory refinement because constructing entire solutions from scratch struggles to fine-tune local structure within fixed wall-clock budgets.
+
+\section{Single-Solution Trajectory Metaheuristics}
+\label{sec:2.3}
+
+\subsection{Neighborhood Operators for Examination Timetabling}
+\label{subsec:2.3.1}
+
+Single-solution trajectory metaheuristics refine a complete feasible slot schedule by proposing and evaluating structured neighborhood moves~\cite{qu2009survey,siew2024survey}. Three canonical operators preserve Stage-1 feasibility during time-slot search:
+\begin{itemize}
+    \item \textbf{1-Move:} Reassigns a single exam $e_i$ from its current slot $t_a$ to another feasible conflict-free slot $t_b \in \mathcal{T}_i$. Evaluation touches only the conflict neighbors of $e_i$ and the two affected slots.
+    \item \textbf{2-Swap:} Exchanges the slots of two exams $(e_i, e_j)$ when each exam remains feasible in the partner's slot (discounting any mutual conflict edge between $e_i$ and $e_j$), escaping moves blocked by symmetric slot occupancy.
+    \item \textbf{Kempe Chain:} Selects a seed exam $e_i$ in slot $t_a$ and an eligible target slot $t_b$ typically containing conflicting neighbors of $e_i$ (degenerating to a 1-Move when none exist), then traces the maximal connected bipartite component in $G$ alternating between $t_a$ and $t_b$~\cite{thompson1998,merlot2003,vanbulck2025}. Flipping the entire chain between $t_a$ and $t_b$ preserves student conflict-freeness within the chain, enabling larger structural shifts across dense clusters than 1-Move and 2-Swap~\cite{thompson1998}.
+\end{itemize}
+
+\subsection{Improvement Paradigms}
+\label{subsec:2.3.2}
+
+Given a neighborhood sampler, acceptance rules balance exploitation against escaping local optima~\cite{qu2009survey,siew2024survey}:
+\begin{itemize}
+    \item \textbf{First-Improvement LS:} Accepts strictly improving moves ($\Delta < 0$) and stops at a local minimum or patience limit. Although fast to descend, pure LS easily becomes trapped in suboptimal basins.
+    \item \textbf{TS}~\cite{glover1989,gaspero2001}: Evaluates a candidate list of neighbors each step and accepts the best admissible move (including worsening ones) while placing recently undone exam--slot pairs on a short-term tabu list for randomized tenures unless an aspiration criterion betters the global incumbent.
+    \item \textbf{SA}~\cite{kirkpatrick1983,thompson1998}: Accepts non-worsening moves unconditionally and worsening moves ($\Delta > 0$) with probability $\exp(-\Delta / T)$, where temperature $T$ cools smoothly toward $T_{\min}$ so early search crosses barriers while late search settles into low-penalty basins.
+    \item \textbf{LAHC}~\cite{burke2017}: Maintains a circular fitness history array of length $L_H$ and accepts a candidate whenever it improves on either the current state or the state $L_H$ steps earlier, avoiding explicit cooling schedules while delaying convergence smoothly via history length $L_H$.
+    \item \textbf{GD}~\cite{dueck1993}: Accepts any candidate whose cost lies at or below a monotonically decreasing water-level bound $B$, initialized slightly above the starting cost and lowered steadily toward zero across the search budget.
+\end{itemize}
+
+\section{Exact Room Assignment and Hybrid Matheuristics}
+\label{sec:2.4}
+
+Combining metaheuristic slot scheduling with exact constraint programming creates hybrid matheuristics suited to multi-stage problems~\cite{merlot2003,siew2024survey}. In Stage~1, an incremental delta evaluator runs orders of magnitude faster than general-purpose solvers, enabling trajectory search over millions of candidate moves within seconds~\cite{vanbulck2025}. Once Stage~1 produces a feasible slot schedule, allocating sections to rooms decouples across individual time slots into independent bin-packing subproblems. Modern lazy-clause-generation solvers such as Google OR-Tools CP-SAT~\cite{ortools} exploit boolean implication propagation to handle multi-room section assignments, oral single-room constraints, and multi-campus penalties within seconds per slot.
+
+Decoupling Stage~1 from Stage~2 succeeds only when Stage-1 feasibility anticipates Stage-2 packing limits. Aggregate seat checks alone permit tight room mixes or heavily loaded slots where discrete room sizes prevent exact integer assignment. \hyperref[chap:4]{Chapter~\ref{chap:4}} shows that pairing nested room pools with a convex HLP aligns Stage-1 solutions with downstream CP-SAT solvability, uniting metaheuristic speed with exact operational feasibility.

@@ -1,0 +1,35 @@
+\chapter*{List of Abbreviations}
+\addcontentsline{toc}{chapter}{List of Abbreviations}
+
+\begin{longtable}{@{}m{2.6cm} m{5.6cm} m{6.4cm}@{}}
+\toprule
+\textbf{Acronym} & \textbf{Full Term} & \textbf{Description} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Acronym} & \textbf{Full Term} & \textbf{Description} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\textbf{ACO} & Ant Colony Optimization & Constructive population-based metaheuristic guided by pheromone trails and heuristic desirability. \\
+\textbf{BFS} & Breadth-First Search & Graph traversal algorithm used to trace alternating Kempe-chain components between two time slots. \\
+\textbf{CETP} & Capacitated Examination Timetabling Problem & Joint examination time-slot scheduling and capacitated room allocation problem. \\
+\textbf{CP-SAT} & Constraint Programming -- Boolean Satisfiability & Lazy-clause-generation exact solver in Google OR-Tools used for Stage-2 room assignment. \\
+\textbf{CSR} & Compressed Sparse Row & Cache-friendly sparse adjacency storage used for the conflict graph and room-pool mappings. \\
+\textbf{DSATUR} & Dynamic Saturation Degree & Dynamic conflict-ordering constructive heuristic prioritizing exams with fewest feasible slots. \\
+\textbf{GD} & Great Deluge & Trajectory metaheuristic accepting moves below a decaying water-level bound. \\
+\textbf{GIL} & Global Interpreter Lock & Python runtime lock released across all C++23 solver and validator calls via \texttt{nanobind}. \\
+\textbf{HLP} & Soft High-Load Penalty & Quadratic excess-utilization penalty regularizing Stage-1 slot demand across all room pools. \\
+\textbf{ITC-2007} & Second International Timetabling Competition (2007) & Standard international benchmark track for capacitated examination timetabling. \\
+\textbf{JSONL} & JSON Lines & Line-delimited JSON storage format used for crash-recoverable benchmark persistence. \\
+\textbf{LAHC} & Late Acceptance Hill Climbing & Trajectory heuristic comparing candidate costs against a fixed-length circular history buffer. \\
+\textbf{LS} & Local Search & Stochastic first-improvement hill climbing over 1-Move and 2-Swap neighborhoods. \\
+\textbf{MMAS} & MAX--MIN Ant System & Bounded-pheromone ACO variant of St{\"u}tzle and Hoos maintaining trails within $[\tau_{\min}, \tau_{\max}]$. \\
+\textbf{NP-hard} & Non-deterministic Polynomial-time hard & Complexity class at least as hard as NP-complete decision problems. \\
+\textbf{SA} & Simulated Annealing & Probabilistic trajectory search accepting worsening moves under a cooling temperature schedule. \\
+\textbf{SMMAS} & Smoothed Max-Min Ant System & Smooth bounded-pheromone ACO variant updating trails via convex combinations toward $\tau_{\max}$ and $\tau_{\min}$. \\
+\textbf{SoA} & Structure of Arrays & Flat contiguous memory layout improving cache locality in domain and solver state containers. \\
+\textbf{TS} & Tabu Search & Candidate-list trajectory search forbidding recent reverse exam--slot transitions via dynamic tenures. \\
+\textbf{VNU-UET} & Vietnam National University -- University of Engineering and Technology & Institution providing the empirical course-registration datasets and official baseline timetables. \\
+\end{longtable}

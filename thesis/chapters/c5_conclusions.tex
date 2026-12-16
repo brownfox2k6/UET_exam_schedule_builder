@@ -1,0 +1,42 @@
+\chapter{Conclusions and Future Work}
+\label{chap:5}
+
+\section{Conclusions}
+\label{sec:5.1}
+
+We rebuilt the examination timetabling solver from first principles as a two-stage hybrid C++23 and Constraint Programming framework for multi-campus operations at VNU-UET. Pairing exact subset-sum and nested Hall-type room-pool capacity bounds with a quadratic HLP in Stage~1, followed by exact per-slot Google OR-Tools CP-SAT room assignment in Stage~2, achieves both fast incremental time-slot search and verifiable downstream room packability.
+
+Across 523 controlled benchmark runs on two real VNU-UET datasets and three synthetic scaling tiers, \texttt{DSATUR+SA} achieved 100\% Stage-1 and Stage-2 feasibility while eliminating all official student and shared-room conflicts and reducing Stage-1 penalty by 18\%--64\%, opened rooms by 8\%--10\%, and unused seats by 47\%--72\%. Disabling HLP confirmed the coupling mechanism by collapsing Stage-2 feasibility on \texttt{UET\_242\_2} from 100\% (120/120) to 25\% (15/60, Fisher exact $p = 8.52 \times 10^{-30}$). Under fixed single-threaded budgets on dense instances, Kempe-chain trajectory improvers with wall-clock horizon schedules (\texttt{SA}, \texttt{GD}, \texttt{LAHC}) consistently outperform standalone \texttt{ACO} and simple hill climbing, and shorter \texttt{ACO} warm-starts ($f = 0.2$) improve hybrid solution quality.
+
+\section{Main Contributions}
+\label{sec:5.2}
+
+\begin{enumerate}
+    \item \textbf{Coupled two-stage formulation:} Integrates Hall-type nested room-pool bounds and subset-sum demand pruning in Stage~1 with exact per-slot CP-SAT room assignment lexicographically minimizing opened rooms, extra campuses, and unused seats.
+    \item \textbf{Convex cross-stage regularization:} Demonstrates empirically that quadratic HLP above $\theta_{\text{hlp}} = 0.8$ consistently enables downstream room packability without invoking CP-SAT inside Stage-1 neighborhood loops.
+    \item \textbf{Zero-allocation C++23 engine:} Implements cache-local SoA containers, incremental evaluation (1-Move, 2-Swap, and Kempe chains), and twelve constructive--trajectory solvers wrapped with \texttt{nanobind} Python bindings and verified by 719 \texttt{pytest} checks.
+    \item \textbf{Controlled statistical validation:} Establishes algorithm rankings and time-split sensitivity using paired multi-seed experiments, Friedman/Iman--Davenport tests, Holm-adjusted Wilcoxon tests, and Vargha--Delaney effect sizes.
+\end{enumerate}
+
+\section{Limitations}
+\label{sec:5.3}
+
+Five limitations bound the interpretation and immediate operational readiness of this work:
+\begin{itemize}
+    \item \textbf{Unmodeled administrative rules:} Official VNU-UET schedules reflect undocumented operational preferences (such as faculty availability windows, manual room reservations, or emergency rescheduling) absent from exported course registrations. Lower penalty and conflict elimination hold strictly under the audited formal model.
+    \item \textbf{Fixed literature hyperparameters:} We fixed algorithm parameters uniformly at canonical defaults rather than tuning per instance, which particularly disadvantages population-sized parameters in \texttt{ACO} and list lengths in \texttt{LAHC} or \texttt{TS}.
+    \item \textbf{Sample size on secondary studies:} While the main real-world benchmarks used 10~paired seeds, the synthetic suite, HLP ablation, and hybrid time-fraction sensitivity used 5~seeds, and extended 300\,s \texttt{ACO} used 3~seeds, limiting pairwise Wilcoxon power after Holm adjustment.
+    \item \textbf{Stage-2 optimality time cap and single-threaded benchmarking:} Under the 5\,s per-slot CP-SAT cap, Stage~2 found feasible room packings on 100\% of \texttt{UET\_242\_2} runs under \texttt{HLP=500}, but certified global slot optimality on 2/10 to 5/10 runs depending on algorithm. Single-threaded execution isolated algorithmic efficiency fairly at the cost of leaving the OpenMP thread pool idle during timing runs.
+    \item \textbf{Command-line workflow:} The repository provides a C++/Python solver library, command-line runner, and figure/table exporters rather than an interactive graphical scheduling interface for university registrars.
+\end{itemize}
+
+\section{Future Work}
+\label{sec:5.4}
+
+Four directions extend this work:
+\begin{enumerate}
+    \item \textbf{Automated hyperparameter configuration:} Apply racing or Bayesian parameter tuning to optimize \texttt{ACO} colony sizes, cooling/deluge horizons, and HLP weights across diverse instance densities.
+    \item \textbf{Logic-based Benders feedback:} When a Stage-2 CP-SAT subproblem proves infeasible or hits its time limit on a specific slot despite Stage-1 room-pool bounds, feed slot-specific nogood cuts or targeted HLP weights back into Stage~1.
+    \item \textbf{Parallel portfolio search and ITC-2007 validation:} Leverage the existing OpenMP worker architecture to run cooperative multi-start \texttt{SA}/\texttt{GD} portfolios and benchmark the solver on public ITC-2007 CETP tracks~\cite{mccollum2007,vanbulck2025} alongside external institutional data.
+    \item \textbf{Interactive decision-support integration:} Wrap the immutable solver pipeline inside a visual web application allowing academic affairs staff to inspect room packings, lock administrative exam slots, and re-optimize affected conflicts interactively.
+\end{enumerate}

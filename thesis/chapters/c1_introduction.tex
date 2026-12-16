@@ -1,0 +1,55 @@
+\chapter{Introduction}
+\label{chap:1}
+
+\section{Problem Background}
+\label{sec:1.1}
+
+University examination timetabling, formulated as the Capacitated Examination Timetabling Problem (CETP), assigns exams to limited time slots and physical rooms while satisfying strict institutional rules~\cite{carter1986survey,qu2009survey,siew2024survey}. Every \textit{exam} acts as an atomic scheduling unit: all of its constituent \textit{exam sections} must occupy the same \textit{time slot}. A feasible \textit{timetable} must satisfy hard temporal and spatial rules~\cite{mccollum2007,qu2009survey}. Temporally, conflicting exams (pairs sharing at least one enrolled student) cannot occupy the same time slot, and each exam must use an eligible time slot. Spatially, each exam section must sit in eligible rooms on a single \textit{campus} with sufficient seating capacity, and at most one exam section may occupy a room in any time slot.
+
+Institutional operations at Vietnam National University -- University of Engineering and Technology (VNU-UET) add structural rules that simple graph-coloring models overlook. First, exams include written exams, computer-laboratory exams requiring specialized hardware, and oral exams that occupy one room regardless of cohort size. Second, rooms span two campuses (Xuan Thuy and Hoa Lac) and form nested eligibility subsets: computer laboratories sit inside the Xuan Thuy campus subset, which in turn sits inside the global room inventory. A \textit{room pool} groups every equivalence class of exam sections sharing the same eligible room subset. Third, splitting a multi-section exam across campuses complicates logistics, so our \textit{room assignment} lexicographically minimizes opened rooms, extra campuses, and unused seats. The \textit{proximity penalty} measures soft temporal quality by weighting short time gaps between conflicting exams by shared student counts and exam credits~\cite{qu2009survey,mccollum2007}. Academic departments allocate proctors after rooms and times are finalized, so proctor scheduling lies outside our optimization boundary.
+
+\section{Study Motivation}
+\label{sec:1.2}
+
+Manual and semi-automatic scheduling breaks down as cross-program enrollments grow and room pools tighten. The published official examination timetable for the second semester of 2025--2026 scheduled two exams with overlapping student enrollments in the same morning time slot on May 30, 2026 (\hyperref[table:1.1]{Table~\ref{table:1.1}}), creating direct student conflicts that force make-up sessions.
+
+\begin{table}[htb]
+\centering
+\caption[Observed student-conflict violation in the 2\textsuperscript{nd} semester, 2025--2026.]{Observed student-conflict violation in the 2\textsuperscript{nd} semester, 2025--2026. \textit{Source:} compiled by the author from official student registration data and the published official examination timetable (scheduled for May 30, 2026).}
+\label{table:1.1}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llll@{}}
+\toprule
+Date & Time & Exam Section Code & Course Title \\
+\midrule
+May 30, 2026 & 8:00 AM & \texttt{HIS1001 30} & History of the Communist Party of Vietnam \\
+May 30, 2026 & 8:00 AM & \texttt{ELT3240 6}  & Introduction to Embedded Systems \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Auditing the two complete examination cycles from Semester~II of 2024--2025 confirms that these issues are systemic. On \texttt{UET\_242\_1} (31 exams, 61 sections, 1,464 students), the official timetable avoided student conflicts in time but incurred 6 shared-room conflicts where two exam sections occupied the same room simultaneously, across 137 opened rooms and 1,192 unused seats. On the larger cycle \texttt{UET\_242\_2} (238 exams, 429 sections, 6,486 students, 25,870 enrollments), the official schedule contained 13 student conflicts across 7 exam pairs in Stage~1, 20 shared-room conflicts and 4 multi-campus split sections in Stage~2, and opened 780 rooms with 5,933 unused seats.
+
+Eliminating these conflicts automatically exposes three technical gaps addressed in this study:
+\begin{enumerate}
+    \item \textbf{Tight coupling versus naive decoupling.} Embedding exact multi-room packing inside every neighborhood move of a metaheuristic is computationally prohibitive, yet scheduling time slots using only global seat counts produces \textit{slot schedules} that fail exact bin packing when restricted room pools or single-room oral exams saturate a slot.
+    \item \textbf{Missing cross-stage capacity regularization.} Pure proximity optimization packs low-conflict exams tightly into extreme slots (such as the earliest and latest days of the exam cycle), creating utilization spikes that trigger downstream room infeasibility even when aggregate slot bounds appear satisfied.
+    \item \textbf{Absence of controlled empirical benchmarking.} An earlier prototype tested a single Ant Colony Optimization (ACO) and Local Search (LS) configuration on unvalidated single-seed runs without comparing alternative constructive or trajectory metaheuristics under uniform wall-clock budgets and non-parametric statistical tests~\cite{demsar2006}.
+\end{enumerate}
+
+\section{Research Objectives and Contributions}
+\label{sec:1.3}
+
+To close these gaps, we rebuilt the solver from first principles as a two-stage hybrid optimization engine in C++23 with Python orchestration and automated verification. We make four contributions:
+\begin{enumerate}
+    \item \textbf{Hall-type room-pool relaxation and exact Stage-2 CP-SAT packing.} We formalize Stage~1 with exact subset-sum per-section seat bounds, greedy minimum room-count bounds, and nested superset room-pool propagation. We pair this relaxation with an exact per-slot Constraint Programming -- Boolean Satisfiability (CP-SAT) model~\cite{ortools} in Stage~2 that lexicographically minimizes opened rooms, extra campuses, and unused seating capacity.
+    \item \textbf{Convex Soft High-Load Penalty (HLP).} We introduce and formally ablate a quadratic utilization penalty across all time slots and room pools that steers Stage-1 search away from near-saturated slots, raising Stage-2 room feasibility on \texttt{UET\_242\_2} from 25\% (15/60) to 100\% (120/120).
+    \item \textbf{High-throughput C++23 metaheuristic suite.} We engineer Structure of Arrays (SoA) data structures, incremental delta evaluation, and Kempe-chain neighborhoods for two constructive algorithms, Dynamic Saturation Degree (DSATUR) and Smoothed Max-Min Ant System (SMMAS)-based ACO, and five trajectory improvers: LS, Tabu Search (TS), Simulated Annealing (SA), Late Acceptance Hill Climbing (LAHC), and Great Deluge (GD), exposed to Python via \texttt{nanobind}.
+    \item \textbf{Multi-seed, multi-scale empirical validation.} We evaluate all 12 constructive--trajectory combinations under equal single-threaded wall-clock budgets across two real VNU-UET datasets and three synthetic scaling tiers using non-parametric statistical tests~\cite{demsar2006,holm1979,vargha2000} and automated test verification.
+\end{enumerate}
+
+\section{Report Structure}
+\label{sec:1.4}
+
+The remainder of this report is organized as follows. \hyperref[chap:2]{Chapter~\ref{chap:2}} reviews the theoretical background and related work. \hyperref[chap:3]{Chapter~\ref{chap:3}} details our two-stage formulation, metaheuristics, CP-SAT model, and C++23/Python architecture. \hyperref[chap:4]{Chapter~\ref{chap:4}} presents the experimental protocol, benchmark comparisons, statistical tests, ablation, sensitivity, scalability, and discussion. \hyperref[chap:5]{Chapter~\ref{chap:5}} concludes with key findings, limitations, and future work.

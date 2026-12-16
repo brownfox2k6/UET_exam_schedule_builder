@@ -1,0 +1,289 @@
+\chapter{Proposed Methodology}
+\label{chap:3}
+
+\section{Two-Stage Framework Overview}
+\label{sec:3.1}
+
+Solving the CETP jointly over time slots and exact room packings makes every neighborhood evaluation prohibitively slow. Our solver instead decomposes timetabling into two coupled stages (\hyperref[fig:two-stage-architecture]{Figure~\ref{fig:two-stage-architecture}}):
+\begin{enumerate}
+    \item \textbf{Stage~1 (Time-Slot Scheduling with Room-Pool Relaxation):} Preprocessing computes exact per-section seat and room-count lower bounds and propagates them across Hall-type nested room pools. Stage~1 then searches for a conflict-free slot schedule $\mathbf{t}$ minimizing the sum of the proximity penalty and the HLP. Optionally, Stage~1 splits into Stage~1a (construction via DSATUR or SMMAS-based ACO) and Stage~1b (trajectory refinement via LS, TS, SA, LAHC, or GD). Given a total Stage-1 time budget $t_{\lim}$ and hybrid fraction $f \in (0, 1)$, Stage~1a receives $f \cdot t_{\lim}$ and Stage~1b receives the remaining wall-clock budget $\max(0, t_{\lim} - t_{\text{1a}}^{\text{actual}})$ starting from Stage~1a's best feasible incumbent.
+    \item \textbf{Stage~2 (Exact Per-Slot Room Assignment):} Fixing $\mathbf{t}$ decouples room assignment across non-empty time slots. Google OR-Tools CP-SAT~\cite{ortools} solves each slot $s$ independently, placing every scheduled exam section on a single campus while lexicographically minimizing opened rooms, extra campuses, and total allocated capacity.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+    node distance=1.0cm and 1.45cm,
+    box/.style={rectangle, rounded corners=4pt, draw=darkblue, fill=bg_gray, text width=3.7cm, minimum height=1.55cm, align=center, font=\small},
+    stage/.style={rectangle, rounded corners=5pt, draw=black!75, dashed, inner sep=0.32cm},
+    arrow/.style={-{Stealth[length=2.4mm]}, thick, draw=black!80}
+]
+\node[box] (prep) {\textbf{Preprocessing}\\Conflict Graph $G$,\\Subset-Sum Bounds $(a_k, m_k)$,\\Nested Room Pools $P$};
+\node[box, right=of prep] (s1a) {\textbf{Stage 1a: Construct}\\DSATUR or\\SMMAS (ACO)\\(Budget $f \cdot t_{\lim}$)};
+\node[box, right=of s1a] (s1b) {\textbf{Stage 1b: Improve}\\LS / TS / SA / LAHC / GD\\1-Move, 2-Swap, Kempe\\(Budget $t_{\lim} - t_{1\text{a}}$)};
+\node[box, right=of s1b] (s2) {\textbf{Stage 2: Room Packing}\\Per-Slot OR-Tools CP-SAT\\(5\,s/slot; Rooms, Campuses,\\Unused Seats)};
+
+\draw[arrow] (prep) -- (s1a);
+\draw[arrow] (s1a) -- node[above=3pt, font=\scriptsize] {Incumbent} (s1b);
+\draw[arrow] (s1b) -- node[above=3pt, font=\scriptsize, align=center] {Slot\\Schedule $\mathbf{t}$} (s2);
+
+\node[below=1.1cm of $(s1a.south)!0.5!(s1b.south)$, draw=darkred, rounded corners=3pt, fill=white, font=\scriptsize, align=center, inner sep=5pt] (obj) {Stage-1 Regularization: Hard Room-Pool Bounds + Soft Objective $F_{\text{prox}}(\mathbf{t}) + F_{\text{hlp}}(\mathbf{t})$};
+\draw[arrow, draw=darkred] (obj.north) -| (s1a.south);
+\draw[arrow, draw=darkred] (obj.north) -| (s1b.south);
+\end{tikzpicture}%
+}
+\caption[Two-stage CETP optimization architecture.]{Two-stage CETP optimization architecture pairing Hall-type room-pool bounds and HLP regularization in Stage~1 with exact per-slot CP-SAT room assignment in Stage~2.}
+\label{fig:two-stage-architecture}
+\end{figure}
+
+\section{Formal Problem Model and Room-Pool Relaxation}
+\label{sec:3.2}
+
+\subsection{Entities and Conflict Graph}
+\label{subsec:3.2.1}
+
+Let $E = \{0, \dots, |E|-1\}$ denote the set of exams, $\mathcal{T} = \{0, \dots, |\mathcal{T}|-1\}$ the sorted set of available time slots with Unix epoch timestamps $\sigma_s$ (in seconds), $R = \{0, \dots, |R|-1\}$ the set of physical rooms, and $\mathcal{L} = \{0, \dots, |\mathcal{L}|-1\}$ the set of campuses. Each room $r \in R$ has a positive seat capacity $\text{cap}_r > 0$ and campus index $\text{loc}(r) \in \mathcal{L}$, giving total inventory capacity $C_{\text{tot}} = \sum_{r \in R} \text{cap}_r$.
+
+Each exam $e \in E$ has positive integer credits $\kappa_e > 0$, a non-empty eligible slot subset $\mathcal{T}_e \subseteq \mathcal{T}$, and a non-empty partition of disjoint exam sections $K_e \subseteq K$ such that no student appears in two sections of the same exam. Each section $k \in K$ holds an enrolled student set $S_k$, a non-empty eligible room subset $R_k \subseteq R$, and a boolean indicator $\text{single}_k \in \{\text{true}, \text{false}\}$ enforcing one-room-only allocation for oral exams. Total enrollment for exam $e$ is $n_e = \sum_{k \in K_e} |S_k|$. Student intersections define the symmetric conflict matrix $c_{ij} = \bigl|\bigcup_{k \in K_i} S_k \cap \bigcup_{k \in K_j} S_k\bigr|$ for $i \neq j$ ($c_{ii} = 0$), conflict graph $G = (E, C)$ with $C = \{\{i, j\} \mid i < j,\ c_{ij} > 0\}$, and weighted conflict degree $d_w(i) = \sum_{j \neq i} c_{ij}$.
+
+\subsection{Section Demands and Nested Room Pools}
+\label{subsec:3.2.2}
+
+To tighten the Stage-1 capacity relaxation without running Stage~2 inside the search loop, preprocessing computes two per-section lower-bound demands $(a_k, m_k)$ representing minimum required seats and minimum required rooms:
+\begin{equation}
+m_k =
+\begin{cases}
+1, & \text{if } \text{single}_k = \text{true}, \\
+\min\!\left\{ |Q| : Q \subseteq R_k,\ \sum_{r \in Q} \text{cap}_r \ge |S_k| \right\}, & \text{otherwise},
+\end{cases}
+\label{eq:min-rooms}
+\end{equation}
+computed greedily in descending order of $\{\text{cap}_r : r \in R_k\}$ (returning $|R_k|+1$ if total eligible capacity is below $|S_k|$), and
+\begin{equation}
+a_k =
+\begin{cases}
+\min_{r \in R_k} \text{cap}_r, & \text{if } \text{single}_k = \text{true}, \\
+\min\!\left\{ \sum_{r \in Q} \text{cap}_r : Q \subseteq R_k,\ \sum_{r \in Q} \text{cap}_r \ge |S_k| \right\}, & \text{otherwise},
+\end{cases}
+\label{eq:subset-sum}
+\end{equation}
+solved via exact 0--1 subset-sum dynamic programming (falling back to $|S_k|$ if $|S_k|$ exceeds $\sum_{r \in R_k} \text{cap}_r$). Using exact attainable room-capacity sums $a_k \ge |S_k|$ accounts for unavoidable slack created by discrete room sizes.
+
+Next, we construct the set of room pools $P = \{0, 1, \dots, |P|-1\}$. Pool $0$ represents the global inventory $R^{(0)} = R$. Each distinct restricted room subset $R^{(p)} \subsetneq R$ shared by at least one restricted section defines an equivalence-class pool $p \ge 1$. Pool $p$ carries capacity bounds
+\begin{equation}
+\text{CapSeats}_p = \sum_{r \in R^{(p)}} \text{cap}_r, \qquad \text{CapRooms}_p = |R^{(p)}|.
+\label{eq:pool-limits}
+\end{equation}
+Whenever restricted pools stand in subset containment ($R^{(p)} \subsetneq R^{(q)}$), any section $k$ in pool $p$ also consumes capacity in every superset pool $q$ satisfying $R^{(p)} \subseteq R^{(q)}$ and in Pool $0$, enforcing a Hall-type necessary condition. Consequently, each exam $e \in E$ precomputes sparse pool demands $(d^{\text{seats}}_{e,p}, d^{\text{rooms}}_{e,p})$ summed over all sections $k \in K_e$ whose eligible room set satisfies $R_k \subseteq R^{(p)}$ (with $p=0$ accumulating all sections of $e$).
+
+\subsection{Stage-1 Decision Variables and Hard Constraints}
+\label{subsec:3.2.3}
+
+A slot schedule $\mathbf{t} = (t_0, \dots, t_{|E|-1}) \in \mathcal{T}^{|E|}$ satisfies Stage-1 feasibility if and only if:
+\begin{align}
+t_e &\in \mathcal{T}_e && \forall e \in E, \label{eq:s1-slot-elig} \\
+t_i &\neq t_j && \forall \{i, j\} \in C, \label{eq:s1-conflict} \\
+L^{\text{seats}}_{s,p}(\mathbf{t}) &= \sum_{e \in E : t_e = s} d^{\text{seats}}_{e,p} \le \text{CapSeats}_p && \forall s \in \mathcal{T},\ p \in P, \label{eq:s1-seats} \\
+L^{\text{rooms}}_{s,p}(\mathbf{t}) &= \sum_{e \in E : t_e = s} d^{\text{rooms}}_{e,p} \le \text{CapRooms}_p && \forall s \in \mathcal{T},\ p \in P. \label{eq:s1-rooms}
+\end{align}
+
+\section{Stage-1 Objective Function}
+\label{sec:3.3}
+
+Every Stage-1 algorithm minimizes a two-component soft objective over Stage-1 feasible schedules:
+\begin{equation}
+F_1(\mathbf{t}) = F_{\text{prox}}(\mathbf{t}) + F_{\text{hlp}}(\mathbf{t}).
+\label{eq:s1-total-obj}
+\end{equation}
+
+\subsection{Proximity Penalty}
+\label{subsec:3.3.1}
+
+For two distinct slots $s_1 \neq s_2$, let $\Delta d(s_1, s_2) = |\sigma_{s_1} - \sigma_{s_2}| / 86400$ be their exact temporal separation in days. Given decay base $b > 1$ (default $b = 2.0$) and an optional horizon cutoff $D \in (0, \infty]$ (default $D = \infty$, i.e., unbounded), the temporal kernel is
+\begin{equation}
+g(s_1, s_2) =
+\begin{cases}
+b^{-\Delta d(s_1, s_2)}, & \text{if } D = \infty, \\
+\max\!\left(0,\ b^{-\Delta d(s_1, s_2)} - b^{-D}\right), & \text{otherwise}.
+\end{cases}
+\label{eq:prox-kernel}
+\end{equation}
+Pairwise edges $\{i, j\} \in C$ carry conflict weight $w_{ij} = c_{ij}(\kappa_i + \kappa_j)$, giving the total proximity penalty:
+\begin{equation}
+F_{\text{prox}}(\mathbf{t}) = \sum_{\substack{\{i, j\} \in C \\ t_i \neq t_j}} w_{ij}\, g(t_i, t_j).
+\label{eq:prox-total}
+\end{equation}
+Excluding same-slot pairs ($t_i = t_j$) from~\eqref{eq:prox-total} lets the evaluator compute the proximity penalty of infeasible official schedules while reporting same-slot student conflicts separately as hard violations.
+
+\subsection{Soft High-Load Penalty (HLP)}
+\label{subsec:3.3.2}
+
+Even when inequalities~\eqref{eq:s1-seats}--\eqref{eq:s1-rooms} hold, packing exams near 100\% slot capacity leaves insufficient room-size granularity or single-campus flexibility for Stage~2. To steer search away from congested slots across all room pools, HLP applies a convex quadratic surcharge whenever room or seat utilization in any $(s, p)$ pair exceeds threshold $\theta_{\text{hlp}} \in [0, 1)$ (default $\theta_{\text{hlp}} = 0.8$). Defining utilizations $u_R(s,p) = L^{\text{rooms}}_{s,p}(\mathbf{t}) / \text{CapRooms}_p$ and $u_S(s,p) = L^{\text{seats}}_{s,p}(\mathbf{t}) / \text{CapSeats}_p$, the penalty with weight $w_{\text{hlp}} \ge 0$ ($500.0$ in main experiments; $0.0$ when disabled) is
+\begin{equation}
+F_{\text{hlp}}(\mathbf{t}) = w_{\text{hlp}} \sum_{s \in \mathcal{T}} \sum_{p \in P} \left[
+\left(\max\!\left(0, \frac{u_R(s,p) - \theta_{\text{hlp}}}{1 - \theta_{\text{hlp}}}\right)\right)^2 +
+\left(\max\!\left(0, \frac{u_S(s,p) - \theta_{\text{hlp}}}{1 - \theta_{\text{hlp}}}\right)\right)^2
+\right].
+\label{eq:hlp-formula}
+\end{equation}
+Normalizing excess by remaining headroom $(1 - \theta_{\text{hlp}})$ makes each dimension equal $1.0$ at 100\% utilization, contributing up to $2 w_{\text{hlp}}$ for a fully saturated $(s, p)$ pair while leaving slots below $\theta_{\text{hlp}}$ unpenalized.
+
+\section{Stage-1a Constructive Algorithms}
+\label{sec:3.4}
+
+Both constructive solvers track incremental conflict counts and slot-pool loads inside a unified state object, ordering unscheduled exams dynamically via a five-tier saturation rule~\cite{brelaz1979,vanbulck2025}:
+\begin{equation}
+\text{Priority}(e) = \bigl(-\lvert F_e\rvert,\ \deg_C(e),\ d_w(e),\ n_e,\ -e\bigr),
+\label{eq:dsatur-priority}
+\end{equation}
+where $|F_e|$ counts currently conflict-free, pool-feasible slots for exam $e$, $\deg_C(e)$ is its unweighted conflict degree, $d_w(e)$ is its weighted conflict degree, $n_e$ is its enrollment count, and lowest exam index breaks final ties. Any unscheduled exam reaching zero conflict-free or pool-feasible slots triggers immediate forward-checking failure without scanning remaining exams.
+
+\begin{algorithm}[htbp]
+\caption{DSATUR Construction}
+\label{alg:dsatur}
+\small
+\textbf{Require:} Problem instance $(E, \mathcal{T}, P, G)$, candidate list size $L_{\text{cand}} \ge 1$, retry limit $M_{\text{try}} = 100$.\\
+\textbf{Ensure:} Best feasible slot schedule $\mathbf{t}^*$ within budget.
+\begin{enumerate}[1.]\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\parsep}{0pt}
+    \item \textbf{for} $\text{attempt} = 1, \dots, M_{\text{try}}$ while budget remaining \textbf{do}
+    \item \quad Reset empty schedule; $U \leftarrow E$
+    \item \quad \textbf{while} $U \neq \varnothing$ \textbf{do}
+    \item \quad\quad Pick $e \in U$ maximizing $\text{Priority}(e)$~\eqref{eq:dsatur-priority}; collect feasible slots $F_e$
+    \item \quad\quad \textbf{if} $F_e = \varnothing$ \textbf{then break} \algcomment{Forward-checking dead end}
+    \item \quad\quad Compute exact incremental penalty $\Delta(e, s)$ for each $s \in F_e$
+    \item \quad\quad \textbf{if} $L_{\text{cand}} = 1$ \textbf{then} select $s \in \arg\min_{s' \in F_e} \Delta(e, s')$ with uniform tie-breaking
+    \item \quad\quad \textbf{else} shuffle $F_e$, stable-sort by $\Delta(e, \cdot)$, pick uniformly from top $\min(L_{\text{cand}}, |F_e|)$
+    \item \quad\quad Assign $t_e \leftarrow s$, update conflict counts and pool loads, $U \leftarrow U \setminus \{e\}$
+    \item \quad \textbf{if} $U = \varnothing$ \textbf{then return} feasible $\mathbf{t}$ \algcomment{Stops upon first feasible schedule}
+\end{enumerate}
+\end{algorithm}
+
+\subsection{DSATUR Construction}
+\label{subsec:3.4.1}
+
+\hyperref[alg:dsatur]{Algorithm~\ref{alg:dsatur}} summarizes our DSATUR constructor. With default $L_{\text{cand}} = 1$, slot selection minimizes exact incremental Stage-1 cost $\Delta(e, s)$ with uniform random reservoir tie-breaking across seeds. Unlike single-pass greedy heuristics that fail permanently on a backtracking dead end, DSATUR retries up to $M_{\text{try}} = 100$ times and returns the first feasible slot schedule.
+
+\subsection{Smoothed Max-Min Ant System (SMMAS)}
+\label{subsec:3.4.2}
+
+\begin{algorithm}[htbp]
+\caption{Smoothed Max-Min Ant System}
+\label{alg:aco}
+\small
+\textbf{Require:} Problem $(E, \mathcal{T}, P, G)$, colony size $m=10$, $\alpha=1.0$, $\beta=2.0$, $\rho=0.1$, bounds $[\tau_{\min}, \tau_{\max}] = [0.01, 1.0]$, retries $M_{\text{try}}=100$.\\
+\textbf{Ensure:} Global best feasible slot schedule $\mathbf{t}^*$ within budget.
+\begin{enumerate}[1.]\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\parsep}{0pt}
+    \item Initialize pheromone $\tau_{e,s} \leftarrow \tau_{\max}$ for all $e \in E, s \in \mathcal{T}_e$
+    \item \textbf{while} budget remaining \textbf{do}
+    \item \quad \textbf{for} $a = 1, \dots, m$ (parallelized if $\text{workers} > 1$) \textbf{do}
+    \item \quad\quad \textbf{for} $\text{retry} = 1, \dots, M_{\text{try}}$ until budget expires \textbf{do}
+    \item \quad\quad\quad Construct $\mathbf{t}^{(a)}$ using priority~\eqref{eq:dsatur-priority}, sampling $s \in F_e$ via~\eqref{eq:aco-lse}
+    \item \quad\quad\quad \textbf{if} $\mathbf{t}^{(a)}$ complete \textbf{then break}
+    \item \quad \textbf{if} at least one ant succeeded \textbf{then}
+    \item \quad\quad Identify iteration-best feasible $\mathbf{t}^{\text{best}}$ and update global incumbent $\mathbf{t}^*$
+    \item \quad\quad \textbf{if} budget remaining \textbf{then for each} $e \in E$ and eligible $s \in \mathcal{T}_e$ \textbf{do}
+    \item \quad\quad\quad $\tau_{e,s} \leftarrow (1 - \rho)\,\tau_{e,s} + \rho \cdot \bigl(\tau_{\max}\ \text{if } s = t^{\text{best}}_e\ \text{else } \tau_{\min}\bigr)$
+\end{enumerate}
+\end{algorithm}
+
+Our ACO solver (\hyperref[alg:aco]{Algorithm~\ref{alg:aco}}) implements the SMMAS algorithm of Do Duc Dong and Hoang Xuan Huan~\cite{dodong2011}, which refines MMAS~\cite{stutzle2000} with a smooth convex-combination pheromone update. Every ant selects unscheduled exams in dynamic DSATUR order~\eqref{eq:dsatur-priority}. Given exact incremental cost $\Delta_{e,s}$ for each candidate slot $s \in F_e$, the scorer evaluates log-desirability weights via
+\begin{equation}
+\ln \tilde{w}(e, s) = \alpha \ln \tau_{e,s} - \beta \ln\!\bigl(1 + \max(0, \Delta_{e,s})\bigr),
+\label{eq:aco-lse}
+\end{equation}
+and exponentiates with a log-sum-exp shift ($w(e, s) = \exp(\ln \tilde{w}(e, s) - \max_{s' \in F_e} \ln \tilde{w}(e, s'))$) prior to roulette-wheel sampling (falling back to uniform weights on non-finite entries), preventing numerical underflow across steep penalty scales. Each ant attempts up to $M_{\text{try}} = 100$ retries per iteration using an independent deterministic \texttt{MT19937} stream seeded from the base seed and ant index. In both standalone ACO and Stage~1a of hybrid runs, ants perform pure constructive search without per-ant LS inside the pheromone loop, preserving fast iterations and clear Stage-1a/1b budget boundaries.
+
+\section{Stage-1b Trajectory Improvers and Incremental Evaluation}
+\label{sec:3.5}
+
+\subsection{Feasible-Preserving State and Neighborhood Operators}
+\label{subsec:3.5.1}
+
+All five Stage-1b improvers operate on a shared incremental state engine designed to maintain Stage-1 feasibility and exact soft costs with zero heap allocations inside sampling loops:
+\begin{itemize}
+    \item \textbf{Constant-time conflict-free slot tracking:} Each exam stores its active conflict-free eligible slots inside an indexed active-set structure supporting $O(1)$ swap-to-back insertion and deletion as conflict neighbors change slots.
+    \item \textbf{Tight-pool pruning:} For each slot $s$, the solver tracks how many pools could overflow if the maximum per-exam seat or room demand in that pool were added; whenever zero pools are tight in $s$, capacity checks for moves into $s$ return immediately in $O(1)$.
+    \item \textbf{Exact incremental evaluation and drift control:} Every move evaluates only conflict edges incident to moved exams and HLP changes on touched pools in affected slots. To prevent cumulative floating-point drift, the state engine recomputes full penalties every 4,096 mutations and verifies every candidate incumbent from scratch within tolerance $\varepsilon(r) = \max(10^{-12}, 10^{-12}|r|)$.
+\end{itemize}
+
+At each step, a shared neighborhood sampler selects one of three move operators according to configurable probability weights $(w_1, w_2, w_K)$:
+\begin{enumerate}
+    \item \textbf{1-Move:} Samples a random exam $e$ and a random conflict-free slot $s' \in F_e \setminus \{t_e\}$ satisfying pool limits.
+    \item \textbf{2-Swap:} Samples a random exam $e_1$ and probes up to four random partners $e_2 \neq e_1$ to find one in a distinct slot $t_{e_2} \neq t_{e_1}$, then checks mutual slot eligibility, zero non-mutual conflicts, and net pool limits. The mutual edge $\{e_1, e_2\}$ (if present) drops out of $\Delta$ because $|t_{e_1} - t_{e_2}|$ is invariant under swapping.
+    \item \textbf{Kempe Chain (\hyperref[alg:kempe]{Algorithm~\ref{alg:kempe}}):} Samples a seed exam $e_0$ in slot $s_{\text{src}}$ and a random initially eligible target slot $s_{\text{dst}} \neq s_{\text{src}}$, then traces the alternating connected component between $s_{\text{src}}$ and $s_{\text{dst}}$ via Breadth-First Search (BFS), degenerating to a 1-Move if no conflicting neighbor occupies $s_{\text{dst}}$. The entire bipartite chain flips simultaneously if and only if every member exam is eligible for its destination slot and net pool load shifts fit within limits in both slots. Internal edges between chain members preserve symmetric distance and cancel in $\Delta$.
+\end{enumerate}
+
+\begin{algorithm}[htbp]
+\caption{Feasible Kempe-Chain Neighborhood Sampler}
+\label{alg:kempe}
+\small
+\textbf{Require:} Current schedule $\mathbf{t}$, conflict graph $G$, pool limits, seed exam $e_0$, target slot $s_{\text{dst}} \neq s_{\text{src}} = t_{e_0}$.\\
+\textbf{Ensure:} Reassignment list for chain $M$ and exact $\Delta$, or \textsc{infeasible}.
+\begin{enumerate}[1.]\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\parsep}{0pt}
+    \item Initialize BFS queue $Q \leftarrow [e_0]$, chain $M \leftarrow [e_0]$, direction $d(e_0) \leftarrow +1$
+    \item \textbf{while} $Q \neq \varnothing$ \textbf{do}
+    \item \quad Pop $u$ from $Q$; set destination slot $s' \leftarrow (s_{\text{dst}}\ \text{if } d(u)=+1\ \text{else } s_{\text{src}})$
+    \item \quad \textbf{if} $s' \centernot{\in}\, \mathcal{T}_u$ \textbf{then return} \textsc{infeasible}
+    \item \quad \textbf{for each} neighbor $v$ adjacent to $u$ in $G$ \textbf{do}
+    \item \quad\quad \textbf{if} $v \centernot{\in} M$ \textbf{and} $t_v = s'$ \textbf{then} set $d(v) \leftarrow -d(u)$; append $v$ to $Q$ and $M$
+    \item Accumulate net pool load deltas across $(s_{\text{src}}, s_{\text{dst}})$ over $M$
+    \item \textbf{if} any pool in $s_{\text{src}}$ or $s_{\text{dst}}$ exceeds $\text{CapSeats}_p$ or $\text{CapRooms}_p$ \textbf{then return} \textsc{infeasible}
+    \item Compute exact $\Delta$ summing external edges of $M$ and slot-pool HLP changes; \textbf{return} $(M, \Delta)$
+\end{enumerate}
+\end{algorithm}
+
+\subsection{Five Improvement Algorithms}
+\label{subsec:3.5.2}
+
+Using these neighborhoods, we configure five trajectory improvers uniformly under equal wall-clock time budgets:
+\begin{enumerate}
+    \item \textbf{Local Search (\texttt{LS}):} Stochastic first-improvement hill climbing accepting any feasible move with $\Delta < -\varepsilon(f)$ (rolling back to the incumbent if exact resynchronization fails to confirm strict improvement). Following the classical 1-Move/2-Swap baseline, \texttt{LS} sets operator weights $(w_1, w_2, w_K) = (0.5, 0.5, 0.0)$ and runs until budget exhaustion (with no improvement-count or patience cap in time-budgeted benchmarks, overriding the standalone defaults of $10$ and $100$).
+    \item \textbf{Tabu Search (\texttt{TS})}~\cite{glover1989,gaspero2001}: Evaluates up to $64$ feasible moves per step (drawn from up to $256$ sampling attempts) with weights $(0.7, 0.15, 0.15)$, polling wall-clock time on every step. A move is admissible if no transitioned $(e, s_{\text{new}})$ pair is tabu or if it satisfies aspiration ($f + \Delta < f^* - \varepsilon(f^*)$). Choosing the best admissible move (or earliest-expiring fallback) marks every transitioned $(e, s_{\text{old}})$ tabu for $U\{7, 15\}$ iterations.
+    \item \textbf{Simulated Annealing (\texttt{SA})}~\cite{kirkpatrick1983,thompson1998}: Proposes one move per step with weights $(0.7, 0.15, 0.15)$, accepting $\Delta \le 0$ or $U(0, 1) < \exp(-\Delta / T)$. Under time-budgeted runs (with no fixed geometric cooling rate, overriding the standalone geometric default of $0.999$), temperature follows a budget-progress log-linear schedule between $T_0 = 100.0$ and $T_{\min} = 10^{-3}$:
+    \begin{equation}
+    T(p) = \max\!\left(T_{\min},\ \exp\!\bigl(\ln T_0 + p\,(\ln T_{\min} - \ln T_0)\bigr)\right),
+    \label{eq:sa-cooling}
+    \end{equation}
+    where $p = t_{\text{elapsed}} / t_{\lim} \in [0, 1]$ is sampled every 256 iterations (or $\max(\text{iter}/N,\allowbreak\ t_{\text{elapsed}}/t_{\lim})$ if an iteration cap is active). Every run therefore cools smoothly across its exact allocated wall-clock budget regardless of hardware speed.
+    \item \textbf{Late Acceptance Hill Climbing (\texttt{LAHC})}~\cite{burke2017}: Maintains a circular fitness history array $H$ of length $L_H = 5{,}000$ initialized to $f(\mathbf{t}_0)$ and move weights $(0.7, 0.15, 0.15)$. At valid step $v = \text{step} \bmod L_H$, \texttt{LAHC} accepts a candidate iff $\Delta \le 0$ or $f + \Delta \le H[v] + \varepsilon(H[v])$, updating $H[v] \leftarrow \min(H[v], f_{\text{after}})$ monotonically.
+    \item \textbf{Great Deluge (\texttt{GD})}~\cite{dueck1993}: Uses weights $(0.7, 0.15, 0.15)$ and initializes the water level at $B_0 = 1.05 \cdot f(\mathbf{t}_0)$. Across budget progress $p \in [0, 1]$, the bound decays linearly as $B(p) = B_0(1 - p)$ (falling back to $0.9995$ geometric decay when no horizon is active), and \texttt{GD} accepts any move satisfying $\Delta \le 0$ or $f + \Delta \le B(p) + \varepsilon(B(p))$.
+\end{enumerate}
+
+\section{Stage-2 Exact Per-Slot Room Assignment (CP-SAT)}
+\label{sec:3.6}
+
+Once Stage~1 yields a feasible slot schedule $\mathbf{t}$, exams in distinct slots share no room interference, decoupling room assignment across non-empty slots $s \in \mathcal{T}$. Let $E_s = \{e \in E : t_e = s\}$ and $K_s = \bigcup_{e \in E_s} K_e$. For each section $k \in K_s$, let $\mathcal{L}_k = \{\text{loc}(r) : r \in R_k\}$ be its reachable campuses; for each multi-section exam $e \in E_s$ with $|K_e| > 1$, let $\mathcal{L}_e = \bigcup_{k \in K_e} \mathcal{L}_k$.
+
+For slot $s$, let $E_s^{\text{multi}} = \{e \in E_s : |K_e| > 1,\ |\mathcal{L}_e| > 1\}$ denote multi-section exams whose eligible rooms span multiple campuses. We solve the following binary CP-SAT model~\cite{ortools}:
+\begin{itemize}
+    \item \textbf{Decision variables:} For each section $k \in K_s$ and eligible room $r \in R_k$, $x_{k,r} \in \{0, 1\}$ equals $1$ iff section $k$ uses room $r$. For each section $k \in K_s$ and reachable campus $\ell \in \mathcal{L}_k$, $y_{k,\ell} \in \{0, 1\}$ equals $1$ iff section $k$ is placed on campus $\ell$. For every multi-section exam $e \in E_s^{\text{multi}}$ and campus $\ell \in \mathcal{L}_e$, $z_{e,\ell} \in \{0, 1\}$ indicates whether exam $e$ touches campus $\ell$, reusing $y_{k,\ell}$ directly when only one section of $e$ can reach $\ell$.
+    \item \textbf{Constraints:}
+    \begin{align}
+    x_{k,r} &\implies y_{k,\text{loc}(r)} && \forall k \in K_s,\ r \in R_k, \label{eq:cp-loc-imp} \\
+    \sum_{\ell \in \mathcal{L}_k} y_{k,\ell} &= 1 && \forall k \in K_s, \label{eq:cp-one-campus} \\
+    \sum_{r \in R_k} x_{k,r} &= 1 && \forall k \in K_s,\ \text{single}_k = \text{true}, \label{eq:cp-oral} \\
+    \sum_{r \in R_k} x_{k,r} \ge m_k,\quad \sum_{r \in R_k} \text{cap}_r x_{k,r} &\ge |S_k| && \forall k \in K_s,\ \text{single}_k = \text{false}, \label{eq:cp-cap} \\
+    y_{k,\ell} &\implies z_{e,\ell} && \forall e \in E_s^{\text{multi}},\ k \in K_e,\ \ell \in \mathcal{L}_k, \label{eq:cp-exam-loc} \\
+    \sum_{k \in K_s : r \in R_k} x_{k,r} &\le 1 && \forall r \in \bigcup_{k \in K_s} R_k. \label{eq:cp-excl}
+    \end{align}
+    \item \textbf{Three-level lexicographic objective:} Let $C_{\max,s} = \sum_{r \in \bigcup_{k \in K_s} R_k} \text{cap}_r$ be the total eligible seat pool in slot $s$ and $E_{\max,s} = \sum_{e \in E_s^{\text{multi}}} (\min(|K_e|, |\mathcal{L}_e|) - 1)$ bound extra campuses. Setting exact place-value integer weights $W_{\text{loc},s} = C_{\max,s} + 1$ and $W_{\text{room},s} = W_{\text{loc},s}(E_{\max,s} + 1)$ enforces strict priority minimization of (1) opened rooms, (2) extra campuses, and (3) total allocated capacity:
+    \begin{equation}
+    \min \quad W_{\text{room},s} \sum_{k \in K_s}\sum_{r \in R_k} x_{k,r}
+    \;+\; W_{\text{loc},s} \sum_{e \in E_s^{\text{multi}}}\sum_{\ell \in \mathcal{L}_e} z_{e,\ell}
+    \;+\; \sum_{k \in K_s}\sum_{r \in R_k} \text{cap}_r\, x_{k,r}.
+    \label{eq:cp-obj}
+    \end{equation}
+    Because each exam $e \in E_s^{\text{multi}}$ occupies at least one campus, $\sum_{e \in E_s^{\text{multi}}}\sum_{\ell \in \mathcal{L}_e} z_{e,\ell}$ differs from the total extra campuses by the constant $|E_s^{\text{multi}}|$; its variation across all feasible assignments therefore never exceeds $E_{\max,s}$, making $W_{\text{room},s} = W_{\text{loc},s}(E_{\max,s} + 1)$ exact for strict lexicographic priority.
+\end{itemize}
+Each slot runs deterministically (\texttt{num\_search\_workers = 1}, \texttt{linearization\_level = 2}, \texttt{max\_time\_in\_seconds = 5.0}, slot seed $(\text{seed} + s) \bmod 2^{31}$). Global status aggregates as $\max(\text{status}_s)$ over $\text{OPTIMAL} < \text{FEASIBLE} < \text{UNKNOWN} < \text{INFEASIBLE}$, and a timetable succeeds iff every slot yields $\text{OPTIMAL}$ or $\text{FEASIBLE}$. On valid room assignments, reported unused seating capacity sums $(\sum_{r \in R(k)} \text{cap}_r) - |S_k|$ over non-oral sections ($\text{single}_k = \text{false}$) because oral rooms hold fixed capacity independent of student count; when auditing infeasible baselines, shared rooms are counted once per slot.
+
+\section{Software Architecture and Verification}
+\label{sec:3.7}
+
+The solver separates low-level search performance from high-level orchestration across three layers:
+\begin{itemize}
+    \item \textbf{Cache-friendly C++23 core (\texttt{solvers/src/}):} Built with CMake~3.24+ under C++23 with strict warnings-as-errors. Domain and solver states use contiguous SoA containers (2D contiguous matrices, Compressed Sparse Row (CSR) adjacency matrices, jagged arrays, and indexed active sets), OpenMP work-sharing across ants and Stage-2 slots, and deterministic \texttt{MT19937} streams with golden-ratio seed mixing.
+    \item \textbf{Zero-overhead Python bindings (\texttt{solvers/}):} \texttt{nanobind}~3.0.0 exposes all configuration, solver, validation, and diagnostic entry points with generated typed Python stubs. Every C++ call releases the Python Global Interpreter Lock (GIL), re-acquiring it only inside progress callbacks, while an immutable Python orchestration layer snapshots run configurations before executing Stage~1 and Stage~2.
+    \item \textbf{Benchmark harness and verification (\texttt{benchmarks/} \& \texttt{tests/}):} Provides crash-recoverable JSON Lines (JSONL) persistence with tail repair and strict resume checks, headless table and figure exporters, and a deterministic planted-solution synthetic generator. Correctness is verified by 719 automated \texttt{pytest} checks (620 solver-binding tests and 99 benchmark/analytics tests) running in continuous integration across Linux (release and debug builds, Python~3.13--3.15), macOS, and Windows.
+\end{itemize}
