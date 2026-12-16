@@ -4,31 +4,33 @@
 \section{Experimental Protocol and Environment}
 \label{sec:4.1}
 
-We ran all experiments on an Apple~M4 workstation (10~CPU cores, 16\,GB RAM, macOS Darwin~24.6.0) using a Release C++23 build (Apple Clang~17.0.0), Python~3.13.15, and Google OR-Tools~9.15~\cite{ortools}. To isolate algorithmic efficiency fairly across constructive and trajectory methods, the benchmark harness enforced single-threaded execution throughout (single worker thread for both \texttt{ACO} and Stage-2 CP-SAT). Every feasible Stage-1 solution returned by C++ was re-evaluated by an independent schedule validator and matched within a $10^{-9}$ relative and absolute tolerance before persistence.
+We ran all experiments on an Apple MacBook Air (Apple~M4, 10-core CPU, 16\,GB RAM, macOS~15.6) using a Release C++23 build (Apple Clang~17.0.0), Python~3.13.15, and Google OR-Tools~9.15~\cite{ortools}. To isolate algorithmic efficiency fairly across constructive and trajectory methods, the benchmark harness enforced single-threaded execution throughout (single worker thread for both \texttt{ACO} and Stage-2 CP-SAT). Every feasible Stage-1 solution returned by C++ was re-evaluated by an independent schedule validator and matched within a $10^{-9}$ relative and absolute tolerance before persistence.
 
 \begin{table}[htbp]
 \centering
-\caption{Hyperparameter settings used across the benchmark campaigns.}
+\small
+\caption[Hyperparameter settings used across the benchmark campaigns.]{Hyperparameter settings used across the benchmark campaigns. All iterative Stage-1 solvers run without fixed iteration caps (time-budgeted); \texttt{TS}, \texttt{SA}, \texttt{LAHC}, and \texttt{GD} share neighborhood weights $(w_1, w_2, w_K) = (0.7, 0.15, 0.15)$.}
 \label{tab:algorithm-config}
-\resizebox{\linewidth}{!}{%
-\begin{tabular}{@{}lll@{}}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}l X@{}}
 \toprule
-Component & Parameter & Value \\
+\textbf{Component} & \textbf{Parameter Settings} \\
 \midrule
-Evaluation & Proximity decay base $b$, horizon cutoff $D$ & $2.0$, $\infty$ (unbounded) \\
-Evaluation & High-load penalty weight $w_{\text{hlp}}$, threshold $\theta_{\text{hlp}}$ & $500.0$ (ablation: $0.0$), $0.8$ \\
-Stage~1a (\texttt{DSATUR}) & Candidate list size $L_{\text{cand}}$, retry limit $M_{\text{try}}$ & $1$, $100$ \\
-Stage~1a (\texttt{ACO}) & Colony size $m$, $\alpha$, $\beta$, $\rho$, $[\tau_{\min}, \tau_{\max}]$, retries $M_{\text{try}}$, iterations & $10$, $1.0$, $2.0$, $0.1$, $[0.01, 1.0]$, $100$, unlimited (time-budgeted) \\
-Stage~1b (\texttt{LS}) & Improvement cap, patience cap, operator weights $(w_1, w_2, w_K)$ & Unlimited, unlimited, $(0.5, 0.5, 0.0)$ \\
-Stage~1b (\texttt{TS}) & Tabu tenure range, candidate list size, iterations, weights & $7$--$15$, $64$, unlimited, $(0.7, 0.15, 0.15)$ \\
-Stage~1b (\texttt{SA}) & Temperatures $(T_0, T_{\min})$, cooling schedule, iterations, weights & $(100.0, 0.001)$, horizon log-linear, unlimited, $(0.7, 0.15, 0.15)$ \\
-Stage~1b (\texttt{LAHC}) & History length $L_H$, iterations, operator weights $(w_1, w_2, w_K)$ & $5{,}000$, unlimited, $(0.7, 0.15, 0.15)$ \\
-Stage~1b (\texttt{GD}) & Initial level factor, iterations, operator weights $(w_1, w_2, w_K)$ & $1.05$, unlimited, $(0.7, 0.15, 0.15)$ \\
-Hybrid split & Stage-1a time fraction $f$ (all \texttt{ACO+*} hybrids) & $0.5$ (sensitivity: $0.2, 0.5, 0.8$) \\
-Stage~2 (CP-SAT) & Per-slot time cap, \texttt{num\_search\_workers}, \texttt{linearization\_level} & $5.0$\,s/slot, $1$, $2$ \\
+Evaluation & Proximity decay base $b = 2.0$; horizon cutoff $D = \infty$ (unbounded); high-load penalty weight $w_{\text{hlp}} = 500.0$ (ablation: $0.0$), threshold $\theta_{\text{hlp}} = 0.8$. \\
+\midrule
+Stage~1a (\texttt{DSATUR}) & Candidate list size $L_{\text{cand}} = 1$; retry limit $M_{\text{try}} = 100$. \\
+Stage~1a (\texttt{ACO}) & Colony size $m = 10$; $\alpha = 1.0$; $\beta = 2.0$; $\rho = 0.1$; $[\tau_{\min}, \tau_{\max}] = [0.01, 1.0]$; $M_{\text{try}} = 100$. \\
+\midrule
+Stage~1b (\texttt{LS}) & Operator weights $(w_1, w_2, w_K) = (0.5, 0.5, 0.0)$; no improvement or patience cap. \\
+Stage~1b (\texttt{TS}) & Tabu tenure $U\{7, 15\}$; candidate list size $= 64$. \\
+Stage~1b (\texttt{SA}) & $T_0 = 100.0$, $T_{\min} = 0.001$; wall-clock horizon log-linear cooling. \\
+Stage~1b (\texttt{LAHC}) & History buffer length $L_H = 5{,}000$. \\
+Stage~1b (\texttt{GD}) & Initial water-level factor $= 1.05$; linear wall-clock decay. \\
+\midrule
+Hybrid split & Stage-1a time fraction $f = 0.5$ for all \texttt{ACO+*} hybrids (sensitivity: $0.2, 0.5, 0.8$). \\
+Stage~2 (CP-SAT) & Per-slot time cap $= 5.0$\,s; \texttt{num\_search\_workers} $= 1$; \texttt{linearization\_level} $= 2$. \\
 \bottomrule
-\end{tabular}%
-}
+\end{tabularx}
 \end{table}
 
 \hyperref[tab:algorithm-config]{Table~\ref{tab:algorithm-config}} lists all solver and evaluation settings. We tested all 12 combinations formed by crossing two Stage-1a constructors (\texttt{DSATUR}, \texttt{ACO}) with six Stage-1b modes (standalone, \texttt{LS}, \texttt{TS}, \texttt{SA}, \texttt{LAHC}, \texttt{GD}) over 523 benchmark runs grouped into five experimental studies (seven benchmark files):
