@@ -107,6 +107,8 @@ def _mark_stopped_early(result: SlotResult) -> SlotResult:
         iterations=result.iterations,
         stopped_early=True,
         history=result.history,
+        proximity_penalty=result.proximity_penalty,
+        high_load_penalty=result.high_load_penalty,
     )
 
 
@@ -133,6 +135,8 @@ def _merge_slot_results(primary: SlotResult, improved: SlotResult) -> SlotResult
         iterations=primary.iterations + improved.iterations,
         stopped_early=primary.stopped_early or improved.stopped_early,
         history=merged_history,
+        proximity_penalty=improved.proximity_penalty,
+        high_load_penalty=improved.high_load_penalty,
     )
 
 

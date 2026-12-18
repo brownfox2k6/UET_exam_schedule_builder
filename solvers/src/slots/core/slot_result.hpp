@@ -27,6 +27,8 @@ struct SlotResult {
   // NOLINTBEGIN(*-non-private-*)
   Vector<int> schedule;
   double penalty = INFINITY;
+  double proximity_penalty = INFINITY;
+  double high_load_penalty = INFINITY;
   double elapsed_seconds = 0.0;
   int64_t iterations = 0;
   bool stopped_early = false;

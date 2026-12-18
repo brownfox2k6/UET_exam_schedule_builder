@@ -18,6 +18,11 @@ from benchmarks.catalog import (
     select_kempe_ablation_algorithms,
     select_standard_algorithms,
 )
+from benchmarks.hlp_sensitivity import (
+    HLP_SENSITIVITY_ALGORITHM_NAMES,
+    HLP_SENSITIVITY_SEEDS,
+    run_hlp_sensitivity_sweep,
+)
 from benchmarks.runner import (
     BenchmarkInstance,
     BenchmarkRunConfig,
@@ -33,7 +38,9 @@ from benchmarks.store import DEFAULT_RESULTS_DIRECTORY, BenchmarkRecord
 from benchmarks.synthetic import SyntheticTier, generate_synthetic_instance
 from benchmarks.uet_dataset import evaluate_official_baseline, load_uet_dataset
 
-PresetName = Literal["quick", "uet-242-1", "uet-242-2", "synthetic", "hybrid", "kempe-ablation"]
+PresetName = Literal[
+    "quick", "uet-242-1", "uet-242-2", "synthetic", "hybrid", "kempe-ablation", "hlp-sensitivity"
+]
 
 _DEFAULT_BENCHMARK_SEEDS: tuple[int, ...] = (42, 43, 44, 45, 46)
 _KEMPE_ABLATION_SEEDS: tuple[int, ...] = tuple(range(42, 52))
@@ -129,6 +136,19 @@ BENCHMARK_PRESETS: Mapping[PresetName, BenchmarkPreset] = MappingProxyType(
             synthetic_tiers=(),
             default_algorithms=KEMPE_ABLATION_ALGORITHM_NAMES,
             default_seeds=_KEMPE_ABLATION_SEEDS,
+            default_time_limit=30.0,
+        ),
+        "hlp-sensitivity": BenchmarkPreset(
+            name="hlp-sensitivity",
+            description=(
+                "1D HLP sensitivity sweep on UET_242_2 across w_hlp in {0, 10, 50, 100, 250, 500} "
+                "at theta_hlp=0.8 and theta_hlp in {0.7, 0.8, 0.9} at w_hlp=500 for "
+                "DSATUR, DSATUR+SA, and ACO+SA across 5 seeds."
+            ),
+            uet_datasets=("UET_242_2",),
+            synthetic_tiers=(),
+            default_algorithms=HLP_SENSITIVITY_ALGORITHM_NAMES,
+            default_seeds=HLP_SENSITIVITY_SEEDS,
             default_time_limit=30.0,
         ),
     }
@@ -403,8 +423,34 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
         evaluation_params=evaluation_params,
         enforce_single_thread=True,
     )
-    instances = _load_preset_instances(preset, evaluation_params)
+    baseline_evaluation_params = (
+        solvers.EvaluationParams(
+            penalty_decay_base=evaluation_params.penalty_decay_base,
+            max_penalty_days=evaluation_params.max_penalty_days,
+            high_load_penalty_weight=0.0,
+            high_load_threshold=evaluation_params.high_load_threshold,
+        )
+        if preset.name == "hlp-sensitivity"
+        else evaluation_params
+    )
+    instances = _load_preset_instances(preset, baseline_evaluation_params)
 
+    progress_callback = _make_cli_progress_callback(
+        preset_name=preset.name,
+        output_path=output_path,
+        run_config=run_config,
+        evaluation_params=evaluation_params,
+    )
+    if preset.name == "hlp-sensitivity":
+        return run_hlp_sensitivity_sweep(
+            instances,
+            algorithms,
+            seeds,
+            run_config=run_config,
+            output_path=output_path,
+            resume=parsed.resume,
+            progress_callback=progress_callback,
+        )
     return run_benchmark_suite(
         instances,
         algorithms,
@@ -412,12 +458,7 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
         run_config=run_config,
         output_path=output_path,
         resume=parsed.resume,
-        progress_callback=_make_cli_progress_callback(
-            preset_name=preset.name,
-            output_path=output_path,
-            run_config=run_config,
-            evaluation_params=evaluation_params,
-        ),
+        progress_callback=progress_callback,
     )
 
 

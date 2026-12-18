@@ -148,13 +148,18 @@ auto SlotEvaluator::evaluate_high_load_penalty(const Matrix<SlotLoad>& slot_load
   return total;
 }
 
-auto SlotEvaluator::evaluate_schedule(SlotScheduleView state) const -> double {
+auto SlotEvaluator::evaluate_schedule_breakdown(SlotScheduleView state) const -> PenaltyBreakdown {
   assert(state.slot_loads != nullptr);
-  double total = evaluate_proximity_penalty(state.schedule);
+  PenaltyBreakdown breakdown;
+  breakdown.proximity_penalty = evaluate_proximity_penalty(state.schedule);
   if (has_high_load_penalty()) {
-    total += evaluate_high_load_penalty(*state.slot_loads);
+    breakdown.high_load_penalty = evaluate_high_load_penalty(*state.slot_loads);
   }
-  return total;
+  return breakdown;
+}
+
+auto SlotEvaluator::evaluate_schedule(SlotScheduleView state) const -> double {
+  return evaluate_schedule_breakdown(state).total();
 }
 
 auto SlotEvaluator::delta_single(Span<const int> schedule, SingleMoveQuery query) const -> double {

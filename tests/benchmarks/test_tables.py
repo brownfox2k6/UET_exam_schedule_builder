@@ -137,7 +137,13 @@ def test_parse_input_specification_handles_labeled_and_unlabeled_paths(tmp_path:
         path=Path("results/hybrid.jsonl"), label="f=0.5"
     )
 
-    for invalid_specification in ("", "   ", "=results/a.jsonl", "label=", "  =results/a.jsonl"):
+    for invalid_specification in (
+        "",
+        "   ",
+        "=results/a.jsonl",
+        "label=",
+        "  =results/a.jsonl",
+    ):
         with pytest.raises(ValueError, match="input specification"):
             parse_input_specification(invalid_specification)
 
@@ -212,7 +218,11 @@ def test_aggregate_benchmark_records_math_canonical_order_and_best_highlighting(
     table = aggregate_benchmark_records(records)
     assert table.has_series_labels is False
     assert table.baselines == ()
-    assert [row.algorithm_name for row in table.rows] == ["DSATUR", "DSATUR+TS", "ACO+GD"]
+    assert [row.algorithm_name for row in table.rows] == [
+        "DSATUR",
+        "DSATUR+TS",
+        "ACO+GD",
+    ]
 
     # Check canonical order matches STANDARD_ALGORITHM_NAMES relative order.
     indices = [STANDARD_ALGORITHM_NAMES.index(row.algorithm_name) for row in table.rows]
@@ -525,7 +535,7 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     markdown = render_markdown_table(table)
     markdown_lines = markdown.splitlines()
     markdown_alignments = [cell.strip() for cell in markdown_lines[1].strip("|").split("|")]
-    assert markdown_alignments == [":---", ":---"] + ["---:"] * 12
+    assert markdown_alignments == [":---", ":---"] + ["---:"] * 14
     assert "Official UET" in markdown
     assert "| DSATUR+TS |" in markdown
     assert "**200.00**" in markdown
@@ -563,7 +573,7 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     csv_no_baseline = render_csv_table(table, include_baseline=False)
     assert len(list(csv.DictReader(io.StringIO(csv_no_baseline)))) == 2
 
-    # LaTeX booktabs output and matching alignment spec (`ll` + 12 `r`s)
+    # LaTeX booktabs output and matching alignment spec (`ll` + 14 `r`s)
     latex = render_latex_table(
         table,
         options=LatexTableOptions(
@@ -571,7 +581,7 @@ def test_exporters_markdown_csv_and_latex_booktabs():
             label="tab:uet_242_1",
         ),
     )
-    assert r"\begin{tabular}{llrrrrrrrrrrrr}" in latex
+    assert r"\begin{tabular}{llrrrrrrrrrrrrrr}" in latex
     assert r"\toprule" in latex
     assert r"\midrule" in latex
     assert r"\bottomrule" in latex
@@ -620,7 +630,7 @@ def test_exporters_markdown_csv_and_latex_booktabs():
         cell.strip()
         for cell in render_markdown_table(zero_table).splitlines()[2].strip("|").split("|")
     ]
-    assert zero_markdown_baseline_cells[6] == "—"
+    assert zero_markdown_baseline_cells[8] == "—"
     assert "& --- &" in render_latex_table(zero_table)
 
     # Partial baseline without shared_room_conflicts stays consistent across Markdown/LaTeX/CSV.
@@ -635,7 +645,13 @@ def test_exporters_markdown_csv_and_latex_booktabs():
         "unused_capacity": 0,
     }
     partial_table = aggregate_benchmark_records(
-        [_make_record(algorithm_name="DSATUR", stage_1_penalty=180.0, baseline=partial_baseline)]
+        [
+            _make_record(
+                algorithm_name="DSATUR",
+                stage_1_penalty=180.0,
+                baseline=partial_baseline,
+            )
+        ]
     )
     assert partial_table.baselines[0].stage_2_feasible is None
     assert partial_table.rows[0].unused_capacity_gap_percent is None
@@ -643,7 +659,7 @@ def test_exporters_markdown_csv_and_latex_booktabs():
         cell.strip()
         for cell in render_markdown_table(partial_table).splitlines()[-2].strip("|").split("|")
     ]
-    assert partial_baseline_cells[7] == "—"
+    assert partial_baseline_cells[9] == "—"
     partial_csv_baseline = list(csv.DictReader(io.StringIO(render_csv_table(partial_table))))[0]
     assert partial_csv_baseline["stage_2_feasible_runs"] == ""
     assert partial_csv_baseline["stage_2_feasible_rate"] == ""
@@ -656,14 +672,14 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     labeled_alignments = [
         cell.strip() for cell in labeled_markdown.splitlines()[1].strip("|").split("|")
     ]
-    assert labeled_alignments == [":---", ":---", ":---"] + ["---:"] * 12
+    assert labeled_alignments == [":---", ":---", ":---"] + ["---:"] * 14
     assert "| Series |" in labeled_markdown
     assert "| f=0.2 |" in labeled_markdown
     assert "| f=0.5 |" in labeled_markdown
     assert "Official UET" in labeled_markdown
     labeled_latex = render_latex_table(labeled_table)
     assert "Series" in labeled_latex
-    assert r"\begin{tabular}{lllrrrrrrrrrrrr}" in labeled_latex
+    assert r"\begin{tabular}{lllrrrrrrrrrrrrrr}" in labeled_latex
 
 
 def test_tables_cli_exports_files_filters_algorithms_and_runs_as_module(
@@ -674,7 +690,11 @@ def test_tables_cli_exports_files_filters_algorithms_and_runs_as_module(
     first_store = BenchmarkStore(tmp_path / "hlp.jsonl")
     second_store = BenchmarkStore(tmp_path / "no_hlp.jsonl")
 
-    for algorithm_name, penalty in (("ACO", 300.0), ("DSATUR", 250.0), ("DSATUR+TS", 200.0)):
+    for algorithm_name, penalty in (
+        ("ACO", 300.0),
+        ("DSATUR", 250.0),
+        ("DSATUR+TS", 200.0),
+    ):
         first_store.append(
             _make_record(
                 instance_name="UET_242_2",
@@ -767,7 +787,14 @@ def test_tables_cli_exports_files_filters_algorithms_and_runs_as_module(
     }.issubset(benchmarks.__all__)
 
     completed = subprocess.run(
-        [sys.executable, "-m", "benchmarks.tables", str(first_store.path), "--format", "latex"],
+        [
+            sys.executable,
+            "-m",
+            "benchmarks.tables",
+            str(first_store.path),
+            "--format",
+            "latex",
+        ],
         cwd=repo_root,
         capture_output=True,
         text=True,

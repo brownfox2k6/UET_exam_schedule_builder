@@ -249,10 +249,11 @@ def _verify_feasible_stage_1(
 ) -> None:
     if not slot_result.found:
         return
-    verified_penalty = solvers.evaluate_schedule(problem, slot_result.schedule, evaluation_params)
+    solvers.validate_schedule(problem, slot_result.schedule)
+    diagnostics = solvers.diagnose_schedule(problem, slot_result.schedule, evaluation_params)
     if not math.isclose(
         slot_result.penalty,
-        verified_penalty,
+        diagnostics.total_penalty,
         rel_tol=_PENALTY_RELATIVE_TOLERANCE,
         abs_tol=_PENALTY_ABSOLUTE_TOLERANCE,
     ):
@@ -260,7 +261,36 @@ def _verify_feasible_stage_1(
             f"Stage-1 penalty mismatch for instance={instance_name!r}, "
             f"algorithm={algorithm_name!r}, seed={base_seed}: "
             f"solver reported {slot_result.penalty!r}, "
-            f"evaluate_schedule returned {verified_penalty!r}"
+            f"diagnose_schedule returned {diagnostics.total_penalty!r}"
+        )
+    if not math.isclose(
+        slot_result.proximity_penalty,
+        diagnostics.proximity_penalty,
+        rel_tol=_PENALTY_RELATIVE_TOLERANCE,
+        abs_tol=_PENALTY_ABSOLUTE_TOLERANCE,
+    ) or not math.isclose(
+        slot_result.high_load_penalty,
+        diagnostics.high_load_penalty,
+        rel_tol=_PENALTY_RELATIVE_TOLERANCE,
+        abs_tol=_PENALTY_ABSOLUTE_TOLERANCE,
+    ):
+        raise RuntimeError(
+            f"Stage-1 objective breakdown mismatch for instance={instance_name!r}, "
+            f"algorithm={algorithm_name!r}, seed={base_seed}: "
+            f"solver reported (proximity={slot_result.proximity_penalty!r}, "
+            f"high_load={slot_result.high_load_penalty!r}), "
+            f"diagnose_schedule returned (proximity={diagnostics.proximity_penalty!r}, "
+            f"high_load={diagnostics.high_load_penalty!r})"
+        )
+    if (
+        abs((slot_result.proximity_penalty + slot_result.high_load_penalty) - slot_result.penalty)
+        > _PENALTY_ABSOLUTE_TOLERANCE
+    ):
+        raise RuntimeError(
+            f"Stage-1 objective decomposition invariant violated for instance={instance_name!r}, "
+            f"algorithm={algorithm_name!r}, seed={base_seed}: "
+            f"proximity ({slot_result.proximity_penalty!r}) + high_load "
+            f"({slot_result.high_load_penalty!r}) != total ({slot_result.penalty!r})"
         )
 
 

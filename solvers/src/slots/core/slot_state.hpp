@@ -46,6 +46,19 @@ public:
   }
   [[nodiscard]] auto assigned_slot(int exam) const noexcept -> int { return assigned_slots_[exam]; }
   [[nodiscard]] auto penalty() const noexcept -> double { return penalty_; }
+
+  /**
+   * Evaluates the exact Stage-1 penalty breakdown via zero-allocation `SlotScheduleView` without
+   * mutating internal penalty state.
+   */
+  [[nodiscard]] auto exact_penalty_breakdown() const -> evaluation::PenaltyBreakdown;
+
+  /**
+   * Evaluates the exact Stage-1 penalty breakdown via zero-allocation `SlotScheduleView`, updates
+   * internal penalty state, resets `mutation_count_` to 0, and returns the exact breakdown.
+   */
+  auto recompute_exact_penalty_breakdown() -> evaluation::PenaltyBreakdown;
+
   /**
    * Evaluates the exact Stage-1 penalty via zero-allocation `SlotScheduleView`, updates internal
    * penalty state, resets `mutation_count_` to 0, and returns the exact total penalty.
@@ -64,15 +77,20 @@ public:
   [[nodiscard]] auto fits_load_delta(int slot, int pool, SlotLoad delta) const -> bool {
     return problem_->pool_limits[pool].accepts(slot_loads_[slot, pool] + delta);
   }
+
   [[nodiscard]] auto can_fit_capacity(int exam, int slot) const -> bool;
+
   [[nodiscard]] auto count_feasible_slots(int exam) const -> int;
+
   void collect_feasible_slots(int exam, Vector<int>& feasible_slots) const;
+
   [[nodiscard]] auto sample_other_conflict_free_slot(int exam, std::mt19937& random_engine) const
       -> int {
     const int current_slot = assigned_slots_[exam];
     assert(current_slot != -1);
     return available_slots_by_exam_.get_random_excluding(exam, current_slot, random_engine);
   }
+
   [[nodiscard]] auto sample_other_feasible_slot(int exam, std::mt19937& random_engine) const
       -> int {
     const int current_slot = assigned_slots_[exam];

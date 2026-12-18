@@ -129,6 +129,10 @@ auto slot_result_fields(const slots::SlotResult& self, bool json_safe) -> nb::di
   fields["found"] = self.found();
   fields["schedule"] = nb::cast(self.schedule);
   fields["penalty"] = json_safe ? finite_or_none(self.penalty) : nb::cast(self.penalty);
+  fields["proximity_penalty"] =
+      json_safe ? finite_or_none(self.proximity_penalty) : nb::cast(self.proximity_penalty);
+  fields["high_load_penalty"] =
+      json_safe ? finite_or_none(self.high_load_penalty) : nb::cast(self.high_load_penalty);
   fields["elapsed_seconds"] =
       json_safe ? finite_or_none(self.elapsed_seconds) : nb::cast(self.elapsed_seconds);
   fields["iterations"] = self.iterations;
@@ -872,17 +876,56 @@ void bind_results(nb::module_& module) {
 
   auto slot_result = nb::class_<slots::SlotResult>(module, "SlotResult");
   slot_result.def(
-      nb::init<Vector<int>, double, double, int64_t, bool, Vector<slots::ProgressPoint>>(),
+      nb::new_(
+          [](Vector<int> schedule,
+             double penalty,
+             double elapsed_seconds,
+             int64_t iterations,
+             bool stopped_early,
+             Vector<slots::ProgressPoint> history,
+             std::optional<double> proximity_penalty,
+             std::optional<double> high_load_penalty) -> slots::SlotResult {
+            double resolved_proximity = INFINITY;
+            double resolved_high_load = INFINITY;
+            if (proximity_penalty.has_value() && high_load_penalty.has_value()) {
+              resolved_proximity = *proximity_penalty;
+              resolved_high_load = *high_load_penalty;
+            } else if (proximity_penalty.has_value()) {
+              resolved_proximity = *proximity_penalty;
+              resolved_high_load = std::isinf(penalty) ? INFINITY : (penalty - *proximity_penalty);
+            } else if (high_load_penalty.has_value()) {
+              resolved_high_load = *high_load_penalty;
+              resolved_proximity = std::isinf(penalty) ? INFINITY : (penalty - *high_load_penalty);
+            } else if (!std::isinf(penalty)) {
+              resolved_proximity = penalty;
+              resolved_high_load = 0.0;
+            }
+            return {
+                .schedule = std::move(schedule),
+                .penalty = penalty,
+                .proximity_penalty = resolved_proximity,
+                .high_load_penalty = resolved_high_load,
+                .elapsed_seconds = elapsed_seconds,
+                .iterations = iterations,
+                .stopped_early = stopped_early,
+                .history = std::move(history),
+            };
+          }
+      ),
       "schedule"_a = Vector<int>{},
       "penalty"_a = INFINITY,
       "elapsed_seconds"_a = 0.0,
       "iterations"_a = int64_t{0},
       "stopped_early"_a = false,
-      "history"_a = Vector<slots::ProgressPoint>{}
+      "history"_a = Vector<slots::ProgressPoint>{},
+      "proximity_penalty"_a = std::nullopt,
+      "high_load_penalty"_a = std::nullopt
   );
   slot_result.def_prop_ro("found", &slots::SlotResult::found);
   slot_result.def_ro("schedule", &slots::SlotResult::schedule);
   slot_result.def_ro("penalty", &slots::SlotResult::penalty);
+  slot_result.def_ro("proximity_penalty", &slots::SlotResult::proximity_penalty);
+  slot_result.def_ro("high_load_penalty", &slots::SlotResult::high_load_penalty);
   slot_result.def_ro("elapsed_seconds", &slots::SlotResult::elapsed_seconds);
   slot_result.def_ro("iterations", &slots::SlotResult::iterations);
   slot_result.def_ro("stopped_early", &slots::SlotResult::stopped_early);

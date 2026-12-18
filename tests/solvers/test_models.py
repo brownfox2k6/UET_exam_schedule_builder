@@ -556,6 +556,8 @@ def test_result_types_support_repr_eq_and_json_to_dict():
     assert empty_result == solvers.SlotResult()
     assert empty_result.to_dict()["found"] is False
     assert empty_result.to_dict()["penalty"] is None
+    assert empty_result.to_dict()["proximity_penalty"] is None
+    assert empty_result.to_dict()["high_load_penalty"] is None
     assert json.loads(json.dumps(empty_result.to_dict(), allow_nan=False)) == (
         empty_result.to_dict()
     )
@@ -583,6 +585,8 @@ def test_result_types_support_repr_eq_and_json_to_dict():
         "found": True,
         "schedule": [0, 1],
         "penalty": 4.5,
+        "proximity_penalty": 4.5,
+        "high_load_penalty": 0.0,
         "elapsed_seconds": 0.1,
         "iterations": 10,
         "stopped_early": True,
@@ -656,3 +660,76 @@ def test_all_trajectory_improvers_share_unified_default_operator_weights():
             params.weight_2_swap,
             params.weight_kempe,
         ) == pytest.approx(expected_weights)
+
+
+def test_slot_result_decomposes_proximity_and_high_load_penalty() -> None:
+    explicit_result = solvers.SlotResult(
+        schedule=[0, 1],
+        penalty=12.5,
+        elapsed_seconds=0.2,
+        iterations=5,
+        stopped_early=False,
+        history=[],
+        proximity_penalty=10.0,
+        high_load_penalty=2.5,
+    )
+    assert explicit_result.proximity_penalty == pytest.approx(10.0)
+    assert explicit_result.high_load_penalty == pytest.approx(2.5)
+    assert explicit_result.to_dict()["proximity_penalty"] == pytest.approx(10.0)
+    assert explicit_result.to_dict()["high_load_penalty"] == pytest.approx(2.5)
+
+    rooms = [solvers.Room("R0", 20, "C0"), solvers.Room("R1", 20, "C0")]
+    students_0 = [f"a_{index}" for index in range(18)]
+    students_1 = ["a_0", *[f"b_{index}" for index in range(1, 18)]]
+    students_2 = ["b_1", *[f"c_{index}" for index in range(1, 18)]]
+    slots_timestamps = [0, 86400]
+    eligible = ["R0", "R1"]
+    problem = solvers.ProblemData(
+        [
+            solvers.Exam(
+                "E0", 3, [solvers.ExamSection("S0", students_0, eligible)], slots_timestamps
+            ),
+            solvers.Exam(
+                "E1", 3, [solvers.ExamSection("S1", students_1, eligible)], slots_timestamps
+            ),
+            solvers.Exam(
+                "E2", 3, [solvers.ExamSection("S2", students_2, eligible)], slots_timestamps
+            ),
+        ],
+        rooms,
+    )
+
+    for high_load_weight in (0.0, 500.0):
+        evaluation_params = solvers.EvaluationParams(
+            high_load_penalty_weight=high_load_weight,
+            high_load_threshold=0.8,
+        )
+        for constructor, improver in (
+            (solvers.DsaturConstruction(), None),
+            (solvers.DsaturConstruction(), solvers.LocalSearch()),
+            (solvers.DsaturConstruction(), solvers.SimulatedAnnealing(num_iterations=200)),
+            (solvers.AntColonyOptimization(num_iterations=5, num_ants=4, num_workers=1), None),
+        ):
+            result = solvers.solve_slots(
+                problem,
+                constructor,
+                evaluation_params,
+                improver=improver,
+                base_seed=42,
+            )
+            assert result.found is True
+            diagnostics = solvers.diagnose_schedule(problem, result.schedule, evaluation_params)
+            assert (
+                abs((result.proximity_penalty + result.high_load_penalty) - result.penalty) <= 1e-9
+            )
+            assert result.proximity_penalty == pytest.approx(
+                diagnostics.proximity_penalty, abs=1e-9
+            )
+            assert result.high_load_penalty == pytest.approx(
+                diagnostics.high_load_penalty, abs=1e-9
+            )
+            if high_load_weight == 0.0:
+                assert result.high_load_penalty == 0.0
+            else:
+                assert result.high_load_penalty > 0.0
+                assert result.proximity_penalty > 0.0

@@ -66,6 +66,16 @@ def _display_columns(has_series_labels: bool) -> tuple[_ColumnDefinition, ...]:
             _ColumnDefinition(
                 header="Mean ± Std", latex_header=r"Mean $\pm$ Std", alignment="right"
             ),
+            _ColumnDefinition(
+                header="Prox Mean ± Std",
+                latex_header=r"$F_{\text{prox}}$ Mean $\pm$ Std",
+                alignment="right",
+            ),
+            _ColumnDefinition(
+                header="HLP Mean",
+                latex_header=r"$F_{\text{hlp}}$ Mean",
+                alignment="right",
+            ),
             _ColumnDefinition(header="Median", latex_header="Median", alignment="right"),
             _ColumnDefinition(header="Gap (%)", latex_header=r"Gap (\%)", alignment="right"),
             _ColumnDefinition(header="S2 Feas", latex_header="S2 Feas", alignment="right"),
@@ -84,13 +94,13 @@ def _display_columns(has_series_labels: bool) -> tuple[_ColumnDefinition, ...]:
     return tuple(columns)
 
 
-def _format_optional_float(value: float | None, precision: int, missing: str) -> str:
+def format_optional_float(value: float | None, precision: int, missing: str) -> str:
     if value is None:
         return missing
     return f"{value:.{precision}f}"
 
 
-def _format_mean_and_standard_deviation(
+def format_mean_and_standard_deviation(
     mean_value: float | None,
     standard_deviation: float | None,
     *,
@@ -105,7 +115,7 @@ def _format_mean_and_standard_deviation(
     return f"{mean_value:.2f} {plus_minus} {standard_deviation_text}"
 
 
-def _format_gap(value: float | None, *, latex: bool, missing: str) -> str:
+def format_signed_percent(value: float | None, *, latex: bool, missing: str) -> str:
     if value is None:
         return missing
     raw_gap = f"{value:+.2f}%"
@@ -125,7 +135,7 @@ def _format_metric_with_gap(
     base_text = f"{value:.{precision}f}"
     if gap_percent is None:
         return base_text
-    return f"{base_text} ({_format_gap(gap_percent, latex=latex, missing=missing)})"
+    return f"{base_text} ({format_signed_percent(gap_percent, latex=latex, missing=missing)})"
 
 
 def _format_baseline_stage_2_feasibility(baseline: BaselineReference, missing: str) -> str:
@@ -200,6 +210,8 @@ def _format_display_groups(
                     "Yes" if baseline.stage_1_feasible else "No",
                     f"{baseline.total_penalty:.2f}",
                     missing,
+                    f"{baseline.proximity_penalty:.2f}",
+                    f"{baseline.high_load_penalty:.2f}",
                     missing,
                     baseline_gap_text,
                     wrap_text(_format_baseline_stage_2_feasibility(baseline, missing)),
@@ -226,10 +238,10 @@ def _format_display_groups(
                 else ()
             )
             best_text = wrap_bold(
-                _format_optional_float(row.penalty_best, 2, missing), row.is_best_penalty
+                format_optional_float(row.penalty_best, 2, missing), row.is_best_penalty
             )
             mean_standard_deviation_text = wrap_bold(
-                _format_mean_and_standard_deviation(
+                format_mean_and_standard_deviation(
                     row.penalty_mean,
                     row.penalty_standard_deviation,
                     plus_minus=plus_minus,
@@ -244,7 +256,7 @@ def _format_display_groups(
                 f"{row.stage_2_optimal_runs}/{row.total_runs}" if row.stage_2_enabled else missing
             )
             stage_2_time_text = (
-                _format_optional_float(row.stage_2_time_mean, 2, missing)
+                format_optional_float(row.stage_2_time_mean, 2, missing)
                 if row.stage_2_enabled
                 else missing
             )
@@ -256,8 +268,15 @@ def _format_display_groups(
                     f"{row.stage_1_feasible_runs}/{row.total_runs}",
                     best_text,
                     mean_standard_deviation_text,
-                    _format_optional_float(row.penalty_median, 2, missing),
-                    _format_gap(row.mean_gap_percent, latex=latex, missing=missing),
+                    format_mean_and_standard_deviation(
+                        row.proximity_penalty_mean,
+                        row.proximity_penalty_standard_deviation,
+                        plus_minus=plus_minus,
+                        missing=missing,
+                    ),
+                    format_optional_float(row.high_load_penalty_mean, 2, missing),
+                    format_optional_float(row.penalty_median, 2, missing),
+                    format_signed_percent(row.mean_gap_percent, latex=latex, missing=missing),
                     stage_2_feasible_text,
                     stage_2_optimal_text,
                     _format_metric_with_gap(
@@ -281,7 +300,7 @@ def _format_display_groups(
                         latex=latex,
                         missing=missing,
                     ),
-                    _format_optional_float(row.stage_1_time_mean, 2, missing),
+                    format_optional_float(row.stage_1_time_mean, 2, missing),
                     stage_2_time_text,
                 )
             )
@@ -380,6 +399,12 @@ def render_csv_table(
         "penalty_mean",
         "penalty_standard_deviation",
         "penalty_median",
+        "proximity_penalty_best",
+        "proximity_penalty_mean",
+        "proximity_penalty_standard_deviation",
+        "proximity_penalty_median",
+        "high_load_penalty_mean",
+        "high_load_penalty_standard_deviation",
         "baseline_total_penalty",
         "mean_gap_percent",
         "best_gap_percent",
@@ -430,6 +455,12 @@ def render_csv_table(
                     "",
                     "",
                     "",
+                    repr(baseline.proximity_penalty),
+                    repr(baseline.proximity_penalty),
+                    "",
+                    "",
+                    repr(baseline.high_load_penalty),
+                    "",
                     repr(baseline.total_penalty),
                     _csv_baseline_gap(baseline.total_penalty),
                     _csv_baseline_gap(baseline.total_penalty),
@@ -472,6 +503,12 @@ def render_csv_table(
                     _csv_float(row.penalty_mean),
                     _csv_float(row.penalty_standard_deviation),
                     _csv_float(row.penalty_median),
+                    _csv_float(row.proximity_penalty_best),
+                    _csv_float(row.proximity_penalty_mean),
+                    _csv_float(row.proximity_penalty_standard_deviation),
+                    _csv_float(row.proximity_penalty_median),
+                    _csv_float(row.high_load_penalty_mean),
+                    _csv_float(row.high_load_penalty_standard_deviation),
                     _csv_float(row.baseline_total_penalty),
                     _csv_float(row.mean_gap_percent),
                     _csv_float(row.best_gap_percent),
@@ -519,6 +556,9 @@ __all__ = [
     "ExportFormat",
     "LatexTableOptions",
     "escape_latex",
+    "format_mean_and_standard_deviation",
+    "format_optional_float",
+    "format_signed_percent",
     "render_csv_table",
     "render_latex_table",
     "render_markdown_table",

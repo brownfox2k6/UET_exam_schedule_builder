@@ -194,10 +194,19 @@ void SlotState::apply_reassignments(
   record_penalty_delta(precomputed_delta);
 }
 
-auto SlotState::recompute_exact_penalty() -> double {
+auto SlotState::exact_penalty_breakdown() const -> evaluation::PenaltyBreakdown {
+  return evaluator_->evaluate_schedule_breakdown(schedule_view());
+}
+
+auto SlotState::recompute_exact_penalty_breakdown() -> evaluation::PenaltyBreakdown {
   mutation_count_ = 0;
-  penalty_ = evaluator_->evaluate_schedule(schedule_view());
-  return penalty_;
+  const evaluation::PenaltyBreakdown breakdown = exact_penalty_breakdown();
+  penalty_ = breakdown.total();
+  return breakdown;
+}
+
+auto SlotState::recompute_exact_penalty() -> double {
+  return recompute_exact_penalty_breakdown().total();
 }
 
 void SlotState::record_penalty_delta(double delta) {

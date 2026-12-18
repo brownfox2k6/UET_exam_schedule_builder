@@ -27,6 +27,7 @@ def test_named_presets_cover_all_required_configurations():
         "synthetic",
         "hybrid",
         "kempe-ablation",
+        "hlp-sensitivity",
     }
 
     quick = get_benchmark_preset("quick")

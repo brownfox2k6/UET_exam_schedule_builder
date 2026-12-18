@@ -12,6 +12,11 @@ from pathlib import Path
 from typing import Any
 
 from benchmarks.catalog import STANDARD_ALGORITHM_NAMES
+from benchmarks.hlp_sensitivity import (
+    HlpSensitivityTable,
+    build_hlp_sensitivity_table,
+    render_hlp_sensitivity_for_format,
+)
 from benchmarks.kempe_ablation import (
     KempeAblationTable,
     build_kempe_ablation_table,
@@ -102,6 +107,12 @@ class SummaryRow:
     penalty_mean: float | None
     penalty_standard_deviation: float | None
     penalty_median: float | None
+    proximity_penalty_best: float | None
+    proximity_penalty_mean: float | None
+    proximity_penalty_standard_deviation: float | None
+    proximity_penalty_median: float | None
+    high_load_penalty_mean: float | None
+    high_load_penalty_standard_deviation: float | None
     baseline_total_penalty: float | None
     mean_gap_percent: float | None
     best_gap_percent: float | None
@@ -315,6 +326,9 @@ def _summarize_group(
     group_records: Sequence[BenchmarkRecord],
 ) -> tuple[SummaryRow, BaselineReference | None, _ObjectiveSignature]:
     feasible_penalties: list[float] = []
+    feasible_proximity_penalties: list[float] = []
+    feasible_high_load_penalties: list[float] = []
+    has_missing_breakdown = False
     stage_1_times: list[float] = []
     stage_2_times: list[float] = []
     room_counts: list[float] = []
@@ -365,6 +379,16 @@ def _summarize_group(
         stage_1_penalty = finite_float(stage_1.get("penalty"))
         if bool(stage_1.get("found")) and stage_1_penalty is not None:
             feasible_penalties.append(stage_1_penalty)
+            proximity_value = finite_float(stage_1.get("proximity_penalty"))
+            high_load_value = finite_float(stage_1.get("high_load_penalty"))
+            if proximity_value is not None and high_load_value is not None:
+                feasible_proximity_penalties.append(proximity_value)
+                feasible_high_load_penalties.append(high_load_value)
+            elif group_objective.high_load_penalty_weight == 0.0:
+                feasible_proximity_penalties.append(stage_1_penalty)
+                feasible_high_load_penalties.append(0.0)
+            else:
+                has_missing_breakdown = True
 
         if record.stage_2 is not None or bool(record.budget.get("run_stage_2", False)):
             stage_2_enabled = True
@@ -399,6 +423,29 @@ def _summarize_group(
         penalty_standard_deviation = statistics.stdev(feasible_penalties)
     penalty_median = statistics.median(feasible_penalties) if feasible_penalties else None
 
+    if feasible_proximity_penalties and not has_missing_breakdown:
+        proximity_penalty_best: float | None = min(feasible_proximity_penalties)
+        proximity_penalty_mean: float | None = _compute_mean(feasible_proximity_penalties)
+        proximity_penalty_standard_deviation: float | None = (
+            statistics.stdev(feasible_proximity_penalties)
+            if len(feasible_proximity_penalties) > 1
+            else 0.0
+        )
+        proximity_penalty_median: float | None = statistics.median(feasible_proximity_penalties)
+        high_load_penalty_mean: float | None = _compute_mean(feasible_high_load_penalties)
+        high_load_penalty_standard_deviation: float | None = (
+            statistics.stdev(feasible_high_load_penalties)
+            if len(feasible_high_load_penalties) > 1
+            else 0.0
+        )
+    else:
+        proximity_penalty_best = None
+        proximity_penalty_mean = None
+        proximity_penalty_standard_deviation = None
+        proximity_penalty_median = None
+        high_load_penalty_mean = None
+        high_load_penalty_standard_deviation = None
+
     room_count_mean = _compute_mean(room_counts)
     extra_campuses_mean = _compute_mean(extra_campuses)
     unused_capacity_mean = _compute_mean(unused_capacities)
@@ -428,6 +475,12 @@ def _summarize_group(
         penalty_mean=penalty_mean,
         penalty_standard_deviation=penalty_standard_deviation,
         penalty_median=penalty_median,
+        proximity_penalty_best=proximity_penalty_best,
+        proximity_penalty_mean=proximity_penalty_mean,
+        proximity_penalty_standard_deviation=proximity_penalty_standard_deviation,
+        proximity_penalty_median=proximity_penalty_median,
+        high_load_penalty_mean=high_load_penalty_mean,
+        high_load_penalty_standard_deviation=high_load_penalty_standard_deviation,
         baseline_total_penalty=baseline_total,
         mean_gap_percent=_relative_gap_percent(penalty_mean, baseline_total),
         best_gap_percent=_relative_gap_percent(penalty_best, baseline_total),
@@ -722,12 +775,21 @@ def build_tables_argument_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional custom LaTeX label for LaTeX booktabs output.",
     )
-    parser.add_argument(
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument(
         "--kempe-ablation",
         action="store_true",
         help=(
             "Render a paired Kempe-chain ablation comparison table with two-sided "
             "Wilcoxon signed-rank p-values instead of the standard summary table."
+        ),
+    )
+    mode_group.add_argument(
+        "--hlp-sensitivity",
+        action="store_true",
+        help=(
+            "Render a Table 4.7 / 1D HLP sensitivity comparison table with separate "
+            "Proximity Penalty, High-Load Penalty, Stage-2 feasibility, and trade-off vs. HLP=0."
         ),
     )
     return parser
@@ -740,14 +802,14 @@ def _write_table_file(path: Path, content: str) -> None:
 
 def run_tables_cli(
     argv: Sequence[str] | None = None,
-) -> BenchmarkSummaryTable | KempeAblationTable:
+) -> BenchmarkSummaryTable | KempeAblationTable | HlpSensitivityTable:
     """Parse table CLI arguments, aggregate records, write/print exports, and return summary."""
     parser = build_tables_argument_parser()
     parsed = parser.parse_args(list(argv) if argv is not None else None)
 
     records = load_labeled_records(parsed.inputs)
     latex_options = LatexTableOptions(caption=parsed.caption, label=parsed.label)
-    table: BenchmarkSummaryTable | KempeAblationTable
+    table: BenchmarkSummaryTable | KempeAblationTable | HlpSensitivityTable
     if parsed.kempe_ablation:
         ablation_table = build_kempe_ablation_table(
             [record for _, record in records],
@@ -758,6 +820,19 @@ def run_tables_cli(
         def render(export_format: ExportFormat) -> str:
             return render_kempe_ablation_for_format(
                 ablation_table,
+                export_format,
+                latex_options=latex_options,
+            )
+    elif parsed.hlp_sensitivity:
+        sensitivity_table = build_hlp_sensitivity_table(
+            [record for _, record in records],
+            algorithms=parsed.algorithms,
+        )
+        table = sensitivity_table
+
+        def render(export_format: ExportFormat) -> str:
+            return render_hlp_sensitivity_for_format(
+                sensitivity_table,
                 export_format,
                 latex_options=latex_options,
             )

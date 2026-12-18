@@ -18,6 +18,12 @@ from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
+from benchmarks.hlp_sensitivity import (
+    HlpSensitivityRow,
+    HlpSensitivityTable,
+    SweepDimension,
+    build_hlp_sensitivity_table,
+)
 from benchmarks.plot_data import (
     ConvergenceCurve,
     InstancePlotData,
@@ -660,6 +666,182 @@ def generate_plots(
     return tuple(written_paths)
 
 
+def _plot_high_load_panel(
+    axis: Axes,
+    panel_rows: Sequence[HlpSensitivityRow],
+    *,
+    sweep_dimension: SweepDimension,
+    extra_style_index: dict[str, int],
+) -> None:
+    feasibility_axis = axis.twinx()
+    feasibility_axis.spines["top"].set_visible(False)
+
+    algorithm_names: list[str] = []
+    for row in panel_rows:
+        if row.algorithm_name not in algorithm_names:
+            algorithm_names.append(row.algorithm_name)
+
+    for algorithm_name in algorithm_names:
+        algorithm_rows = [row for row in panel_rows if row.algorithm_name == algorithm_name]
+        style = _resolve_algorithm_style(algorithm_name, extra_style_index)
+        x_values = [
+            (
+                row.high_load_threshold
+                if sweep_dimension == "threshold"
+                else row.high_load_penalty_weight
+            )
+            for row in algorithm_rows
+        ]
+        proximity_points = [
+            (x_value, row.proximity_penalty_mean)
+            for x_value, row in zip(x_values, algorithm_rows, strict=True)
+            if row.proximity_penalty_mean is not None
+        ]
+        feasibility_points = [
+            (x_value, row.stage_2_feasibility_percent)
+            for x_value, row in zip(x_values, algorithm_rows, strict=True)
+            if row.stage_2_feasibility_percent is not None
+        ]
+        if proximity_points:
+            axis.plot(
+                [point[0] for point in proximity_points],
+                [point[1] for point in proximity_points],
+                color=style.color,
+                linestyle="-",
+                marker=style.marker,
+                linewidth=2.0,
+                markersize=6.0,
+                label=f"{algorithm_name} ($F_{{\\text{{prox}}}}$)",
+            )
+        if feasibility_points:
+            feasibility_axis.plot(
+                [point[0] for point in feasibility_points],
+                [point[1] for point in feasibility_points],
+                color=style.color,
+                linestyle="--",
+                marker=style.marker,
+                markerfacecolor="white",
+                linewidth=1.6,
+                markersize=6.0,
+                label=f"{algorithm_name} (S2 Feas. %)",
+            )
+
+    if sweep_dimension == "threshold":
+        fixed_weight = panel_rows[0].high_load_penalty_weight
+        axis.set_xlabel(r"High-Load Threshold ($\theta_{\mathrm{hlp}}$)")
+        axis.set_title(rf"Threshold Sweep ($w_{{\mathrm{{hlp}}}} = {fixed_weight:g}$)")
+    elif sweep_dimension == "weight":
+        fixed_threshold = panel_rows[0].high_load_threshold
+        axis.set_xlabel(r"High-Load Penalty Weight ($w_{\mathrm{hlp}}$)")
+        axis.set_title(rf"Weight Sweep ($\theta_{{\mathrm{{hlp}}}} = {fixed_threshold:g}$)")
+    else:
+        unique_thresholds = {round(row.high_load_threshold, 9) for row in panel_rows}
+        axis.set_xlabel(r"High-Load Penalty Weight ($w_{\mathrm{hlp}}$)")
+        if len(unique_thresholds) == 1:
+            fixed_threshold = panel_rows[0].high_load_threshold
+            axis.set_title(rf"HLP Comparison ($\theta_{{\mathrm{{hlp}}}} = {fixed_threshold:g}$)")
+        else:
+            axis.set_title("HLP Comparison")
+
+    axis.set_ylabel(r"Proximity Penalty ($F_{\mathrm{prox}}$)")
+    feasibility_axis.set_ylabel("Stage-2 Feasibility (%)")
+    feasibility_axis.set_ylim(-5.0, 108.0)
+
+    left_handles, left_labels = axis.get_legend_handles_labels()
+    right_handles, right_labels = feasibility_axis.get_legend_handles_labels()
+    if left_handles or right_handles:
+        axis.legend(
+            left_handles + right_handles,
+            left_labels + right_labels,
+            loc="upper left",
+            bbox_to_anchor=(1.12, 1.0),
+            frameon=False,
+            fontsize=8.0,
+        )
+
+
+def render_hlp_sensitivity_figure(
+    table: HlpSensitivityTable,
+    *,
+    instance_name: str,
+) -> Figure | None:
+    """Render an HLP trade-off figure (Proximity Penalty vs. Stage-2 Feasibility %)."""
+    instance_rows = [row for row in table.rows if row.instance_name == instance_name]
+    if not instance_rows:
+        return None
+
+    dimensions: list[SweepDimension] = []
+    for row in instance_rows:
+        if row.sweep_dimension not in dimensions:
+            dimensions.append(row.sweep_dimension)
+
+    figure, axes = _create_figure(
+        width=9.2,
+        height=4.2 * len(dimensions),
+        row_count=len(dimensions),
+    )
+    extra_style_index: dict[str, int] = {}
+    for axis, dimension in zip(axes, dimensions, strict=True):
+        panel_rows = [row for row in instance_rows if row.sweep_dimension == dimension]
+        _plot_high_load_panel(
+            axis,
+            panel_rows,
+            sweep_dimension=dimension,
+            extra_style_index=extra_style_index,
+        )
+
+    figure.suptitle(
+        f"{instance_name} — HLP Sensitivity Trade-off "
+        r"($F_{\mathrm{prox}}$ vs. Stage-2 Feasibility)"
+    )
+    figure.tight_layout(rect=(0.0, 0.0, 1.0, 0.95))
+    return figure
+
+
+def generate_hlp_sensitivity_plots(
+    records: Sequence[BenchmarkRecord] | Sequence[tuple[str | None, BenchmarkRecord]],
+    *,
+    options: PlotOptions | None = None,
+    algorithms: Sequence[str] | None = None,
+) -> tuple[Path, ...]:
+    """Generate and save HLP sensitivity trade-off figures to ``options.output_directory``."""
+    active_options = options if options is not None else PlotOptions()
+    if active_options.dpi <= 0:
+        raise ValueError(f"dpi must be positive, got {active_options.dpi}")
+    if not active_options.formats:
+        raise ValueError("formats must specify at least one output format ('png' or 'pdf')")
+
+    flat_records = [entry[1] if isinstance(entry, tuple) else entry for entry in records]
+    table = build_hlp_sensitivity_table(flat_records, algorithms=algorithms)
+
+    instance_names: list[str] = []
+    for row in table.rows:
+        if row.instance_name not in instance_names:
+            instance_names.append(row.instance_name)
+
+    prefix_token = (
+        f"{_sanitize_filename_token(active_options.prefix)}_"
+        if active_options.prefix is not None and active_options.prefix.strip()
+        else ""
+    )
+
+    written_paths: list[Path] = []
+    for instance_name in instance_names:
+        figure = render_hlp_sensitivity_figure(table, instance_name=instance_name)
+        if figure is None:
+            continue
+        instance_token = _sanitize_filename_token(instance_name)
+        for plot_format in active_options.formats:
+            output_path = (
+                active_options.output_directory
+                / f"{prefix_token}{instance_token}_hlp_sensitivity.{plot_format}"
+            )
+            _save_figure(figure, output_path, plot_format=plot_format, dpi=active_options.dpi)
+            written_paths.append(output_path)
+
+    return tuple(written_paths)
+
+
 def _parse_choice_tokens(
     raw_values: Sequence[str],
     allowed_choices: Sequence[str],
@@ -749,6 +931,14 @@ def build_plots_argument_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional filename prefix prepended to saved figure filenames.",
     )
+    parser.add_argument(
+        "--hlp-sensitivity",
+        action="store_true",
+        help=(
+            "Generate HLP sensitivity trade-off curves (Proximity Penalty vs. Stage-2 "
+            "feasibility %) from HLP sensitivity JSONL output instead of standard plots."
+        ),
+    )
     return parser
 
 
@@ -775,7 +965,11 @@ def run_plots_cli(argv: Sequence[str] | None = None) -> tuple[Path, ...]:
         dpi=parsed.dpi,
         prefix=parsed.prefix,
     )
-    written_paths = generate_plots(records, options=options, algorithms=parsed.algorithms)
+    written_paths = (
+        generate_hlp_sensitivity_plots(records, options=options, algorithms=parsed.algorithms)
+        if parsed.hlp_sensitivity
+        else generate_plots(records, options=options, algorithms=parsed.algorithms)
+    )
     for path in written_paths:
         print(path)
     return written_paths
@@ -796,10 +990,12 @@ __all__ = [
     "PlotFormat",
     "PlotOptions",
     "build_plots_argument_parser",
+    "generate_hlp_sensitivity_plots",
     "generate_plots",
     "main",
     "render_boxplot_figure",
     "render_convergence_figure",
+    "render_hlp_sensitivity_figure",
     "render_stage_2_figure",
     "run_plots_cli",
 ]

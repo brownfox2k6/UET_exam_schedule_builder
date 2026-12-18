@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+#include "evaluation/slot_evaluator.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/slot_result.hpp"
 #include "slots/core/slot_state.hpp"
@@ -109,18 +110,21 @@ public:
   }
 
   /**
-   * Records the initial schedule before search begins, reusing `state.penalty()` already
-   * synchronized by `SlotState::load`.
+   * Records the initial schedule before search begins, capturing `state.exact_penalty_breakdown()`
+   * already synchronized by `SlotState::load`.
    */
   void record_initial(const SlotState& state) {
+    const evaluation::PenaltyBreakdown breakdown = state.exact_penalty_breakdown();
     best_schedule_ = state.assigned_slots();
-    best_penalty_ = state.penalty();
+    best_penalty_ = breakdown.total();
+    best_proximity_penalty_ = breakdown.proximity_penalty;
+    best_high_load_penalty_ = breakdown.high_load_penalty;
     history_.push_back({.elapsed_seconds = clock_.elapsed_seconds(), .penalty = best_penalty_});
   }
 
   /**
    * Evaluates a feasible candidate state against the current incumbent.
-   * Resynchronizes `state` via `SlotState::recompute_exact_penalty()` to prevent drift.
+   * Resynchronizes `state` via `SlotState::recompute_exact_penalty_breakdown()` to prevent drift.
    */
   auto record_candidate(SlotState& state) -> bool {
     const bool is_first_incumbent = !has_incumbent();
@@ -128,12 +132,15 @@ public:
     if (!is_first_incumbent && state.penalty() >= best_penalty_ - tolerance) {
       return false;
     }
-    const double exact_penalty = state.recompute_exact_penalty();
+    const evaluation::PenaltyBreakdown breakdown = state.recompute_exact_penalty_breakdown();
+    const double exact_penalty = breakdown.total();
     if (!is_first_incumbent && exact_penalty >= best_penalty_ - tolerance) {
       return false;
     }
     best_schedule_ = state.assigned_slots();
     best_penalty_ = exact_penalty;
+    best_proximity_penalty_ = breakdown.proximity_penalty;
+    best_high_load_penalty_ = breakdown.high_load_penalty;
     history_.push_back({.elapsed_seconds = clock_.elapsed_seconds(), .penalty = best_penalty_});
     return true;
   }
@@ -159,6 +166,8 @@ public:
     return {
         .schedule = std::move(best_schedule_),
         .penalty = best_penalty_,
+        .proximity_penalty = best_proximity_penalty_,
+        .high_load_penalty = best_high_load_penalty_,
         .elapsed_seconds = clock_.elapsed_seconds(),
         .iterations = iterations_,
         .stopped_early = stopped_early_,
@@ -173,6 +182,8 @@ private:
 
   Vector<int> best_schedule_;
   double best_penalty_ = INFINITY;
+  double best_proximity_penalty_ = INFINITY;
+  double best_high_load_penalty_ = INFINITY;
   double last_elapsed_seconds_ = 0.0;
   Vector<ProgressPoint> history_;
   int64_t iterations_ = 0;

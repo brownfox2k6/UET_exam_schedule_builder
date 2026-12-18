@@ -13,6 +13,21 @@ namespace cetp::evaluation {
 
 struct ScheduleDiagnostics;
 
+/** Decomposed Stage-1 objective terms for a complete feasible schedule. */
+struct PenaltyBreakdown {
+  // NOLINTBEGIN(*-non-private-*)
+  double proximity_penalty = 0.0;
+  double high_load_penalty = 0.0;
+  // NOLINTEND(*-non-private-*)
+
+  [[nodiscard]] auto total() const noexcept -> double {
+    return proximity_penalty + high_load_penalty;
+  }
+
+  friend auto operator==(const PenaltyBreakdown&, const PenaltyBreakdown&) noexcept
+      -> bool = default;
+};
+
 /** Read-only view of an active Stage-1 schedule paired with its precomputed slot loads. */
 struct SlotScheduleView {
   Span<const int> schedule;
@@ -49,6 +64,12 @@ public:
   SlotEvaluator(const ProblemData& problem, const Params& params);
 
   [[nodiscard]] auto problem() const noexcept -> const ProblemData& { return *problem_; }
+
+  /**
+   * Computes the exact decomposed Stage-1 penalty reusing precomputed per-slot room-pool loads
+   * (zero heap allocations).
+   */
+  [[nodiscard]] auto evaluate_schedule_breakdown(SlotScheduleView state) const -> PenaltyBreakdown;
 
   /**
    * Computes the exact total Stage-1 penalty reusing precomputed per-slot room-pool loads
