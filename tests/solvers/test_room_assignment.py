@@ -94,10 +94,10 @@ def test_room_codes_map_independently_of_alphabetical_room_order():
     ("counts", "eligible", "capacities"),
     [
         (
-            [11],
-            [["R0", "R1"]],
+            [4, 4, 4],
+            [["R0", "R1"], ["R0", "R1"], ["R0", "R1"]],
             [5, 5],
-        ),  # Insufficient eligible capacity for one section.
+        ),  # Insufficient combined slot capacity across sections.
         (
             [5, 5],
             [["R0"], ["R0"]],
@@ -133,11 +133,12 @@ def test_timeout_result_is_independent_of_other_room_assignments():
 
 
 def test_reallocation_with_reduced_capacity_reports_infeasible():
-    exams = [make_exam(0, 10, ["R0"])]
-    assignment = assign_rooms_for(exams, [10], [0])
+    exams = [make_exam(0, 5, ["R0", "R1"]), make_exam(1, 5, ["R0", "R1"])]
+    assignment = assign_rooms_for(exams, [6, 6], [0, 0])
     assert assignment.status == Status.OPTIMAL
-    assert_empty_assignment(assign_rooms_for(exams, [9], [0]), Status.INFEASIBLE)
-    assert assignment.rooms_for_section(0) == [0]
+    original_rooms = (assignment.rooms_for_section(0), assignment.rooms_for_section(1))
+    assert_empty_assignment(assign_rooms_for(exams, [5, 4], [0, 0]), Status.INFEASIBLE)
+    assert (assignment.rooms_for_section(0), assignment.rooms_for_section(1)) == original_rooms
 
 
 def test_room_allocation_preserves_a_nonzero_timetable_penalty():
@@ -290,6 +291,13 @@ def test_matches_exhaustive_lexicographic_optimum(seed):
         make_exam(i, count, [room_code(room) for room in rooms])
         for i, (count, rooms) in enumerate(zip(counts, eligible))
     ]
+    if any(
+        count > sum(capacities[room] for room in rooms) for count, rooms in zip(counts, eligible)
+    ):
+        assert expected is None
+        with pytest.raises(ValueError, match="no single campus"):
+            assign_rooms_for(exams, capacities, schedule)
+        return
     assignment = assign_rooms_for(exams, capacities, schedule)
     if expected is None:
         assert_empty_assignment(assignment, Status.INFEASIBLE)
@@ -300,16 +308,56 @@ def test_matches_exhaustive_lexicographic_optimum(seed):
 
 
 def test_section_cannot_split_rooms_across_different_locations():
-    # 65 students cannot combine a 40-seat room at TTT with a 40-seat room at KM.
+    # 65 students cannot combine a 40-seat room at TTT with a 40-seat room at KM;
+    # ProblemData fails fast when no single campus can seat a section.
     rooms = [
         solvers.Room("101-T", 40, "Ton That Thuyet"),
         solvers.Room("103-A", 40, "Kieu Mai"),
     ]
     section = solvers.ExamSection("S0", [f"SV{i}" for i in range(65)], ["101-T", "103-A"])
     exam = solvers.Exam("E0", 3, [section], [TIMESTAMPS[0]])
-    problem = solvers.ProblemData([exam], rooms)
+    with pytest.raises(ValueError, match="no single campus"):
+        solvers.ProblemData([exam], rooms)
 
-    assignment = solvers.assign_rooms(problem, [0], solvers.RoomAssignmentParams())
+
+def test_stage_2_cannot_split_section_across_campuses_under_slot_contention():
+    # Every section fits individually on a single campus, but after S1 takes 101-T (TTT) and S2
+    # takes 103-A (KM), S0 (30 students) cannot combine the remaining 20-seat rooms across campuses.
+    rooms = [
+        solvers.Room("101-T", 20, "Ton That Thuyet"),
+        solvers.Room("102-T", 20, "Ton That Thuyet"),
+        solvers.Room("103-A", 20, "Kieu Mai"),
+        solvers.Room("104-A", 20, "Kieu Mai"),
+    ]
+    exams = [
+        solvers.Exam(
+            "E0",
+            3,
+            [
+                solvers.ExamSection(
+                    "S0",
+                    [f"S0_{i}" for i in range(30)],
+                    ["101-T", "102-T", "103-A", "104-A"],
+                )
+            ],
+            [TIMESTAMPS[0]],
+        ),
+        solvers.Exam(
+            "E1",
+            3,
+            [solvers.ExamSection("S1", [f"S1_{i}" for i in range(15)], ["101-T"])],
+            [TIMESTAMPS[0]],
+        ),
+        solvers.Exam(
+            "E2",
+            3,
+            [solvers.ExamSection("S2", [f"S2_{i}" for i in range(15)], ["103-A"])],
+            [TIMESTAMPS[0]],
+        ),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+
+    assignment = solvers.assign_rooms(problem, [0, 0, 0], solvers.RoomAssignmentParams())
     assert_empty_assignment(assignment, Status.INFEASIBLE)
 
 
@@ -617,30 +665,35 @@ def test_room_assignment_surface_omits_slot_statuses_and_model_invalid():
 
 
 def test_any_infeasible_slot_fails_overall_assignment_even_with_feasible_and_empty_slots():
-    # 4 slots: slot 0 feasible, slot 1 empty, slot 2 infeasible, slot 3 infeasible.
+    # 4 slots: slot 0 feasible, slot 1 empty, slot 2 infeasible (2 exams share 1 room),
+    # slot 3 infeasible (2 exams share 1 room).
     ts = [1000, 2000, 3000, 4000]
     exams = [
         make_exam(0, 5, ["R0"], ts),
-        make_exam(1, 20, ["R0"], ts),  # Too large for R0 (10 seats) -> slot 2 infeasible.
-        make_exam(2, 20, ["R0"], ts),  # Too large for R0 (10 seats) -> slot 3 infeasible.
+        make_exam(1, 6, ["R0"], ts),
+        make_exam(2, 6, ["R0"], ts),
+        make_exam(3, 6, ["R0"], ts),
+        make_exam(4, 6, ["R0"], ts),
     ]
     problem = make_problem(exams, [10])
     params = solvers.RoomAssignmentParams()
     params.num_workers = 2
 
-    assignment = solvers.assign_rooms(problem, [0, 2, 3], params)
+    assignment = solvers.assign_rooms(problem, [0, 2, 2, 3, 3], params)
     assert_empty_assignment(assignment, Status.INFEASIBLE)
 
 
 @pytest.mark.parametrize("num_workers", [1, 2, 4])
-@pytest.mark.parametrize("schedule", [[0, 1], [1, 0]])
+@pytest.mark.parametrize("schedule", [[0, 1, 1], [1, 0, 0]])
 def test_infeasible_and_timed_out_slots_always_report_infeasible(num_workers, schedule):
-    # One slot times out (UNKNOWN) under a tiny limit; the other is provably INFEASIBLE (20 > 10).
+    # One slot times out (UNKNOWN) under a tiny limit; the other is provably INFEASIBLE
+    # (two sections compete for the single room R0).
     # Overall status must deterministically be INFEASIBLE regardless of slot order or workers.
     ts = [1000, 2000]
     exams = [
         make_exam(0, 5, ["R0"], ts),
-        make_exam(1, 20, ["R0"], ts),
+        make_exam(1, 6, ["R0"], ts),
+        make_exam(2, 6, ["R0"], ts),
     ]
     problem = make_problem(exams, [10])
     params = solvers.RoomAssignmentParams()
@@ -869,6 +922,24 @@ def test_matches_exhaustive_3level_location_optimum_and_parallel_determinism(see
 
     schedule = [rng.randrange(2) for _ in exams]
     expected = exhaustive_3level_optimum(exam_section_specs, capacities, locations, schedule)
+
+    def has_feasible_campus(count, eligible_rooms):
+        capacity_by_campus: dict[str, int] = {}
+        for room in eligible_rooms:
+            campus = locations[room]
+            capacity_by_campus[campus] = capacity_by_campus.get(campus, 0) + capacities[room]
+        return any(total >= count for total in capacity_by_campus.values())
+
+    if any(
+        not has_feasible_campus(count, eligible_rooms)
+        for section_specs in exam_section_specs
+        for count, eligible_rooms in section_specs
+    ):
+        assert expected is None
+        with pytest.raises(ValueError, match="no single campus"):
+            solvers.ProblemData(exams, rooms)
+        return
+
     problem = solvers.ProblemData(exams, rooms)
 
     sequential_params = solvers.RoomAssignmentParams()
@@ -1121,8 +1192,8 @@ def test_diagnose_room_assignment_detects_all_violations_without_throwing():
 def test_diagnose_room_assignment_rejects_structural_input_errors():
     problem = make_problem([make_exam(0, 10, ["R0"])], [20])
     infeasible_assignment = solvers.assign_rooms(
-        make_problem([make_exam(0, 50, ["R0"])], [20]),
-        [0],
+        make_problem([make_exam(0, 15, ["R0"]), make_exam(1, 15, ["R0"])], [20]),
+        [0, 0],
     )
     assert not infeasible_assignment.found
 

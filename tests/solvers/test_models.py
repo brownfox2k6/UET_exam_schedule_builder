@@ -596,10 +596,13 @@ def test_result_types_support_repr_eq_and_json_to_dict():
     assignment = solvers.assign_rooms(problem, [0])
 
     infeasible_problem = solvers.ProblemData(
-        [solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a", "b"], ["R0"])], [0])],
+        [
+            solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0]),
+            solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["b"], ["R0"])], [0]),
+        ],
         [solvers.Room("R0", 1, "Main")],
     )
-    infeasible_assignment = solvers.assign_rooms(infeasible_problem, [0])
+    infeasible_assignment = solvers.assign_rooms(infeasible_problem, [0, 0])
 
     assert assignment == assignment
     assert assignment != infeasible_assignment

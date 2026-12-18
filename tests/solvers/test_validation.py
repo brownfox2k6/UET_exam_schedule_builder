@@ -986,3 +986,190 @@ def test_stage_1_feasibility_validation_and_diagnostics_agree_across_all_categor
             solvers.evaluate_schedule(problem, bad_schedule)
         with pytest.raises(ValueError, match=diagnose_pattern):
             solvers.diagnose_schedule(problem, bad_schedule)
+
+
+# --- Per-campus feasibility, tight bounds, and room-pool pruning ---
+
+
+def test_problem_data_rejects_section_infeasible_on_every_single_campus():
+    # 65 students cannot fit on Xuan Thuy (40 seats) or Hoa Lac (40 seats) individually.
+    rooms = [
+        solvers.Room("XT1", 40, "Xuan Thuy"),
+        solvers.Room("HL1", 40, "Hoa Lac"),
+    ]
+    exam = solvers.Exam(
+        "E0",
+        3,
+        [solvers.ExamSection("S0", [f"student_{index}" for index in range(65)], ["XT1", "HL1"])],
+        [TIMESTAMPS[0]],
+    )
+    with pytest.raises(ValueError, match="no single campus"):
+        solvers.ProblemData([exam], rooms)
+
+    # Single-campus section exceeding total capacity on its only campus also fails fast.
+    single_campus_exam = solvers.Exam(
+        "E1",
+        3,
+        [solvers.ExamSection("S1", [f"student_{index}" for index in range(11)], ["R0", "R1"])],
+        [TIMESTAMPS[0]],
+    )
+    with pytest.raises(ValueError, match="no single campus"):
+        solvers.ProblemData(
+            [single_campus_exam],
+            [solvers.Room("R0", 5, "Main"), solvers.Room("R1", 5, "Main")],
+        )
+
+
+def test_asymmetric_two_campus_tight_bounds_reject_overloaded_slot():
+    # Campus A: [30, 30, 30] -> 70 students requires m=3 rooms, a=90 seats.
+    # Campus B: [40, 20, 20] -> 70 students requires m=3 rooms, a=80 seats.
+    # Total capacity: 6 rooms, 170 seats.
+    # Per-campus bounds: m_k = min(3, 3) = 3, a_k = min(90, 80) = 80 (strictly tighter than the
+    # cross-campus subset 40+30=70 which gave m=2, a=70).
+    rooms = [
+        solvers.Room("A1", 30, "CampusA"),
+        solvers.Room("A2", 30, "CampusA"),
+        solvers.Room("A3", 30, "CampusA"),
+        solvers.Room("B1", 40, "CampusB"),
+        solvers.Room("B2", 20, "CampusB"),
+        solvers.Room("B3", 20, "CampusB"),
+    ]
+    all_rooms = ["A1", "A2", "A3", "B1", "B2", "B3"]
+    timestamps = [TIMESTAMPS[0], TIMESTAMPS[1]]
+    exams = [
+        solvers.Exam(
+            "E0",
+            3,
+            [solvers.ExamSection("S0", [f"e0_{index}" for index in range(70)], all_rooms)],
+            timestamps,
+        ),
+        solvers.Exam(
+            "E1",
+            3,
+            [solvers.ExamSection("S1", [f"e1_{index}" for index in range(70)], all_rooms)],
+            timestamps,
+        ),
+        solvers.Exam(
+            "E2",
+            3,
+            [solvers.ExamSection("S2", [f"e2_{index}" for index in range(15)], all_rooms)],
+            timestamps,
+        ),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+
+    # All three in slot 0 requires 3+3+1=7 > 6 rooms and 80+80+20=180 > 170 seats.
+    with pytest.raises(ValueError, match="exceeds total room capacity"):
+        solvers.validate_schedule(problem, [0, 0, 0])
+    with pytest.raises(ValueError, match="exceeds total room capacity"):
+        solvers.evaluate_schedule(problem, [0, 0, 0])
+    overloaded_diagnostics = solvers.diagnose_schedule(problem, [0, 0, 0])
+    assert overloaded_diagnostics.stage_1_feasible is False
+    assert overloaded_diagnostics.pool_violations >= 1
+
+    # Splitting E2 into slot 1 leaves 6 <= 6 rooms and 160 <= 170 seats in slot 0.
+    solvers.validate_schedule(problem, [0, 0, 1])
+    feasible_diagnostics = solvers.diagnose_schedule(problem, [0, 0, 1])
+    assert feasible_diagnostics.stage_1_feasible is True
+
+    # Constructive Stage-1 search must respect the tightened per-campus bounds.
+    constructed = solvers.construct_slots(
+        problem, solvers.DsaturConstruction(), solvers.EvaluationParams(), base_seed=42
+    )
+    assert constructed.found is True
+    assert len(set(constructed.schedule)) >= 2
+
+
+def test_infeasible_campus_rooms_are_pruned_before_building_room_pools():
+    # Campus A: A1(40), A2(40) = 80 seats; Campus B: B1(40) = 40 seats; Campus C: C1(100).
+    # S0 (50 students, eligible [A1, A2, B1]) cannot fit on Campus B, so B1 is pruned and S0's
+    # effective pool becomes {A1, A2} (80 seats, 2 rooms). S1 (20 students, eligible [A1]) has
+    # pool {A1} subset of {A1, A2}, so placing [0, 0] exceeds {A1, A2} (80+40=120 > 80 seats).
+    rooms = [
+        solvers.Room("A1", 40, "CampusA"),
+        solvers.Room("A2", 40, "CampusA"),
+        solvers.Room("B1", 40, "CampusB"),
+        solvers.Room("C1", 100, "CampusC"),
+    ]
+    timestamps = [TIMESTAMPS[0], TIMESTAMPS[1]]
+    exams = [
+        solvers.Exam(
+            "E0",
+            3,
+            [solvers.ExamSection("S0", [f"e0_{index}" for index in range(50)], ["A1", "A2", "B1"])],
+            timestamps,
+        ),
+        solvers.Exam(
+            "E1",
+            3,
+            [solvers.ExamSection("S1", [f"e1_{index}" for index in range(20)], ["A1"])],
+            timestamps,
+        ),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+
+    with pytest.raises(ValueError, match="exceeds room pool"):
+        solvers.validate_schedule(problem, [0, 0])
+    with pytest.raises(ValueError, match="exceeds room pool"):
+        solvers.evaluate_schedule(problem, [0, 0])
+    diagnostics = solvers.diagnose_schedule(problem, [0, 0])
+    assert diagnostics.stage_1_feasible is False
+    assert diagnostics.pool_violations >= 1
+    solvers.validate_schedule(problem, [0, 1])
+
+    # Pruning an infeasible campus turns a section that listed all rooms into a restricted pool.
+    pruned_to_restricted = solvers.ProblemData(
+        [
+            solvers.Exam(
+                "E_PRUNED",
+                3,
+                [
+                    solvers.ExamSection(
+                        "S_PRUNED", [f"p_{index}" for index in range(50)], ["A1", "B1"]
+                    )
+                ],
+                [TIMESTAMPS[0]],
+            )
+        ],
+        [solvers.Room("A1", 60, "CampusA"), solvers.Room("B1", 30, "CampusB")],
+    )
+    assert pruned_to_restricted.num_room_pools == 2
+
+
+def test_single_room_section_checks_per_campus_room_existence_regardless_of_student_count():
+    # Oral exam sections (`single_room=True`) occupy exactly 1 room regardless of student count,
+    # so any campus with at least one eligible room is feasible even when students > room capacity.
+    rooms = [
+        solvers.Room("XT1", 20, "Xuan Thuy"),
+        solvers.Room("HL1", 30, "Hoa Lac"),
+    ]
+    timestamps = [TIMESTAMPS[0], TIMESTAMPS[1]]
+    exams = [
+        solvers.Exam(
+            f"E_ORAL_{exam_index}",
+            3,
+            [
+                solvers.ExamSection(
+                    f"S_ORAL_{exam_index}",
+                    [f"o_{exam_index}_{student}" for student in range(60)],
+                    ["XT1", "HL1"],
+                    single_room=True,
+                )
+            ],
+            timestamps,
+        )
+        for exam_index in range(3)
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+
+    # Neither campus is pruned, so all sections remain in the global pool (pool 0 only).
+    assert problem.num_room_pools == 1
+    # Two oral exams fit in 2 rooms (2 * 20 = 40 <= 50 seats, 2 <= 2 rooms).
+    solvers.validate_schedule(problem, [0, 0, 1])
+    # Three oral exams in one slot exceed the 2-room / 50-seat capacity (3 * 20 = 60 > 50).
+    with pytest.raises(ValueError, match="exceeds total room capacity"):
+        solvers.validate_schedule(problem, [0, 0, 0])
+
+    # A single_room section with no eligible room on any campus is rejected immediately.
+    with pytest.raises(ValueError, match="feasible_rooms must not be empty"):
+        solvers.ExamSection("S_ORAL_EMPTY", ["o_0"], [], single_room=True)
