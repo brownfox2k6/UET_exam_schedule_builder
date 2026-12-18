@@ -21,6 +21,7 @@ from benchmarks.store import (
     validate_seed,
 )
 from benchmarks.synthetic import SyntheticInstance
+from benchmarks.toronto_dataset import TorontoDataset
 from benchmarks.uet_dataset import OfficialBaseline, UetDataset
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -66,6 +67,21 @@ class BenchmarkInstance:
             name=name if name is not None else default_name,
             problem=instance.problem,
             dataset_metadata=instance.metadata.to_dict(),
+            baseline=None,
+        )
+
+    @classmethod
+    def from_toronto_dataset(
+        cls,
+        dataset: TorontoDataset,
+        *,
+        name: str | None = None,
+    ) -> BenchmarkInstance:
+        """Wrap a loaded Capacitated Toronto benchmark instance."""
+        return cls(
+            name=name if name is not None else dataset.metadata.dataset,
+            problem=dataset.problem,
+            dataset_metadata=dataset.metadata.to_dict(),
             baseline=None,
         )
 

@@ -49,8 +49,8 @@ private:
   // Controls how fast the penalty drops: 2.0 halves the penalty each day.
   double penalty_decay_base_ = 2.0;
 
-  // Optional cutoff window (in days) beyond which proximity penalty drops smoothly to zero:
-  // base ^ (-delta_days) - base ^ (-max_penalty_days) for delta_days < max_penalty_days, else 0.
+  // Optional hard cutoff window (in days) beyond which proximity penalty drops to zero:
+  // base ^ (-delta_days) for delta_days < max_penalty_days, else 0.
   // When std::nullopt, unbounded exponential decay is used.
   std::optional<double> max_penalty_days_ = std::nullopt;
 

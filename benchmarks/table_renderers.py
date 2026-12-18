@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from benchmarks.tables import BaselineReference, BenchmarkSummaryTable, SummaryRow
@@ -426,7 +427,30 @@ def render_latex_table(
     return "\n".join(lines) + "\n"
 
 
-def _csv_float(value: float | None) -> str:
+def finite_float(value: Any) -> float | None:
+    """Convert numeric values (excluding bool and non-finite floats) to ``float`` or None."""
+    if (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+    ):
+        return float(value)
+    return None
+
+
+def relative_gap_percent(
+    metric_value: float | None,
+    baseline_value: int | float | None,
+) -> float | None:
+    """Compute ``((metric - baseline) / baseline) * 100`` when baseline is positive."""
+    if metric_value is None or baseline_value is None or float(baseline_value) <= 0.0:
+        return None
+    baseline_float = float(baseline_value)
+    return ((metric_value - baseline_float) / baseline_float) * 100.0
+
+
+def csv_float(value: float | None) -> str:
+    """Format an optional float for RFC-4180 CSV export."""
     return repr(value) if value is not None else ""
 
 
@@ -561,40 +585,36 @@ def render_csv_table(
                     str(row.total_runs),
                     str(row.stage_1_feasible_runs),
                     repr(stage_1_feasible_rate),
-                    _csv_float(row.penalty_best),
-                    _csv_float(row.penalty_mean),
-                    _csv_float(row.penalty_standard_deviation),
-                    _csv_float(row.penalty_median),
-                    _csv_float(row.proximity_penalty_best),
-                    _csv_float(row.proximity_penalty_mean),
-                    _csv_float(row.proximity_penalty_standard_deviation),
-                    _csv_float(row.proximity_penalty_median),
-                    _csv_float(row.high_load_penalty_mean),
-                    _csv_float(row.high_load_penalty_standard_deviation),
-                    _csv_float(row.baseline_total_penalty),
-                    _csv_float(row.mean_gap_percent),
-                    _csv_float(row.best_gap_percent),
+                    csv_float(row.penalty_best),
+                    csv_float(row.penalty_mean),
+                    csv_float(row.penalty_standard_deviation),
+                    csv_float(row.penalty_median),
+                    csv_float(row.proximity_penalty_best),
+                    csv_float(row.proximity_penalty_mean),
+                    csv_float(row.proximity_penalty_standard_deviation),
+                    csv_float(row.proximity_penalty_median),
+                    csv_float(row.high_load_penalty_mean),
+                    csv_float(row.high_load_penalty_standard_deviation),
+                    csv_float(row.baseline_total_penalty),
+                    csv_float(row.mean_gap_percent),
+                    csv_float(row.best_gap_percent),
                     str(row.stage_2_enabled),
                     str(row.stage_2_feasible_runs) if row.stage_2_enabled else "",
                     stage_2_feasible_rate,
                     str(row.stage_2_optimal_runs) if row.stage_2_enabled else "",
                     stage_2_optimal_rate,
-                    _csv_float(row.stage_2_slot_optimal_rate_percent)
-                    if row.stage_2_enabled
-                    else "",
-                    _csv_float(row.stage_2_feasible_slot_count_mean) if row.stage_2_enabled else "",
-                    _csv_float(row.stage_2_total_objective_gap_mean) if row.stage_2_enabled else "",
-                    _csv_float(row.stage_2_max_slot_relative_gap_max)
-                    if row.stage_2_enabled
-                    else "",
-                    _csv_float(row.room_count_mean),
-                    _csv_float(row.room_count_gap_percent),
-                    _csv_float(row.extra_campuses_mean),
-                    _csv_float(row.extra_campuses_gap_percent),
-                    _csv_float(row.unused_capacity_mean),
-                    _csv_float(row.unused_capacity_gap_percent),
-                    _csv_float(row.stage_1_time_mean),
-                    _csv_float(row.stage_2_time_mean) if row.stage_2_enabled else "",
+                    csv_float(row.stage_2_slot_optimal_rate_percent) if row.stage_2_enabled else "",
+                    csv_float(row.stage_2_feasible_slot_count_mean) if row.stage_2_enabled else "",
+                    csv_float(row.stage_2_total_objective_gap_mean) if row.stage_2_enabled else "",
+                    csv_float(row.stage_2_max_slot_relative_gap_max) if row.stage_2_enabled else "",
+                    csv_float(row.room_count_mean),
+                    csv_float(row.room_count_gap_percent),
+                    csv_float(row.extra_campuses_mean),
+                    csv_float(row.extra_campuses_gap_percent),
+                    csv_float(row.unused_capacity_mean),
+                    csv_float(row.unused_capacity_gap_percent),
+                    csv_float(row.stage_1_time_mean),
+                    csv_float(row.stage_2_time_mean) if row.stage_2_enabled else "",
                     str(row.is_best_penalty),
                     str(row.is_best_mean),
                 ]
@@ -625,10 +645,13 @@ def render_table_for_format(
 __all__ = [
     "ExportFormat",
     "LatexTableOptions",
+    "csv_float",
     "escape_latex",
+    "finite_float",
     "format_mean_and_standard_deviation",
     "format_optional_float",
     "format_signed_percent",
+    "relative_gap_percent",
     "render_csv_table",
     "render_latex_table",
     "render_markdown_table",

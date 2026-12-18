@@ -26,9 +26,9 @@ auto timestamp_distance(int64_t timestamp_1, int64_t timestamp_2) -> uint64_t {
 
 // Exponential decay by day gap:
 //   Unbounded: exp(-log(base) * seconds / SECONDS_PER_DAY) = base ^ (-days)
-//   Clamped (when max_penalty_days = D):
-//     base ^ (-days) - base ^ (-D)   for days < D
-//     0.0                            for days >= D
+//   Hard cutoff (when max_penalty_days = D):
+//     base ^ (-days)   for days < D
+//     0.0              for days >= D
 auto build_proximity_penalties(const ProblemData& problem, const Params& params) -> Matrix<double> {
   const int num_slots = problem.num_slots;
   const Vector<int64_t>& timestamps = problem.slot_timestamps;
@@ -37,8 +37,6 @@ auto build_proximity_penalties(const ProblemData& problem, const Params& params)
   const std::optional<double> max_penalty_days = params.max_penalty_days();
   const double max_gap_seconds =
       max_penalty_days.has_value() ? *max_penalty_days * SECONDS_PER_DAY : INFINITY;
-  const double cutoff_floor =
-      max_penalty_days.has_value() ? std::exp(log_decay_rate * max_gap_seconds) : 0.0;
 
   Matrix<double> penalties(num_slots, num_slots, INFINITY);
   for (int slot_1 = 0; slot_1 < num_slots; ++slot_1) {
@@ -46,9 +44,8 @@ auto build_proximity_penalties(const ProblemData& problem, const Params& params)
     for (int slot_2 = slot_1 + 1; slot_2 < num_slots; ++slot_2) {
       const int64_t timestamp_2 = timestamps[slot_2];
       const auto gap_seconds = double(timestamp_distance(timestamp_1, timestamp_2));
-      const double penalty = gap_seconds >= max_gap_seconds
-                                 ? 0.0
-                                 : std::exp(log_decay_rate * gap_seconds) - cutoff_floor;
+      const double penalty =
+          gap_seconds >= max_gap_seconds ? 0.0 : std::exp(log_decay_rate * gap_seconds);
       penalties[slot_1, slot_2] = penalty;
       penalties[slot_2, slot_1] = penalty;
     }

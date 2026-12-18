@@ -28,6 +28,7 @@ def test_named_presets_cover_all_required_configurations():
         "hybrid",
         "kempe-ablation",
         "hlp-sensitivity",
+        "toronto",
     }
 
     quick = get_benchmark_preset("quick")
@@ -59,6 +60,15 @@ def test_named_presets_cover_all_required_configurations():
     assert kempe_ablation.synthetic_tiers == ()
     assert kempe_ablation.default_algorithms == KEMPE_ABLATION_ALGORITHM_NAMES
     assert len(kempe_ablation.default_seeds) == 10
+
+    toronto = get_benchmark_preset("toronto")
+    assert toronto.uet_datasets == ()
+    assert toronto.synthetic_tiers == ()
+    assert len(toronto.toronto_datasets) == 13
+    assert toronto.default_run_stage_2 is False
+    assert toronto.default_max_penalty_days == pytest.approx(6.0)
+    assert len(toronto.default_algorithms) == 13
+    assert len(toronto.default_seeds) == 5
 
 
 def test_quick_preset_executes_and_writes_valid_jsonl(tmp_path: Path):
@@ -715,3 +725,56 @@ def test_cli_slot_time_limit_defaults_to_15s_and_supports_override(tmp_path: Pat
                 "--resume",
             ]
         )
+
+
+def test_toronto_preset_runs_stage_1_only_with_hard_cutoff_and_resume(tmp_path: Path):
+    output_path = tmp_path / "toronto.jsonl"
+    first_records = run_cli(
+        [
+            "--preset",
+            "toronto",
+            "--instances",
+            "hec92",
+            "--algorithms",
+            "DSATUR",
+            "--seeds",
+            "42",
+            "--time-limit",
+            "0.2",
+            "--output",
+            str(output_path),
+        ]
+    )
+    assert len(first_records) == 1
+    record = first_records[0]
+    assert record.instance_name == "hec92"
+    assert record.baseline is None
+    assert record.stage_2 is None
+    assert record.room_params is None
+    assert record.budget["run_stage_2"] is False
+    assert record.evaluation_params["penalty_decay_base"] == pytest.approx(2.0)
+    assert record.evaluation_params["max_penalty_days"] == pytest.approx(6.0)
+    assert record.evaluation_params["high_load_penalty_weight"] == pytest.approx(0.0)
+    assert record.dataset_metadata["num_students"] == 2823
+    assert record.dataset_metadata["slot_capacity"] == 650
+
+    resumed_records = run_cli(
+        [
+            "--preset",
+            "toronto",
+            "--instances",
+            "hec92",
+            "--algorithms",
+            "DSATUR",
+            "--seeds",
+            "42,43",
+            "--time-limit",
+            "0.2",
+            "--output",
+            str(output_path),
+            "--resume",
+        ]
+    )
+    assert len(resumed_records) == 1
+    assert resumed_records[0].base_seed == 43
+    assert len(BenchmarkStore(output_path).load()) == 2

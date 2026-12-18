@@ -270,7 +270,7 @@ def test_synthetic_fixture_exact_stage1_and_stage2_baseline_metrics(tmp_path: Pa
     baseline_clamped_two_days = evaluate_official_baseline(
         dataset, solvers.EvaluationParams(penalty_decay_base=2.0, max_penalty_days=2.0)
     )
-    assert baseline_clamped_two_days.proximity_penalty == pytest.approx(5.0 * (2.0**-1 - 2.0**-2))
+    assert baseline_clamped_two_days.proximity_penalty == pytest.approx(5.0 * (2.0**-1))
 
     baseline_clamped_one_day = evaluate_official_baseline(
         dataset, solvers.EvaluationParams(penalty_decay_base=2.0, max_penalty_days=1.0)

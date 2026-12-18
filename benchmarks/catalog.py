@@ -86,6 +86,17 @@ _STANDARD_ALGORITHM_DEFINITIONS: tuple[_StandardAlgorithmDefinition, ...] = (
 STANDARD_ALGORITHM_NAMES: tuple[str, ...] = tuple(
     definition.name for definition in _STANDARD_ALGORITHM_DEFINITIONS
 )
+_STANDARD_ALGORITHM_RANK: dict[str, int] = {
+    name: index for index, name in enumerate(STANDARD_ALGORITHM_NAMES)
+}
+
+
+def algorithm_sort_key(algorithm_name: str) -> tuple[int, str]:
+    """Return a stable sort key ordering standard catalog algorithms before custom names."""
+    rank = _STANDARD_ALGORITHM_RANK.get(algorithm_name)
+    if rank is not None:
+        return (rank, algorithm_name)
+    return (len(STANDARD_ALGORITHM_NAMES), algorithm_name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,6 +331,7 @@ __all__ = [
     "KEMPE_ABLATION_WITH_KEMPE_WEIGHTS",
     "STANDARD_ALGORITHM_NAMES",
     "AlgorithmConfig",
+    "algorithm_sort_key",
     "build_kempe_ablation_algorithms",
     "build_standard_algorithms",
     "select_kempe_ablation_algorithms",

@@ -34,6 +34,7 @@ from benchmarks.runner import (
 )
 from benchmarks.store import DEFAULT_RESULTS_DIRECTORY, BenchmarkStore
 from benchmarks.synthetic import SyntheticGeneratorConfig, generate_synthetic_instance
+from benchmarks.toronto_dataset import load_toronto_dataset, toronto_evaluation_params
 from benchmarks.uet_dataset import evaluate_official_baseline, load_uet_dataset
 from solvers import pipeline
 
@@ -1399,3 +1400,27 @@ def test_runner_enforce_single_thread_rejects_multithreaded_memetic_aco(tmp_path
             ),
             output_path=tmp_path / "memetic_parallel.jsonl",
         )
+
+
+def test_toronto_instance_runs_stage_1_and_persists_metadata(tmp_path: Path):
+    toronto_dataset = load_toronto_dataset("tre92")
+    instance = BenchmarkInstance.from_toronto_dataset(toronto_dataset)
+    output_path = tmp_path / "toronto_runner.jsonl"
+    record = run_benchmark_run(
+        instance,
+        select_standard_algorithms(["DSATUR"])[0],
+        base_seed=42,
+        run_config=BenchmarkRunConfig(
+            stage_1_time_limit=1.0,
+            run_stage_2=False,
+            evaluation_params=toronto_evaluation_params(),
+        ),
+        output_path=output_path,
+    )
+    assert record.instance_name == "tre92"
+    assert record.stage_1["found"] is True
+    assert record.stage_2 is None
+    assert record.dataset_metadata["num_students"] == 4360
+    assert record.dataset_metadata["num_slots"] == 35
+    assert record.dataset_metadata["slot_capacity"] == 655
+    assert BenchmarkStore(output_path).load() == [record]

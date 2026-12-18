@@ -700,7 +700,7 @@ def test_scoring_handles_large_64bit_timestamp_gaps_without_overflow():
     assert penalty == pytest.approx(0.0)
 
 
-def test_max_penalty_days_smooth_cutoff_clamps_long_gaps_to_zero():
+def test_max_penalty_days_hard_cutoff_clamps_long_gaps_to_zero():
     timestamps = [0, DAY, 4 * DAY, 6 * DAY]
     exams = [
         solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], timestamps),
@@ -710,13 +710,27 @@ def test_max_penalty_days_smooth_cutoff_clamps_long_gaps_to_zero():
     clamped = solvers.EvaluationParams(penalty_decay_base=2.0, max_penalty_days=4.0)
     unbounded = solvers.EvaluationParams(penalty_decay_base=2.0)
 
-    assert solvers.evaluate_schedule(problem, [0, 1], clamped) == pytest.approx(
-        5.0 * (2.0**-1 - 2.0**-4)
-    )
+    assert solvers.evaluate_schedule(problem, [0, 1], clamped) == pytest.approx(5.0 * (2.0**-1))
     assert solvers.evaluate_schedule(problem, [0, 2], clamped) == 0.0
     assert solvers.evaluate_schedule(problem, [0, 3], clamped) == 0.0
     assert solvers.evaluate_schedule(problem, [0, 1], unbounded) == pytest.approx(2.5)
     assert solvers.evaluate_schedule(problem, [0, 2], unbounded) == pytest.approx(5.0 * (2.0**-4))
+
+
+def test_max_penalty_days_six_matches_carter_toronto_weight_ratios():
+    timestamps = [slot * DAY for slot in range(7)]
+    exams = [
+        solvers.Exam("E0", 1, [solvers.ExamSection("S0", ["shared"], ["R0"])], timestamps),
+        solvers.Exam("E1", 1, [solvers.ExamSection("S1", ["shared"], ["R0"])], timestamps),
+    ]
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
+    toronto_params = solvers.EvaluationParams(penalty_decay_base=2.0, max_penalty_days=6.0)
+
+    expected_carter_weights = {1: 16.0, 2: 8.0, 3: 4.0, 4: 2.0, 5: 1.0, 6: 0.0}
+    for slot_gap, expected_weight in expected_carter_weights.items():
+        raw_penalty = solvers.evaluate_schedule(problem, [0, slot_gap], toronto_params)
+        # With credits=1 (conflict_weight=2), multiplying raw_penalty by 16 recovers 2^(5-gap).
+        assert 16.0 * raw_penalty == pytest.approx(expected_weight, rel=1e-12, abs=1e-12)
 
 
 def test_soft_high_load_penalty_formula_and_incremental_delta_parity():

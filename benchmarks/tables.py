@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from benchmarks.catalog import STANDARD_ALGORITHM_NAMES
+from benchmarks.catalog import STANDARD_ALGORITHM_NAMES, algorithm_sort_key
 from benchmarks.hlp_sensitivity import (
     HlpSensitivityTable,
     build_hlp_sensitivity_table,
@@ -26,14 +26,18 @@ from benchmarks.store import BenchmarkRecord, BenchmarkStore
 from benchmarks.table_renderers import (
     ExportFormat,
     LatexTableOptions,
+    finite_float,
+    relative_gap_percent,
     render_table_for_format,
+)
+from benchmarks.toronto_table import (
+    TorontoSummaryTable,
+    build_toronto_summary_table,
+    render_toronto_for_format,
 )
 
 _PRIMARY_BASELINE_ALGORITHM = "DSATUR"
 
-_ALGORITHM_RANK: dict[str, int] = {
-    name: index for index, name in enumerate(STANDARD_ALGORITHM_NAMES)
-}
 _TIE_TOLERANCE = 1e-9
 
 
@@ -216,17 +220,6 @@ def load_labeled_records(
     return labeled_records
 
 
-def finite_float(value: Any) -> float | None:
-    """Convert numeric values (excluding bool and non-finite floats) to ``float`` or None."""
-    if (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(float(value))
-    ):
-        return float(value)
-    return None
-
-
 def _optional_int(value: Any) -> int | None:
     if value is None or isinstance(value, bool) or not isinstance(value, int):
         return None
@@ -314,16 +307,6 @@ def _baseline_from_record(
         extra_campuses=_optional_int(baseline_payload.get("extra_locations")),
         unused_capacity=_optional_int(baseline_payload.get("unused_capacity")),
     )
-
-
-def _relative_gap_percent(
-    metric_value: float | None,
-    baseline_value: int | float | None,
-) -> float | None:
-    if metric_value is None or baseline_value is None or float(baseline_value) <= 0.0:
-        return None
-    baseline_float = float(baseline_value)
-    return ((metric_value - baseline_float) / baseline_float) * 100.0
 
 
 def _summarize_group(
@@ -547,13 +530,6 @@ def _summarize_group(
     return row, group_baseline, group_objective
 
 
-def _algorithm_sort_key(algorithm_name: str) -> tuple[int, str]:
-    rank = _ALGORITHM_RANK.get(algorithm_name)
-    if rank is not None:
-        return (rank, algorithm_name)
-    return (len(STANDARD_ALGORITHM_NAMES), algorithm_name)
-
-
 def _minimum_by_scope(
     entries: Sequence[tuple[SummaryRow, _ObjectiveSignature]],
     extract_value: Any,
@@ -679,15 +655,15 @@ def _finalize_summary_row(
         return replace(row, is_best_penalty=is_best_penalty, is_best_mean=is_best_mean)
     return replace(
         row,
-        mean_gap_percent=_relative_gap_percent(row.penalty_mean, dsatur_row.penalty_mean),
-        best_gap_percent=_relative_gap_percent(row.penalty_best, dsatur_row.penalty_best),
-        room_count_gap_percent=_relative_gap_percent(
+        mean_gap_percent=relative_gap_percent(row.penalty_mean, dsatur_row.penalty_mean),
+        best_gap_percent=relative_gap_percent(row.penalty_best, dsatur_row.penalty_best),
+        room_count_gap_percent=relative_gap_percent(
             row.room_count_mean, dsatur_row.room_count_mean
         ),
-        extra_campuses_gap_percent=_relative_gap_percent(
+        extra_campuses_gap_percent=relative_gap_percent(
             row.extra_campuses_mean, dsatur_row.extra_campuses_mean
         ),
-        unused_capacity_gap_percent=_relative_gap_percent(
+        unused_capacity_gap_percent=relative_gap_percent(
             row.unused_capacity_mean, dsatur_row.unused_capacity_mean
         ),
         is_best_penalty=is_best_penalty,
@@ -710,7 +686,7 @@ def aggregate_benchmark_records(
         key=lambda key: (
             instance_order[key[0].instance_name],
             series_order[key[0].series_label],
-            _algorithm_sort_key(key[1]),
+            algorithm_sort_key(key[1]),
         ),
     )
 
@@ -872,6 +848,14 @@ def build_tables_argument_parser() -> argparse.ArgumentParser:
             "Proximity Penalty, High-Load Penalty, Stage-2 feasibility, and trade-off vs. HLP=0."
         ),
     )
+    mode_group.add_argument(
+        "--toronto",
+        action="store_true",
+        help=(
+            "Render a Capacitated Toronto Stage-1 summary table reporting both raw solver "
+            "objective and normalized Carter/Toronto proximity penalty."
+        ),
+    )
     return parser
 
 
@@ -882,14 +866,14 @@ def _write_table_file(path: Path, content: str) -> None:
 
 def run_tables_cli(
     argv: Sequence[str] | None = None,
-) -> BenchmarkSummaryTable | KempeAblationTable | HlpSensitivityTable:
+) -> BenchmarkSummaryTable | KempeAblationTable | HlpSensitivityTable | TorontoSummaryTable:
     """Parse table CLI arguments, aggregate records, write/print exports, and return summary."""
     parser = build_tables_argument_parser()
     parsed = parser.parse_args(list(argv) if argv is not None else None)
 
     records = load_labeled_records(parsed.inputs)
     latex_options = LatexTableOptions(caption=parsed.caption, label=parsed.label)
-    table: BenchmarkSummaryTable | KempeAblationTable | HlpSensitivityTable
+    table: BenchmarkSummaryTable | KempeAblationTable | HlpSensitivityTable | TorontoSummaryTable
     if parsed.kempe_ablation:
         ablation_table = build_kempe_ablation_table(
             [record for _, record in records],
@@ -913,6 +897,19 @@ def run_tables_cli(
         def render(export_format: ExportFormat) -> str:
             return render_hlp_sensitivity_for_format(
                 sensitivity_table,
+                export_format,
+                latex_options=latex_options,
+            )
+    elif parsed.toronto:
+        toronto_table = build_toronto_summary_table(
+            [record for _, record in records],
+            algorithms=parsed.algorithms,
+        )
+        table = toronto_table
+
+        def render(export_format: ExportFormat) -> str:
+            return render_toronto_for_format(
+                toronto_table,
                 export_format,
                 latex_options=latex_options,
             )

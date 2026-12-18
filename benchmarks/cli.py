@@ -36,10 +36,22 @@ from benchmarks.runner import (
 )
 from benchmarks.store import DEFAULT_RESULTS_DIRECTORY, BenchmarkRecord
 from benchmarks.synthetic import SyntheticTier, generate_synthetic_instance
+from benchmarks.toronto_dataset import (
+    TORONTO_INSTANCE_NAMES,
+    TORONTO_MAX_PENALTY_DAYS,
+    load_toronto_dataset,
+)
 from benchmarks.uet_dataset import evaluate_official_baseline, load_uet_dataset
 
 PresetName = Literal[
-    "quick", "uet-242-1", "uet-242-2", "synthetic", "hybrid", "kempe-ablation", "hlp-sensitivity"
+    "quick",
+    "uet-242-1",
+    "uet-242-2",
+    "synthetic",
+    "hybrid",
+    "kempe-ablation",
+    "hlp-sensitivity",
+    "toronto",
 ]
 
 _DEFAULT_BENCHMARK_SEEDS: tuple[int, ...] = (42, 43, 44, 45, 46)
@@ -77,6 +89,8 @@ class BenchmarkPreset:
     default_time_limit: float
     default_run_stage_2: bool = True
     default_stage_1a_time_fraction: float = DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION
+    toronto_datasets: tuple[str, ...] = ()
+    default_max_penalty_days: float | None = None
 
 
 BENCHMARK_PRESETS: Mapping[PresetName, BenchmarkPreset] = MappingProxyType(
@@ -151,6 +165,21 @@ BENCHMARK_PRESETS: Mapping[PresetName, BenchmarkPreset] = MappingProxyType(
             default_seeds=HLP_SENSITIVITY_SEEDS,
             default_time_limit=30.0,
         ),
+        "toronto": BenchmarkPreset(
+            name="toronto",
+            description=(
+                "Full 13-instance Capacitated Toronto Stage-1 campaign "
+                "(run_stage_2=False, max_penalty_days=6.0)."
+            ),
+            uet_datasets=(),
+            synthetic_tiers=(),
+            toronto_datasets=TORONTO_INSTANCE_NAMES,
+            default_algorithms=STANDARD_ALGORITHM_NAMES,
+            default_seeds=_DEFAULT_BENCHMARK_SEEDS,
+            default_time_limit=30.0,
+            default_run_stage_2=False,
+            default_max_penalty_days=TORONTO_MAX_PENALTY_DAYS,
+        ),
     }
 )
 
@@ -190,18 +219,56 @@ def _parse_seed_tokens(raw_values: Sequence[str]) -> tuple[int, ...]:
     return tuple(seeds)
 
 
+def _select_preset_dataset_names(
+    available_names: Sequence[str],
+    requested_names: Sequence[str] | None,
+) -> tuple[str, ...]:
+    if requested_names is None:
+        return tuple(available_names)
+    available_set = set(available_names)
+    unknown = [name for name in requested_names if name not in available_set]
+    if unknown:
+        valid = ", ".join(available_names)
+        raise ValueError(f"Unknown instance name(s) {unknown}; expected subset of [{valid}]")
+    deduplicated: list[str] = []
+    seen: set[str] = set()
+    for name in requested_names:
+        if name not in seen:
+            seen.add(name)
+            deduplicated.append(name)
+    return tuple(deduplicated)
+
+
 def _load_preset_instances(
     preset: BenchmarkPreset,
     evaluation_params: solvers.EvaluationParams,
+    *,
+    selected_instances: Sequence[str] | None = None,
 ) -> tuple[BenchmarkInstance, ...]:
+    available_names = (
+        *preset.uet_datasets,
+        *preset.synthetic_tiers,
+        *preset.toronto_datasets,
+    )
+    selected_set = set(_select_preset_dataset_names(available_names, selected_instances))
+
     instances: list[BenchmarkInstance] = []
     for dataset_name in preset.uet_datasets:
+        if dataset_name not in selected_set:
+            continue
         dataset = load_uet_dataset(dataset_name)
         baseline = evaluate_official_baseline(dataset, evaluation_params)
         instances.append(BenchmarkInstance.from_uet_dataset(dataset, baseline=baseline))
     for tier in preset.synthetic_tiers:
+        if tier not in selected_set:
+            continue
         synthetic = generate_synthetic_instance(tier, seed=_SYNTHETIC_INSTANCE_SEED)
         instances.append(BenchmarkInstance.from_synthetic_instance(synthetic))
+    for toronto_name in preset.toronto_datasets:
+        if toronto_name not in selected_set:
+            continue
+        toronto_dataset = load_toronto_dataset(toronto_name)
+        instances.append(BenchmarkInstance.from_toronto_dataset(toronto_dataset))
     return tuple(instances)
 
 
@@ -218,6 +285,12 @@ def build_argument_parser() -> argparse.ArgumentParser:
         choices=tuple(BENCHMARK_PRESETS.keys()),
         default="quick",
         help="Named benchmark preset to execute (default: quick).",
+    )
+    parser.add_argument(
+        "--instances",
+        nargs="+",
+        default=None,
+        help="Optional subset of preset instance names to run (space- or comma-separated).",
     )
     parser.add_argument(
         "--algorithms",
@@ -422,8 +495,13 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
         else DEFAULT_RESULTS_DIRECTORY / f"{preset.name}.jsonl"
     )
 
+    max_penalty_days = (
+        parsed.max_penalty_days
+        if parsed.max_penalty_days is not None
+        else preset.default_max_penalty_days
+    )
     evaluation_params = solvers.EvaluationParams(
-        max_penalty_days=parsed.max_penalty_days,
+        max_penalty_days=max_penalty_days,
         high_load_penalty_weight=parsed.high_load_weight,
         high_load_threshold=parsed.high_load_threshold,
     )
@@ -449,7 +527,16 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
         if preset.name == "hlp-sensitivity"
         else evaluation_params
     )
-    instances = _load_preset_instances(preset, baseline_evaluation_params)
+    selected_instances: Sequence[str] | None = None
+    if parsed.instances is not None:
+        selected_instances = _parse_comma_or_space_tokens(parsed.instances)
+        if not selected_instances:
+            raise ValueError("--instances must specify at least one instance name")
+    instances = _load_preset_instances(
+        preset,
+        baseline_evaluation_params,
+        selected_instances=selected_instances,
+    )
 
     progress_callback = _make_cli_progress_callback(
         preset_name=preset.name,

@@ -1016,3 +1016,189 @@ def test_stage_2_slot_telemetry_aggregation_and_legacy_fallback():
     legacy_csv = list(csv.DictReader(io.StringIO(render_csv_table(legacy_table))))[0]
     assert legacy_csv["stage_2_slot_optimal_rate_percent"] == ""
     assert legacy_csv["stage_2_total_objective_gap_mean"] == ""
+
+
+def test_toronto_table_aggregates_raw_and_normalized_penalties_and_exports_all_formats(
+    tmp_path: Path,
+):
+    from benchmarks.toronto_table import (
+        TorontoSummaryTable,
+        build_toronto_summary_table,
+        render_toronto_csv,
+        render_toronto_latex,
+        render_toronto_markdown,
+    )
+
+    toronto_evaluation = {
+        "penalty_decay_base": 2.0,
+        "max_penalty_days": 6.0,
+        "high_load_penalty_weight": 0.0,
+        "high_load_threshold": 0.8,
+    }
+    records = [
+        BenchmarkRecord(
+            git_commit="abc1234",
+            timestamp="2026-12-18T00:00:00+00:00",
+            instance_name="hec92",
+            dataset_metadata={"dataset": "hec92", "num_students": 1600},
+            baseline=None,
+            algorithm={
+                "name": "DSATUR",
+                "constructor": {"type": "DsaturConstruction", "params": {"max_retries": 0}},
+                "improver": None,
+                "stage_1a_time_fraction": None,
+            },
+            evaluation_params=toronto_evaluation,
+            room_params=None,
+            base_seed=42,
+            budget={
+                "stage_1_time_limit": 30.0,
+                "stage_1a_time_fraction": None,
+                "run_stage_2": False,
+                "enforce_single_thread": True,
+            },
+            stage_1={
+                "found": True,
+                "penalty": 2000.0,
+                "proximity_penalty": 2000.0,
+                "high_load_penalty": 0.0,
+                "elapsed_seconds": 0.1,
+            },
+            stage_2=None,
+        ),
+        BenchmarkRecord(
+            git_commit="abc1234",
+            timestamp="2026-12-18T00:00:01+00:00",
+            instance_name="hec92",
+            dataset_metadata={"dataset": "hec92", "num_students": 1600},
+            baseline=None,
+            algorithm={
+                "name": "DSATUR+SA",
+                "constructor": {"type": "DsaturConstruction", "params": {"max_retries": 0}},
+                "improver": {"type": "SimulatedAnnealing", "params": {}},
+                "stage_1a_time_fraction": None,
+            },
+            evaluation_params=toronto_evaluation,
+            room_params=None,
+            base_seed=42,
+            budget={
+                "stage_1_time_limit": 30.0,
+                "stage_1a_time_fraction": None,
+                "run_stage_2": False,
+                "enforce_single_thread": True,
+            },
+            stage_1={
+                "found": True,
+                "penalty": 1000.0,
+                "proximity_penalty": 1000.0,
+                "high_load_penalty": 0.0,
+                "elapsed_seconds": 30.0,
+            },
+            stage_2=None,
+        ),
+        BenchmarkRecord(
+            git_commit="abc1234",
+            timestamp="2026-12-18T00:00:02+00:00",
+            instance_name="hec92",
+            dataset_metadata={"dataset": "hec92", "num_students": 1600},
+            baseline=None,
+            algorithm={
+                "name": "DSATUR+SA",
+                "constructor": {"type": "DsaturConstruction", "params": {"max_retries": 0}},
+                "improver": {"type": "SimulatedAnnealing", "params": {}},
+                "stage_1a_time_fraction": None,
+            },
+            evaluation_params=toronto_evaluation,
+            room_params=None,
+            base_seed=43,
+            budget={
+                "stage_1_time_limit": 30.0,
+                "stage_1a_time_fraction": None,
+                "run_stage_2": False,
+                "enforce_single_thread": True,
+            },
+            stage_1={
+                "found": True,
+                "penalty": 1200.0,
+                "proximity_penalty": 1200.0,
+                "high_load_penalty": 0.0,
+                "elapsed_seconds": 30.0,
+            },
+            stage_2=None,
+        ),
+    ]
+
+    table = build_toronto_summary_table(records)
+    assert isinstance(table, TorontoSummaryTable)
+    assert len(table.rows) == 2
+
+    dsatur_row, sa_row = table.rows
+    # 16 * 2000 / 1600 = 20.0; 16 * 1000 / 1600 = 10.0; 16 * 1200 / 1600 = 12.0 -> mean 11.0
+    assert dsatur_row.algorithm_name == "DSATUR"
+    assert dsatur_row.toronto_penalty_best == pytest.approx(20.0)
+    assert dsatur_row.toronto_penalty_mean == pytest.approx(20.0)
+    assert dsatur_row.mean_gap_percent == pytest.approx(0.0)
+    assert dsatur_row.is_best_toronto_best is False
+
+    assert sa_row.algorithm_name == "DSATUR+SA"
+    assert sa_row.stage_1_feasible_runs == 2
+    assert sa_row.total_runs == 2
+    assert sa_row.raw_penalty_best == pytest.approx(1000.0)
+    assert sa_row.raw_penalty_mean == pytest.approx(1100.0)
+    assert sa_row.toronto_penalty_best == pytest.approx(10.0)
+    assert sa_row.toronto_penalty_mean == pytest.approx(11.0)
+    assert sa_row.mean_gap_percent == pytest.approx(-45.0)
+    assert sa_row.is_best_toronto_best is True
+    assert sa_row.is_best_toronto_mean is True
+
+    markdown = render_toronto_markdown(table)
+    assert "| Instance | Algorithm | S1 Feas | Raw Best |" in markdown
+    assert "**10.00**" in markdown
+    assert "-45.00%" in markdown
+
+    latex = render_toronto_latex(table)
+    assert r"\begin{table}" in latex
+    assert r"\toprule" in latex
+    assert r"\textbf{10.00}" in latex
+
+    parsed_csv = list(csv.DictReader(io.StringIO(render_toronto_csv(table))))
+    assert len(parsed_csv) == 2
+    assert float(parsed_csv[1]["toronto_penalty_best"]) == pytest.approx(10.0)
+    assert float(parsed_csv[1]["raw_penalty_best"]) == pytest.approx(1000.0)
+
+    jsonl_path = tmp_path / "toronto.jsonl"
+    store = BenchmarkStore(jsonl_path)
+    for record in records:
+        store.append(record)
+    output_directory = tmp_path / "tables"
+    cli_table = run_tables_cli(
+        [
+            str(jsonl_path),
+            "--toronto",
+            "--output-dir",
+            str(output_directory),
+            "--stem",
+            "toronto_summary",
+        ]
+    )
+    assert isinstance(cli_table, TorontoSummaryTable)
+    assert (output_directory / "toronto_summary.md").is_file()
+    assert (output_directory / "toronto_summary.csv").is_file()
+    assert (output_directory / "toronto_summary.tex").is_file()
+
+
+def test_toronto_table_rejects_non_toronto_evaluation_params():
+    from benchmarks.toronto_table import build_toronto_summary_table
+
+    bad_record = _make_record(
+        instance_name="hec92",
+        run_stage_2=False,
+        evaluation_params={
+            "penalty_decay_base": 2.0,
+            "max_penalty_days": None,
+            "high_load_penalty_weight": 0.0,
+            "high_load_threshold": 0.8,
+        },
+    )
+    with pytest.raises(ValueError, match="max_penalty_days=6"):
+        build_toronto_summary_table([bad_record])
