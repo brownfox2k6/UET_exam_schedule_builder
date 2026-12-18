@@ -37,16 +37,16 @@ def test_named_presets_cover_all_required_configurations():
 
     uet_first = get_benchmark_preset("uet-242-1")
     assert uet_first.uet_datasets == ("UET_242_1",)
-    assert len(uet_first.default_algorithms) == 12
+    assert len(uet_first.default_algorithms) == 13
     assert len(uet_first.default_seeds) == 5
 
     uet_second = get_benchmark_preset("uet-242-2")
     assert uet_second.uet_datasets == ("UET_242_2",)
-    assert len(uet_second.default_algorithms) == 12
+    assert len(uet_second.default_algorithms) == 13
 
     synthetic = get_benchmark_preset("synthetic")
     assert synthetic.synthetic_tiers == ("small", "medium", "large")
-    assert len(synthetic.default_algorithms) == 12
+    assert len(synthetic.default_algorithms) == 13
 
     hybrid = get_benchmark_preset("hybrid")
     assert hybrid.uet_datasets == ("UET_242_1", "UET_242_2")

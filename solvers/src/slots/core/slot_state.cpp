@@ -33,7 +33,10 @@ SlotState::SlotState(const evaluation::SlotEvaluator& evaluator)
       available_slots_by_exam_(problem_->feasible_slots_by_exam, problem_->num_slots),
       slot_loads_(problem_->num_slots, problem_->num_room_pools, SlotLoad{}),
       pool_max_demands_(compute_pool_max_demands(*problem_)),
-      slot_tight_pools_(problem_->num_slots, 0) {
+      slot_tight_pools_(problem_->num_slots, 0),
+      tight_slot_positions_(problem_->num_slots, -1),
+      pool_peak_loads_(problem_->num_room_pools, SlotLoad{}) {
+  tight_slots_.reserve(problem_->num_slots);
   reset();
 }
 
@@ -50,7 +53,18 @@ void SlotState::reset() {
     }
   }
   std::ranges::fill(slot_tight_pools_, base_tight_pools);
-  tight_slot_count_ = base_tight_pools > 0 ? problem_->num_slots : 0;
+  tight_slots_.clear();
+  if (base_tight_pools > 0) {
+    for (int slot = 0; slot < problem_->num_slots; ++slot) {
+      tight_slot_positions_[slot] = slot;
+      tight_slots_.push_back(slot);
+    }
+  } else {
+    std::ranges::fill(tight_slot_positions_, -1);
+  }
+
+  std::ranges::fill(pool_peak_loads_, SlotLoad{});
+  peak_loads_valid_ = true;
 
   penalty_ = 0.0;
   mutation_count_ = 0;
@@ -81,12 +95,19 @@ void SlotState::update_slot_tightness(
   int& count = slot_tight_pools_[slot];
   if (is_tight) {
     if (count++ == 0) {
-      ++tight_slot_count_;
+      tight_slot_positions_[slot] = tight_slots_.size();
+      tight_slots_.push_back(slot);
     }
   } else {
     assert(count > 0);
     if (--count == 0) {
-      --tight_slot_count_;
+      const int position = tight_slot_positions_[slot];
+      assert(position >= 0 && position < tight_slots_.size());
+      const int last_slot = tight_slots_.back();
+      tight_slots_[position] = last_slot;
+      tight_slot_positions_[last_slot] = position;
+      tight_slot_positions_[slot] = -1;
+      tight_slots_.pop_back();
     }
   }
 }
@@ -111,18 +132,52 @@ auto SlotState::can_assign(int exam, int slot) const -> bool {
   return available_slots_by_exam_.is_available(exam, slot) && can_fit_capacity(exam, slot);
 }
 
-auto SlotState::count_feasible_slots(int exam) const -> int {
-  if (tight_slot_count_ == 0) {
-    return conflict_free_count(exam);
+auto SlotState::can_fit_peak_loads(int exam) const -> bool {
+  if (!peak_loads_valid_) {
+    return false;
   }
-  return int(std::ranges::count_if(available_slots_by_exam_[exam], [&](int slot) -> bool {
-    return can_fit_capacity(exam, slot);
-  }));
+  return std::ranges::all_of(
+      problem_->exam_pool_demands[exam], [&](const PoolDemand& demand) -> bool {
+        return problem_->pool_limits[demand.pool].accepts(
+            pool_peak_loads_[demand.pool] + demand.load
+        );
+      }
+  );
+}
+
+auto SlotState::count_feasible_slots(int exam) const -> int {
+  return count_feasible_slots_capped(exam, problem_->num_slots);
+}
+
+auto SlotState::count_feasible_slots_capped(int exam, int max_count) const -> int {
+  const int conflict_free = conflict_free_count(exam);
+  if (tight_slots_.empty() || can_fit_peak_loads(exam)) {
+    return conflict_free;
+  }
+  if (tight_slots_.size() < conflict_free) {
+    if (conflict_free - tight_slots_.size() > max_count) {
+      return max_count + 1;
+    }
+    int blocked_count = 0;
+    for (int slot : tight_slots_) {
+      if (available_slots_by_exam_.is_available(exam, slot) && !can_fit_capacity(exam, slot)) {
+        ++blocked_count;
+      }
+    }
+    return conflict_free - blocked_count;
+  }
+  int feasible_count = 0;
+  for (int slot : available_slots_by_exam_[exam]) {
+    if (can_fit_capacity(exam, slot) && ++feasible_count > max_count) {
+      return feasible_count;
+    }
+  }
+  return feasible_count;
 }
 
 void SlotState::collect_feasible_slots(int exam, Vector<int>& feasible_slots) const {
   feasible_slots.clear();
-  if (tight_slot_count_ == 0) {
+  if (tight_slots_.empty() || can_fit_peak_loads(exam)) {
     const Span<const int> slots = conflict_free_slots(exam);
     feasible_slots.assign(slots.begin(), slots.end());
     return;
@@ -136,6 +191,10 @@ void SlotState::collect_feasible_slots(int exam, Vector<int>& feasible_slots) co
 
 auto SlotState::delta_penalty(int exam, int new_slot) const -> double {
   return evaluator_->delta_move(schedule_view(), exam, new_slot);
+}
+
+auto SlotState::delta_high_load_penalty(int exam, int new_slot) const -> double {
+  return evaluator_->delta_high_load_move(schedule_view(), exam, new_slot);
 }
 
 auto SlotState::can_swap_capacity(int exam_1, int exam_2) const -> bool {
@@ -233,6 +292,11 @@ void SlotState::place_exam(int exam, int slot) {
     SlotLoad& load = slot_loads_[slot, demand.pool];
     const SlotLoad previous = load;
     load += demand.load;
+    if (peak_loads_valid_) {
+      SlotLoad& peak = pool_peak_loads_[demand.pool];
+      peak.students = std::max(peak.students, load.students);
+      peak.min_rooms = std::max(peak.min_rooms, load.min_rooms);
+    }
     update_slot_tightness(slot, demand.pool, previous, load);
   }
   assigned_slots_[exam] = slot;
@@ -255,6 +319,7 @@ void SlotState::remove_exam(int exam) {
     SlotLoad& load = slot_loads_[current_slot, demand.pool];
     const SlotLoad previous = load;
     load -= demand.load;
+    peak_loads_valid_ = false;
     update_slot_tightness(current_slot, demand.pool, previous, load);
   }
   assigned_slots_[exam] = -1;

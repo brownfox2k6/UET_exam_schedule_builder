@@ -28,7 +28,8 @@ def test_aco_rejects_nonpositive_counts_without_mutating(field, value):
     [(field, value) for field in ("alpha", "beta") for value in (-1.0, float("nan"), float("inf"))]
     + [("rho", value) for value in (-0.1, 1.1, float("nan"), float("inf"))]
     + [("tau_min", value) for value in (0.0, -1.0, 1.0, float("nan"), float("inf"))]
-    + [("tau_max", value) for value in (0.0, 0.01, float("nan"), float("inf"))],
+    + [("tau_max", value) for value in (0.0, 0.01, float("nan"), float("inf"))]
+    + [("heuristic_smoothing", value) for value in (0.0, -0.1, float("nan"), float("inf"))],
 )
 def test_aco_rejects_invalid_real_parameters_without_mutating(field, value):
     params = solvers.AntColonyOptimization()
@@ -766,6 +767,7 @@ def test_evaluate_schedule_rejects_invalid_schedules():
         (lambda: solvers.DsaturConstruction(max_retries=0), "max_retries"),
         (lambda: solvers.AntColonyOptimization(num_iterations=0), "num_iterations"),
         (lambda: solvers.AntColonyOptimization(tau_min=2.0, tau_max=1.0), "tau_"),
+        (lambda: solvers.AntColonyOptimization(heuristic_smoothing=0.0), "heuristic_smoothing"),
         (
             lambda: solvers.LocalSearch(weight_1_move=0.0, weight_kempe=0.0, weight_2_swap=0.0),
             "finite positive sum",

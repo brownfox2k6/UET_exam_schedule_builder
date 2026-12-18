@@ -277,7 +277,7 @@ def test_aggregate_benchmark_records_math_canonical_order_and_best_highlighting(
     assert hybrid_row.is_best_mean is False
 
 
-def test_aggregate_preserves_canonical_order_for_all_12_standard_algorithms():
+def test_aggregate_preserves_canonical_order_for_all_standard_algorithms():
     reversed_records = [
         _make_record(
             algorithm_name=algorithm_name,
@@ -289,7 +289,7 @@ def test_aggregate_preserves_canonical_order_for_all_12_standard_algorithms():
 
     table = aggregate_benchmark_records(reversed_records)
     assert tuple(row.algorithm_name for row in table.rows) == STANDARD_ALGORITHM_NAMES
-    assert len(table.rows) == 12
+    assert len(table.rows) == 13
 
 
 def test_aggregate_handles_partial_and_zero_feasible_and_skipped_stage2():

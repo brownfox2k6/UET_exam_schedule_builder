@@ -82,6 +82,12 @@ public:
 
   [[nodiscard]] auto count_feasible_slots(int exam) const -> int;
 
+  /**
+   * Counts feasible slots for `exam`, stopping early once the count exceeds `max_count`.
+   * Always returns `0` iff no feasible slot exists.
+   */
+  [[nodiscard]] auto count_feasible_slots_capped(int exam, int max_count) const -> int;
+
   void collect_feasible_slots(int exam, Vector<int>& feasible_slots) const;
 
   [[nodiscard]] auto sample_other_conflict_free_slot(int exam, std::mt19937& random_engine) const
@@ -101,6 +107,9 @@ public:
   /** Total Stage-1 penalty change of assigning or moving `exam` to `new_slot`. */
   [[nodiscard]] auto delta_penalty(int exam, int new_slot) const -> double;
 
+  /** Soft high-load penalty change of assigning or moving `exam` to `new_slot`. */
+  [[nodiscard]] auto delta_high_load_penalty(int exam, int new_slot) const -> double;
+
   [[nodiscard]] auto can_swap(int exam_1, int exam_2) const -> bool;
 
   [[nodiscard]] auto delta_swap(int exam_1, int exam_2) const -> double;
@@ -118,6 +127,7 @@ private:
     return {.schedule = assigned_slots_, .slot_loads = &slot_loads_};
   }
   [[nodiscard]] auto can_assign(int exam, int slot) const -> bool;
+  [[nodiscard]] auto can_fit_peak_loads(int exam) const -> bool;
   void update_slot_tightness(int slot, int pool, SlotLoad previous_load, SlotLoad new_load);
   void place_exam(int exam, int slot);
   void remove_exam(int exam);
@@ -133,7 +143,10 @@ private:
   Matrix<SlotLoad> slot_loads_;
   Vector<SlotLoad> pool_max_demands_;
   Vector<int> slot_tight_pools_;
-  int tight_slot_count_ = 0;
+  Vector<int> tight_slots_;
+  Vector<int> tight_slot_positions_;
+  Vector<SlotLoad> pool_peak_loads_;
+  bool peak_loads_valid_ = true;
 
   static constexpr int RECOMPUTE_PENALTY_INTERVAL = 4096;
 

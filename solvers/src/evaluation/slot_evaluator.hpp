@@ -65,6 +65,16 @@ public:
 
   [[nodiscard]] auto problem() const noexcept -> const ProblemData& { return *problem_; }
 
+  /** Returns precomputed proximity decay penalties from `slot` to every slot. */
+  [[nodiscard]] auto proximity_penalty_row(int slot) const -> Span<const double> {
+    return proximity_penalties_.row(slot);
+  }
+
+  /** Returns static conflict weights aligned with `problem().conflicts_csr[exam]`. */
+  [[nodiscard]] auto conflict_weights(int exam) const -> Span<const double> {
+    return conflict_weights_[exam];
+  }
+
   /**
    * Computes the exact decomposed Stage-1 penalty reusing precomputed per-slot room-pool loads
    * (zero heap allocations).
@@ -79,6 +89,10 @@ public:
 
   /** Computes the total Stage-1 penalty change of assigning or moving `exam` to `new_slot`. */
   [[nodiscard]] auto delta_move(SlotScheduleView state, int exam, int new_slot) const -> double;
+
+  /** Computes the soft high-load penalty change of assigning or moving `exam` to `new_slot`. */
+  [[nodiscard]] auto delta_high_load_move(SlotScheduleView state, int exam, int new_slot) const
+      -> double;
 
   /** Computes the total Stage-1 penalty change of swapping the slots of `exam_1` and `exam_2`. */
   [[nodiscard]] auto delta_swap(SlotScheduleView state, int exam_1, int exam_2) const -> double;

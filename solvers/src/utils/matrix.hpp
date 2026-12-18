@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 
+#include "utils/span.hpp"
 #include "utils/vector.hpp"
 
 /** Generic 2D dense matrix backed by a flat contiguous 1D vector. */
@@ -35,6 +36,18 @@ public:
     assert(row >= 0 && row < num_rows_);
     assert(col >= 0 && col < num_cols_);
     return data_[(row * num_cols_) + col];
+  }
+
+  /** Returns a contiguous mutable view of `row`. */
+  [[nodiscard]] auto row(int row) -> Span<T> {
+    assert(row >= 0 && row < num_rows_);
+    return {data_.data() + (row * num_cols_), num_cols_};
+  }
+
+  /** Returns a contiguous read-only view of `row`. */
+  [[nodiscard]] auto row(int row) const -> Span<const T> {
+    assert(row >= 0 && row < num_rows_);
+    return {data_.data() + (row * num_cols_), num_cols_};
   }
 
   /** Fills the entire matrix with `value`. */

@@ -15,6 +15,7 @@ public:
   [[nodiscard]] auto num_ants() const noexcept -> int { return num_ants_; }
   [[nodiscard]] auto alpha() const noexcept -> double { return alpha_; }
   [[nodiscard]] auto beta() const noexcept -> double { return beta_; }
+  [[nodiscard]] auto heuristic_smoothing() const noexcept -> double { return heuristic_smoothing_; }
   [[nodiscard]] auto rho() const noexcept -> double { return rho_; }
   [[nodiscard]] auto tau_min() const noexcept -> double { return tau_min_; }
   [[nodiscard]] auto tau_max() const noexcept -> double { return tau_max_; }
@@ -39,6 +40,11 @@ public:
   void set_beta(double beta) {
     require_finite_non_negative(beta, "ACO.beta");
     beta_ = beta;
+  }
+
+  void set_heuristic_smoothing(double heuristic_smoothing) {
+    require_finite_positive(heuristic_smoothing, "ACO.heuristic_smoothing");
+    heuristic_smoothing_ = heuristic_smoothing;
   }
 
   void set_rho(double rho) {
@@ -87,6 +93,7 @@ private:
   int num_ants_ = 10;                        // Number of ants used in each iteration
   double alpha_ = 1.0;                       // Pheromone importance in selection probability
   double beta_ = 2.0;                        // Heuristic importance in selection probability
+  double heuristic_smoothing_ = 0.1;         // Smoothing epsilon in (epsilon + delta_tilde)^-1
   double rho_ = 0.1;                         // Pheromone evaporation rate for global update
   double tau_min_ = 0.01;                    // Minimum pheromone trail limit
   double tau_max_ = 1.0;                     // Maximum pheromone trail limit

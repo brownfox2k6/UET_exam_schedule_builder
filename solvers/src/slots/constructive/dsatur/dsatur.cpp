@@ -119,6 +119,7 @@ auto select_next_exam(const SlotState& state) -> int {
   // construction cannot succeed from this state so return it immediately.
   const ProblemData& problem = state.problem();
   int best_exam = -1;
+  int best_feasible = INT_MAX;
   ExamPriority best_key{};
   for (int exam : problem.exams()) {
     if (state.assigned_slot(exam) != -1) {
@@ -127,9 +128,14 @@ auto select_next_exam(const SlotState& state) -> int {
     if (state.conflict_free_count(exam) == 0) {
       return exam;
     }
-    const int feasible_count = state.count_feasible_slots(exam);
+    const int feasible_count = best_exam == -1
+                                   ? state.count_feasible_slots(exam)
+                                   : state.count_feasible_slots_capped(exam, best_feasible);
     if (feasible_count == 0) {
       return exam;
+    }
+    if (feasible_count > best_feasible) {
+      continue;
     }
     const ExamPriority key{
         .saturation_degree = -feasible_count,
@@ -139,6 +145,7 @@ auto select_next_exam(const SlotState& state) -> int {
     };
     if (key > best_key) {
       best_exam = exam;
+      best_feasible = feasible_count;
       best_key = key;
     }
   }

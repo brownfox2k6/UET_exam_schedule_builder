@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 
 DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION = 0.5
 
-ConstructorKind = Literal["dsatur", "ant_colony"]
+ConstructorKind = Literal["dsatur", "ant_colony", "memetic_ant_colony"]
 ImproverKind = Literal[
     "local_search",
     "tabu_search",
@@ -76,6 +76,10 @@ _STANDARD_ALGORITHM_DEFINITIONS: tuple[_StandardAlgorithmDefinition, ...] = (
         constructor_kind="ant_colony",
         improver_kind="great_deluge",
         uses_stage_1a_fraction=True,
+    ),
+    _StandardAlgorithmDefinition(
+        name="ACO-LS-Memetic",
+        constructor_kind="memetic_ant_colony",
     ),
 )
 
@@ -154,9 +158,13 @@ def build_standard_algorithms(
             return solvers.AntColonyOptimization(num_iterations=None, num_workers=1)
         return solvers.AntColonyOptimization(num_workers=1)
 
+    def make_memetic_ant_colony() -> solvers.MemeticAntColonyOptimization:
+        return solvers.MemeticAntColonyOptimization(ant_colony=make_ant_colony())
+
     constructor_factories: dict[ConstructorKind, Callable[[], solvers.SlotConstructorConfig]] = {
         "dsatur": solvers.DsaturConstruction,
         "ant_colony": make_ant_colony,
+        "memetic_ant_colony": make_memetic_ant_colony,
     }
     improver_factories: dict[ImproverKind, Callable[[], solvers.SlotImproverConfig]] = {
         "local_search": make_local_search,

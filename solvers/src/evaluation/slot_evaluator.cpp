@@ -190,17 +190,17 @@ auto SlotEvaluator::delta_single(Span<const int> schedule, SingleMoveQuery query
   return delta;
 }
 
-auto SlotEvaluator::delta_move(SlotScheduleView state, int exam, int new_slot) const -> double {
+auto SlotEvaluator::delta_high_load_move(SlotScheduleView state, int exam, int new_slot) const
+    -> double {
   assert(state.slot_loads != nullptr);
+  if (!has_high_load_penalty()) {
+    return 0.0;
+  }
   const int current_slot = state.schedule[exam];
   if (new_slot == current_slot) {
     return 0.0;
   }
-  double delta =
-      delta_single(state.schedule, {.exam = exam, .new_slot = new_slot, .ignore_exam = -1});
-  if (!has_high_load_penalty()) {
-    return delta;
-  }
+  double delta = 0.0;
   for (const PoolDemand& demand : problem_->exam_pool_demands[exam]) {
     delta += pool_load_delta(*state.slot_loads, new_slot, demand.pool, demand.load);
     if (current_slot != -1) {
@@ -208,6 +208,15 @@ auto SlotEvaluator::delta_move(SlotScheduleView state, int exam, int new_slot) c
     }
   }
   return delta;
+}
+
+auto SlotEvaluator::delta_move(SlotScheduleView state, int exam, int new_slot) const -> double {
+  assert(state.slot_loads != nullptr);
+  if (new_slot == state.schedule[exam]) {
+    return 0.0;
+  }
+  return delta_single(state.schedule, {.exam = exam, .new_slot = new_slot, .ignore_exam = -1})
+         + delta_high_load_move(state, exam, new_slot);
 }
 
 auto SlotEvaluator::delta_swap_high_load(SlotScheduleView state, int exam_1, int exam_2) const

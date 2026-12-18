@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <optional>
 #include <string_view>
@@ -55,6 +56,13 @@ public:
   [[nodiscard]] auto elapsed_seconds() const noexcept -> double {
     const auto now = std::chrono::steady_clock::now();
     return std::chrono::duration<double>(now - start_).count();
+  }
+
+  [[nodiscard]] auto remaining_seconds() const noexcept -> std::optional<double> {
+    if (!time_limit_.has_value()) {
+      return std::nullopt;
+    }
+    return std::max(0.0, *time_limit_ - elapsed_seconds());
   }
 
   [[nodiscard]] auto is_expired() const noexcept -> bool {

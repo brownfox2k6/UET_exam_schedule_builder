@@ -2240,3 +2240,169 @@ def test_kempe_chain_delta_parity_with_many_distinct_room_pools():
                 left >= right for left, right in zip(history_penalties, history_penalties[1:])
             )
             assert history_penalties[-1] == pytest.approx(exact_penalty)
+
+
+def test_aco_normalized_heuristic_is_scale_invariant_and_handles_uniform_deltas():
+    timestamps = [0, 21600, 86400, 108000, 172800, 194400, 259200, 280800, 345600, 367200]
+    rooms = [solvers.Room("R0", 100, "XT"), solvers.Room("R1", 100, "XT")]
+
+    def build_scaled(credit_multiplier: int) -> solvers.ProblemData:
+        exams = [
+            solvers.Exam(
+                f"E{index}",
+                (1 + (index % 4)) * credit_multiplier,
+                [
+                    solvers.ExamSection(
+                        f"E{index}_S0",
+                        [f"S{(index + offset) % 10}" for offset in range(5)],
+                        ["R0", "R1"],
+                    )
+                ],
+                timestamps,
+            )
+            for index in range(12)
+        ]
+        return solvers.ProblemData(exams, rooms)
+
+    evaluation_params = solvers.EvaluationParams(high_load_penalty_weight=0.0)
+    aco_params = solvers.AntColonyOptimization(
+        num_iterations=15, num_ants=8, num_workers=1, heuristic_smoothing=0.1
+    )
+
+    base_result = solvers.construct_slots(
+        build_scaled(1), aco_params, evaluation_params, base_seed=42
+    )
+    scaled_result = solvers.construct_slots(
+        build_scaled(7), aco_params, evaluation_params, base_seed=42
+    )
+    assert base_result.found is True
+    assert scaled_result.found is True
+    assert scaled_result.schedule == base_result.schedule
+    assert scaled_result.penalty == pytest.approx(7.0 * base_result.penalty, rel=1e-9)
+
+    # Edge case: delta_max == delta_min (disjoint exams -> all deltas are 0.0).
+    uniform_exams = [
+        solvers.Exam(
+            f"U{index}",
+            3,
+            [solvers.ExamSection(f"U{index}_S0", [f"U_STU_{index}"], ["R0", "R1"])],
+            timestamps[:4],
+        )
+        for index in range(6)
+    ]
+    uniform_problem = solvers.ProblemData(uniform_exams, rooms)
+    uniform_result = solvers.construct_slots(
+        uniform_problem,
+        solvers.AntColonyOptimization(num_iterations=10, num_ants=4, num_workers=1),
+        evaluation_params,
+        base_seed=42,
+    )
+    assert uniform_result.found is True
+    assert isfinite(uniform_result.penalty)
+    assert uniform_result.penalty == pytest.approx(0.0, abs=1e-12)
+
+
+def test_aco_cached_proximity_delta_matches_exact_evaluation_across_retries():
+    # Tight 4-slot graph with active high-load penalty where ant construction can hit dead-ends
+    # and retry inside run_ant_retries; verifies cached proximity_delta resets cleanly per attempt.
+    timestamps = [0, 21600, 86400, 108000]
+    rooms = [solvers.Room("R0", 12, "XT"), solvers.Room("R1", 12, "XT")]
+    exams = [
+        solvers.Exam(
+            f"T{index}",
+            2 + (index % 3),
+            [
+                solvers.ExamSection(
+                    f"T{index}_S0",
+                    [f"S{(index + offset) % 6}" for offset in range(3)],
+                    ["R0", "R1"],
+                )
+            ],
+            timestamps,
+        )
+        for index in range(6)
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    evaluation_params = solvers.EvaluationParams(
+        high_load_penalty_weight=15.0,
+        high_load_threshold=0.5,
+    )
+    result = solvers.construct_slots(
+        problem,
+        solvers.AntColonyOptimization(num_iterations=12, num_ants=8, max_retries=50, num_workers=1),
+        evaluation_params,
+        base_seed=7,
+    )
+    assert result.found is True
+    exact_penalty = solvers.evaluate_schedule(problem, result.schedule, evaluation_params)
+    diagnostics = solvers.diagnose_schedule(problem, result.schedule, evaluation_params)
+    assert result.penalty == pytest.approx(exact_penalty, abs=1e-12)
+    assert result.proximity_penalty == pytest.approx(diagnostics.proximity_penalty, abs=1e-12)
+    assert result.high_load_penalty == pytest.approx(diagnostics.high_load_penalty, abs=1e-12)
+
+    # With high beta and alpha=0, construction strongly favors minimum-delta slots on every step,
+    # making the constructed schedule sensitive to per-step proximity_delta drift across retries.
+    greedy_like = solvers.construct_slots(
+        problem,
+        solvers.AntColonyOptimization(
+            num_iterations=5,
+            num_ants=6,
+            alpha=0.0,
+            beta=50.0,
+            max_retries=50,
+            num_workers=1,
+        ),
+        evaluation_params,
+        base_seed=7,
+    )
+    assert greedy_like.found is True
+    assert greedy_like.penalty == pytest.approx(
+        solvers.evaluate_schedule(problem, greedy_like.schedule, evaluation_params),
+        abs=1e-12,
+    )
+
+
+def test_memetic_aco_improves_over_pure_aco_deterministically_and_keeps_pure_aco_isolated(
+    large_problem_data,
+):
+    exams, _, rooms, _ = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+
+    pure_aco = solvers.AntColonyOptimization(num_iterations=12, num_ants=8, num_workers=1)
+    assert not hasattr(pure_aco, "local_search")
+
+    memetic_aco = solvers.MemeticAntColonyOptimization(
+        ant_colony=pure_aco,
+        local_search=solvers.LocalSearch(max_improvements=50, patience=200),
+    )
+    evaluation_params = solvers.EvaluationParams()
+
+    pure_result = solvers.solve_slots(problem, pure_aco, evaluation_params, base_seed=42)
+    memetic_first = solvers.solve_slots(problem, memetic_aco, evaluation_params, base_seed=42)
+    memetic_second = solvers.solve_slots(problem, memetic_aco, evaluation_params, base_seed=42)
+
+    assert pure_result.found is True
+    assert memetic_first.found is True
+    assert memetic_first.schedule == memetic_second.schedule
+    assert memetic_first.penalty == pytest.approx(memetic_second.penalty, abs=1e-12)
+    assert memetic_first.penalty < pure_result.penalty
+    exact_memetic_penalty = solvers.evaluate_schedule(
+        problem, memetic_first.schedule, evaluation_params
+    )
+    assert memetic_first.penalty == pytest.approx(exact_memetic_penalty, abs=1e-9)
+
+    # Memetic ACO honors shared SearchBudget when num_iterations is unbounded.
+    budgeted = solvers.solve_slots(
+        problem,
+        solvers.MemeticAntColonyOptimization(
+            ant_colony=solvers.AntColonyOptimization(
+                num_iterations=None, num_ants=4, num_workers=1
+            ),
+            local_search=solvers.LocalSearch(max_improvements=20, patience=100),
+        ),
+        evaluation_params,
+        budget=solvers.SearchBudget(time_limit=0.05),
+        base_seed=42,
+    )
+    assert budgeted.found is True
+    assert budgeted.stopped_early is True

@@ -71,7 +71,8 @@ def test_solver_param_defaults_and_public_exports():
         aco_params.tau_max,
         aco_params.max_retries,
         aco_params.num_workers,
-    ) == (100, 10, 1.0, 2.0, 0.1, 0.01, 1.0, 100, 1)
+        aco_params.heuristic_smoothing,
+    ) == (100, 10, 1.0, 2.0, 0.1, 0.01, 1.0, 100, 1, 0.1)
     assert (
         local_search_params.weight_1_move,
         local_search_params.weight_kempe,
@@ -441,6 +442,7 @@ def test_renamed_stage1_config_classes_have_no_legacy_aliases():
     expected_names = {
         "DsaturConstruction",
         "AntColonyOptimization",
+        "MemeticAntColonyOptimization",
         "LocalSearch",
         "TabuSearch",
         "SimulatedAnnealing",
@@ -480,8 +482,18 @@ def test_config_classes_support_repr_eq_and_json_to_dict():
         ),
         (
             solvers.AntColonyOptimization(),
-            solvers.AntColonyOptimization(num_iterations=25, tau_min=0.05, tau_max=2.0),
+            solvers.AntColonyOptimization(
+                num_iterations=25, tau_min=0.05, tau_max=2.0, heuristic_smoothing=0.25
+            ),
             "AntColonyOptimization",
+        ),
+        (
+            solvers.MemeticAntColonyOptimization(),
+            solvers.MemeticAntColonyOptimization(
+                ant_colony=solvers.AntColonyOptimization(num_iterations=25),
+                local_search=solvers.LocalSearch(max_improvements=10, patience=40),
+            ),
+            "MemeticAntColonyOptimization",
         ),
         (
             solvers.LocalSearch(),
