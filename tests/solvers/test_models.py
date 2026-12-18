@@ -78,7 +78,7 @@ def test_solver_param_defaults_and_public_exports():
         local_search_params.weight_2_swap,
         local_search_params.max_improvements,
         local_search_params.patience,
-    ) == (0.5, 0.0, 0.5, 10, 100)
+    ) == (0.7, 0.15, 0.15, 10, 100)
     assert (room_params.slot_time_limit, room_params.num_workers) == (5.0, 1)
     assert budget.time_limit is None
     assert not hasattr(solvers, "Hyperparams")
@@ -637,8 +637,22 @@ def test_trajectory_move_weights_normalize_on_save_and_serialize_to_dict():
     # Single-property mutation renormalizes immediately without order-dependent failures.
     local_search = solvers.LocalSearch()
     local_search.weight_1_move = 0.0
-    assert (
-        local_search.weight_1_move,
-        local_search.weight_kempe,
-        local_search.weight_2_swap,
-    ) == (0.0, 0.0, 1.0)
+    assert local_search.weight_1_move == pytest.approx(0.0)
+    assert local_search.weight_kempe == pytest.approx(0.5)
+    assert local_search.weight_2_swap == pytest.approx(0.5)
+
+
+def test_all_trajectory_improvers_share_unified_default_operator_weights():
+    expected_weights = (0.7, 0.15, 0.15)
+    for params in (
+        solvers.LocalSearch(),
+        solvers.TabuSearch(),
+        solvers.SimulatedAnnealing(),
+        solvers.LateAcceptance(),
+        solvers.GreatDeluge(),
+    ):
+        assert (
+            params.weight_1_move,
+            params.weight_2_swap,
+            params.weight_kempe,
+        ) == pytest.approx(expected_weights)

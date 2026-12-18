@@ -681,3 +681,65 @@ def test_slot_constructors_reject_non_callable_callback_immediately():
             solvers.EvaluationParams(),
             callback=123,
         )
+
+
+def test_local_search_accepts_unified_default_and_no_kempe_weight_overrides():
+    timestamps = [0, DAY, 2 * DAY, 3 * DAY]
+    exams = [
+        solvers.Exam(
+            "E0",
+            3,
+            [solvers.ExamSection("S0", ["shared_a", "e0_1"], ["R0", "R1"])],
+            timestamps,
+        ),
+        solvers.Exam(
+            "E1",
+            3,
+            [solvers.ExamSection("S1", ["shared_a", "shared_b"], ["R0", "R1"])],
+            timestamps,
+        ),
+        solvers.Exam(
+            "E2",
+            3,
+            [solvers.ExamSection("S2", ["shared_b", "e2_1"], ["R0", "R1"])],
+            timestamps,
+        ),
+    ]
+    problem = solvers.ProblemData(exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)])
+    evaluation_params = solvers.EvaluationParams()
+    initial_schedule = [0, 1, 2]
+    initial_penalty = compute_exact_penalty(
+        problem, exams, initial_schedule, evaluation_params.penalty_decay_base
+    )
+
+    default_params = solvers.LocalSearch(max_improvements=50, patience=100)
+    assert (
+        default_params.weight_1_move,
+        default_params.weight_2_swap,
+        default_params.weight_kempe,
+    ) == pytest.approx((0.7, 0.15, 0.15))
+
+    no_kempe_params = solvers.LocalSearch(
+        weight_1_move=0.5,
+        weight_2_swap=0.5,
+        weight_kempe=0.0,
+        max_improvements=50,
+        patience=100,
+    )
+    assert (
+        no_kempe_params.weight_1_move,
+        no_kempe_params.weight_2_swap,
+        no_kempe_params.weight_kempe,
+    ) == pytest.approx((0.5, 0.5, 0.0))
+
+    for params in (default_params, no_kempe_params):
+        result = solvers.improve_slots(
+            problem,
+            initial_schedule,
+            params,
+            evaluation_params,
+            base_seed=42,
+        )
+        assert result.found
+        assert_valid_schedule(problem, exams, result.schedule)
+        assert result.penalty <= initial_penalty + 1e-9

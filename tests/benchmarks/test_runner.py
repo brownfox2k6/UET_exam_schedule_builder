@@ -11,9 +11,14 @@ import pytest
 
 import solvers
 from benchmarks.catalog import (
+    KEMPE_ABLATION_ALGORITHM_NAMES,
+    KEMPE_ABLATION_NO_KEMPE_WEIGHTS,
+    KEMPE_ABLATION_WITH_KEMPE_WEIGHTS,
     STANDARD_ALGORITHM_NAMES,
     AlgorithmConfig,
+    build_kempe_ablation_algorithms,
     build_standard_algorithms,
+    select_kempe_ablation_algorithms,
     select_standard_algorithms,
 )
 from benchmarks.runner import (
@@ -81,6 +86,12 @@ def test_build_standard_algorithms_covers_pure_and_hybrid_suite():
     for algorithm in algorithms:
         if isinstance(algorithm.constructor, solvers.AntColonyOptimization):
             assert algorithm.constructor.num_workers == 1
+        if algorithm.improver is not None:
+            assert (
+                algorithm.improver.weight_1_move,
+                algorithm.improver.weight_2_swap,
+                algorithm.improver.weight_kempe,
+            ) == pytest.approx(KEMPE_ABLATION_WITH_KEMPE_WEIGHTS)
         if isinstance(algorithm.improver, solvers.SimulatedAnnealing):
             assert algorithm.improver.cooling_rate is None
         if algorithm.name.startswith("ACO+"):
@@ -1307,3 +1318,42 @@ def test_select_standard_algorithms_deduplicates_and_validates():
 
     with pytest.raises(ValueError, match="Unknown algorithm name"):
         select_standard_algorithms(["NOT_A_REAL_ALGO"])
+
+
+def test_build_and_select_kempe_ablation_algorithms():
+    algorithms = build_kempe_ablation_algorithms(time_budgeted=True)
+    assert tuple(algorithm.name for algorithm in algorithms) == KEMPE_ABLATION_ALGORITHM_NAMES
+    assert len(algorithms) == 4
+
+    by_name = {algorithm.name: algorithm for algorithm in algorithms}
+    expected_specs = [
+        ("DSATUR+LS (no Kempe)", solvers.LocalSearch, KEMPE_ABLATION_NO_KEMPE_WEIGHTS),
+        ("DSATUR+LS (with Kempe)", solvers.LocalSearch, KEMPE_ABLATION_WITH_KEMPE_WEIGHTS),
+        ("DSATUR+SA (no Kempe)", solvers.SimulatedAnnealing, KEMPE_ABLATION_NO_KEMPE_WEIGHTS),
+        ("DSATUR+SA (with Kempe)", solvers.SimulatedAnnealing, KEMPE_ABLATION_WITH_KEMPE_WEIGHTS),
+    ]
+    for name, improver_type, expected_weights in expected_specs:
+        algorithm = by_name[name]
+        assert isinstance(algorithm.constructor, solvers.DsaturConstruction)
+        assert algorithm.improver is not None
+        assert isinstance(algorithm.improver, improver_type)
+        assert algorithm.stage_1a_time_fraction is None
+        assert (
+            algorithm.improver.weight_1_move,
+            algorithm.improver.weight_2_swap,
+            algorithm.improver.weight_kempe,
+        ) == pytest.approx(expected_weights)
+
+    selected = select_kempe_ablation_algorithms(
+        ["DSATUR+LS (no Kempe)", "DSATUR+SA (with Kempe)", "DSATUR+LS (no Kempe)"],
+        time_budgeted=True,
+    )
+    assert [algorithm.name for algorithm in selected] == [
+        "DSATUR+LS (no Kempe)",
+        "DSATUR+SA (with Kempe)",
+    ]
+
+    with pytest.raises(ValueError, match="at least one algorithm"):
+        select_kempe_ablation_algorithms([])
+    with pytest.raises(ValueError, match="Unknown algorithm"):
+        select_kempe_ablation_algorithms(["DSATUR+LS"])

@@ -186,22 +186,13 @@ def build_standard_algorithms(
     return tuple(configs)
 
 
-def select_standard_algorithms(
+def _select_from_catalog(
+    available_algorithms: Sequence[AlgorithmConfig],
     selected_names: Sequence[str],
-    *,
-    stage_1a_time_fraction: float = DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
-    time_budgeted: bool = True,
 ) -> tuple[AlgorithmConfig, ...]:
-    """Validate, deduplicate, and return standard AlgorithmConfig entries for selected names."""
     if not selected_names:
         raise ValueError("selected_names must specify at least one algorithm name")
-    catalog = {
-        algorithm.name: algorithm
-        for algorithm in build_standard_algorithms(
-            stage_1a_time_fraction=stage_1a_time_fraction,
-            time_budgeted=time_budgeted,
-        )
-    }
+    catalog = {algorithm.name: algorithm for algorithm in available_algorithms}
     unknown = [name for name in selected_names if name not in catalog]
     if unknown:
         valid_names = ", ".join(catalog)
@@ -216,10 +207,133 @@ def select_standard_algorithms(
     return tuple(deduplicated)
 
 
+def select_standard_algorithms(
+    selected_names: Sequence[str],
+    *,
+    stage_1a_time_fraction: float = DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
+    time_budgeted: bool = True,
+) -> tuple[AlgorithmConfig, ...]:
+    """Validate, deduplicate, and return standard AlgorithmConfig entries for selected names."""
+    return _select_from_catalog(
+        build_standard_algorithms(
+            stage_1a_time_fraction=stage_1a_time_fraction,
+            time_budgeted=time_budgeted,
+        ),
+        selected_names,
+    )
+
+
+KEMPE_ABLATION_NO_KEMPE_WEIGHTS: tuple[float, float, float] = (0.5, 0.5, 0.0)
+KEMPE_ABLATION_WITH_KEMPE_WEIGHTS: tuple[float, float, float] = (0.7, 0.15, 0.15)
+
+
+@dataclass(frozen=True, slots=True)
+class _KempeAblationDefinition:
+    name: str
+    base_algorithm: Literal["DSATUR+LS", "DSATUR+SA"]
+    weights: tuple[float, float, float]
+
+
+_KEMPE_ABLATION_DEFINITIONS: tuple[_KempeAblationDefinition, ...] = (
+    _KempeAblationDefinition(
+        name="DSATUR+LS (no Kempe)",
+        base_algorithm="DSATUR+LS",
+        weights=KEMPE_ABLATION_NO_KEMPE_WEIGHTS,
+    ),
+    _KempeAblationDefinition(
+        name="DSATUR+LS (with Kempe)",
+        base_algorithm="DSATUR+LS",
+        weights=KEMPE_ABLATION_WITH_KEMPE_WEIGHTS,
+    ),
+    _KempeAblationDefinition(
+        name="DSATUR+SA (no Kempe)",
+        base_algorithm="DSATUR+SA",
+        weights=KEMPE_ABLATION_NO_KEMPE_WEIGHTS,
+    ),
+    _KempeAblationDefinition(
+        name="DSATUR+SA (with Kempe)",
+        base_algorithm="DSATUR+SA",
+        weights=KEMPE_ABLATION_WITH_KEMPE_WEIGHTS,
+    ),
+)
+
+KEMPE_ABLATION_ALGORITHM_NAMES: tuple[str, ...] = tuple(
+    definition.name for definition in _KEMPE_ABLATION_DEFINITIONS
+)
+
+
+def build_kempe_ablation_algorithms(*, time_budgeted: bool = True) -> tuple[AlgorithmConfig, ...]:
+    """Return the 2x2 Kempe-chain ablation configs (DSATUR+LS/SA x no/with Kempe)."""
+    import solvers
+
+    configs: list[AlgorithmConfig] = []
+    for definition in _KEMPE_ABLATION_DEFINITIONS:
+        weight_1_move, weight_2_swap, weight_kempe = definition.weights
+        improver: solvers.SlotImproverConfig
+        if definition.base_algorithm == "DSATUR+LS":
+            improver = (
+                solvers.LocalSearch(
+                    weight_1_move=weight_1_move,
+                    weight_2_swap=weight_2_swap,
+                    weight_kempe=weight_kempe,
+                    max_improvements=None,
+                    patience=None,
+                )
+                if time_budgeted
+                else solvers.LocalSearch(
+                    weight_1_move=weight_1_move,
+                    weight_2_swap=weight_2_swap,
+                    weight_kempe=weight_kempe,
+                )
+            )
+        else:
+            improver = (
+                solvers.SimulatedAnnealing(
+                    weight_1_move=weight_1_move,
+                    weight_2_swap=weight_2_swap,
+                    weight_kempe=weight_kempe,
+                    num_iterations=None,
+                    cooling_rate=None,
+                )
+                if time_budgeted
+                else solvers.SimulatedAnnealing(
+                    weight_1_move=weight_1_move,
+                    weight_2_swap=weight_2_swap,
+                    weight_kempe=weight_kempe,
+                )
+            )
+        configs.append(
+            AlgorithmConfig(
+                name=definition.name,
+                constructor=solvers.DsaturConstruction(),
+                improver=improver,
+                stage_1a_time_fraction=None,
+            )
+        )
+    return tuple(configs)
+
+
+def select_kempe_ablation_algorithms(
+    selected_names: Sequence[str],
+    *,
+    time_budgeted: bool = True,
+) -> tuple[AlgorithmConfig, ...]:
+    """Validate, deduplicate, and return Kempe-ablation AlgorithmConfig entries."""
+    return _select_from_catalog(
+        build_kempe_ablation_algorithms(time_budgeted=time_budgeted),
+        selected_names,
+    )
+
+
 __all__ = [
     "DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION",
+    "KEMPE_ABLATION_ALGORITHM_NAMES",
+    "KEMPE_ABLATION_NO_KEMPE_WEIGHTS",
+    "KEMPE_ABLATION_WITH_KEMPE_WEIGHTS",
     "STANDARD_ALGORITHM_NAMES",
     "AlgorithmConfig",
+    "build_kempe_ablation_algorithms",
     "build_standard_algorithms",
+    "select_kempe_ablation_algorithms",
     "select_standard_algorithms",
 ]

@@ -37,7 +37,7 @@ protected:
       std::string_view owner_label,
       std::optional<int> default_num_iterations,
       std::string_view num_iterations_label,
-      MoveProbabilities move_probabilities = DEFAULT_TRAJECTORY_MOVE_PROBABILITIES
+      MoveProbabilities move_probabilities = {}
   ) noexcept
       : TrajectoryMoveParams(owner_label, move_probabilities),
         num_iterations_label_(num_iterations_label),

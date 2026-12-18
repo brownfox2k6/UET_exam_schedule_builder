@@ -9,11 +9,11 @@ namespace cetp::slots {
 
 /** Normalized simplex weights for 1-move, 2-swap, and Kempe-chain neighborhood sampling. */
 struct MoveProbabilities {
-  // NOLINTBEGIN(*-non-private-*)
-  double weight_1_move = 0.0;
-  double weight_2_swap = 0.0;
-  double weight_kempe = 0.0;
-  // NOLINTEND(*-non-private-*)
+  // NOLINTBEGIN(*-non-private-*, *-magic-numbers)
+  double weight_1_move = 0.7;
+  double weight_2_swap = 0.15;
+  double weight_kempe = 0.15;
+  // NOLINTEND(*-non-private-*, *-magic-numbers)
 
   void set(MoveProbabilities candidate, std::string_view owner_label) {
     if (!std::isfinite(candidate.weight_1_move) || !std::isfinite(candidate.weight_2_swap)
@@ -46,17 +46,6 @@ struct MoveProbabilities {
 
   friend auto operator==(const MoveProbabilities&, const MoveProbabilities&) noexcept
       -> bool = default;
-};
-
-inline constexpr double DEFAULT_TRAJECTORY_WEIGHT_1_MOVE = 0.7;
-inline constexpr double DEFAULT_TRAJECTORY_WEIGHT_2_SWAP = 0.15;
-inline constexpr double DEFAULT_TRAJECTORY_WEIGHT_KEMPE = 0.15;
-
-/** Default normalized move-operator weights shared by trajectory improvers. */
-inline constexpr MoveProbabilities DEFAULT_TRAJECTORY_MOVE_PROBABILITIES{
-    .weight_1_move = DEFAULT_TRAJECTORY_WEIGHT_1_MOVE,
-    .weight_2_swap = DEFAULT_TRAJECTORY_WEIGHT_2_SWAP,
-    .weight_kempe = DEFAULT_TRAJECTORY_WEIGHT_KEMPE,
 };
 
 /** Non-polymorphic mixin for validated, normalized `MoveProbabilities` accessors. */
@@ -115,7 +104,7 @@ public:
 protected:
   explicit constexpr TrajectoryMoveParams(
       std::string_view owner_label,
-      MoveProbabilities move_probabilities = DEFAULT_TRAJECTORY_MOVE_PROBABILITIES
+      MoveProbabilities move_probabilities = {}
   ) noexcept
       : move_probabilities_(move_probabilities),
         owner_label_(owner_label) {}

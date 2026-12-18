@@ -13,7 +13,9 @@ from typing import Literal
 import solvers
 from benchmarks.catalog import (
     DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION,
+    KEMPE_ABLATION_ALGORITHM_NAMES,
     STANDARD_ALGORITHM_NAMES,
+    select_kempe_ablation_algorithms,
     select_standard_algorithms,
 )
 from benchmarks.runner import (
@@ -31,9 +33,10 @@ from benchmarks.store import DEFAULT_RESULTS_DIRECTORY, BenchmarkRecord
 from benchmarks.synthetic import SyntheticTier, generate_synthetic_instance
 from benchmarks.uet_dataset import evaluate_official_baseline, load_uet_dataset
 
-PresetName = Literal["quick", "uet-242-1", "uet-242-2", "synthetic", "hybrid"]
+PresetName = Literal["quick", "uet-242-1", "uet-242-2", "synthetic", "hybrid", "kempe-ablation"]
 
 _DEFAULT_BENCHMARK_SEEDS: tuple[int, ...] = (42, 43, 44, 45, 46)
+_KEMPE_ABLATION_SEEDS: tuple[int, ...] = tuple(range(42, 52))
 _QUICK_SEEDS: tuple[int, ...] = (42, 43)
 _SYNTHETIC_INSTANCE_SEED = 42
 _QUICK_ALGORITHM_NAMES: tuple[str, ...] = (
@@ -115,6 +118,18 @@ BENCHMARK_PRESETS: Mapping[PresetName, BenchmarkPreset] = MappingProxyType(
             default_algorithms=_HYBRID_ALGORITHM_NAMES,
             default_seeds=_DEFAULT_BENCHMARK_SEEDS,
             default_time_limit=20.0,
+        ),
+        "kempe-ablation": BenchmarkPreset(
+            name="kempe-ablation",
+            description=(
+                "2x2 Kempe-chain ablation on UET_242_2 comparing (0.5, 0.5, 0.0) vs. "
+                "(0.7, 0.15, 0.15) on DSATUR+LS and DSATUR+SA across 10 paired seeds."
+            ),
+            uet_datasets=("UET_242_2",),
+            synthetic_tiers=(),
+            default_algorithms=KEMPE_ABLATION_ALGORITHM_NAMES,
+            default_seeds=_KEMPE_ABLATION_SEEDS,
+            default_time_limit=30.0,
         ),
     }
 )
@@ -356,10 +371,14 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
             raise ValueError("--algorithms must specify at least one algorithm name")
     else:
         algorithm_names = preset.default_algorithms
-    algorithms = select_standard_algorithms(
-        algorithm_names,
-        stage_1a_time_fraction=stage_1a_time_fraction,
-        time_budgeted=True,
+    algorithms = (
+        select_kempe_ablation_algorithms(algorithm_names, time_budgeted=True)
+        if preset.name == "kempe-ablation"
+        else select_standard_algorithms(
+            algorithm_names,
+            stage_1a_time_fraction=stage_1a_time_fraction,
+            time_budgeted=True,
+        )
     )
     seeds = _parse_seed_tokens(parsed.seeds) if parsed.seeds is not None else preset.default_seeds
     stage_1_time_limit = (

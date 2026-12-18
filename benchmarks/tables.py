@@ -12,6 +12,11 @@ from pathlib import Path
 from typing import Any
 
 from benchmarks.catalog import STANDARD_ALGORITHM_NAMES
+from benchmarks.kempe_ablation import (
+    KempeAblationTable,
+    build_kempe_ablation_table,
+    render_kempe_ablation_for_format,
+)
 from benchmarks.store import BenchmarkRecord, BenchmarkStore
 from benchmarks.table_renderers import (
     ExportFormat,
@@ -717,6 +722,14 @@ def build_tables_argument_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional custom LaTeX label for LaTeX booktabs output.",
     )
+    parser.add_argument(
+        "--kempe-ablation",
+        action="store_true",
+        help=(
+            "Render a paired Kempe-chain ablation comparison table with two-sided "
+            "Wilcoxon signed-rank p-values instead of the standard summary table."
+        ),
+    )
     return parser
 
 
@@ -725,23 +738,41 @@ def _write_table_file(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
-def run_tables_cli(argv: Sequence[str] | None = None) -> BenchmarkSummaryTable:
+def run_tables_cli(
+    argv: Sequence[str] | None = None,
+) -> BenchmarkSummaryTable | KempeAblationTable:
     """Parse table CLI arguments, aggregate records, write/print exports, and return summary."""
     parser = build_tables_argument_parser()
     parsed = parser.parse_args(list(argv) if argv is not None else None)
 
     records = load_labeled_records(parsed.inputs)
-    table = aggregate_benchmark_records(records, algorithms=parsed.algorithms)
-    include_baseline = not parsed.no_baseline
     latex_options = LatexTableOptions(caption=parsed.caption, label=parsed.label)
-
-    def render(export_format: ExportFormat) -> str:
-        return render_table_for_format(
-            table,
-            export_format,
-            include_baseline=include_baseline,
-            latex_options=latex_options,
+    table: BenchmarkSummaryTable | KempeAblationTable
+    if parsed.kempe_ablation:
+        ablation_table = build_kempe_ablation_table(
+            [record for _, record in records],
+            algorithms=parsed.algorithms,
         )
+        table = ablation_table
+
+        def render(export_format: ExportFormat) -> str:
+            return render_kempe_ablation_for_format(
+                ablation_table,
+                export_format,
+                latex_options=latex_options,
+            )
+    else:
+        summary_table = aggregate_benchmark_records(records, algorithms=parsed.algorithms)
+        table = summary_table
+        include_baseline = not parsed.no_baseline
+
+        def render(export_format: ExportFormat) -> str:
+            return render_table_for_format(
+                summary_table,
+                export_format,
+                include_baseline=include_baseline,
+                latex_options=latex_options,
+            )
 
     output_paths: dict[ExportFormat, Path | None] = {
         "markdown": parsed.markdown_output,

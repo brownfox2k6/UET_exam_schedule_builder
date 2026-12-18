@@ -6,6 +6,7 @@ dev = [
   "pytest",
   "ruff",
   "mypy",
+  "scipy",
 ]
 
 [tool.ruff]
@@ -43,6 +44,10 @@ disallow_untyped_defs = true
 [[tool.mypy.overrides]]
 module = "solvers.cetp_solvers"
 disable_error_code = ["override"]
+
+[[tool.mypy.overrides]]
+module = ["scipy", "scipy.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 import solvers
+from benchmarks.catalog import KEMPE_ABLATION_ALGORITHM_NAMES
 from benchmarks.cli import (
     BENCHMARK_PRESETS,
     _format_run_completion,
@@ -25,6 +26,7 @@ def test_named_presets_cover_all_required_configurations():
         "uet-242-2",
         "synthetic",
         "hybrid",
+        "kempe-ablation",
     }
 
     quick = get_benchmark_preset("quick")
@@ -50,6 +52,12 @@ def test_named_presets_cover_all_required_configurations():
     assert {"ACO", "ACO+LS", "ACO+TS", "ACO+SA", "ACO+LAHC", "ACO+GD"}.issubset(
         set(hybrid.default_algorithms)
     )
+
+    kempe_ablation = get_benchmark_preset("kempe-ablation")
+    assert kempe_ablation.uet_datasets == ("UET_242_2",)
+    assert kempe_ablation.synthetic_tiers == ()
+    assert kempe_ablation.default_algorithms == KEMPE_ABLATION_ALGORITHM_NAMES
+    assert len(kempe_ablation.default_seeds) == 10
 
 
 def test_quick_preset_executes_and_writes_valid_jsonl(tmp_path: Path):
@@ -621,3 +629,39 @@ def test_cli_evaluation_defaults_match_cpp_evaluation_params():
 
     with pytest.raises(ValueError, match="must specify at least one algorithm name"):
         run_cli(["--algorithms", " , "])
+
+
+def test_kempe_ablation_preset_runs_filtered_pair_and_records_operator_weights(tmp_path: Path):
+    output_path = tmp_path / "kempe_ablation.jsonl"
+
+    records = run_cli(
+        [
+            "--preset",
+            "kempe-ablation",
+            "--algorithms",
+            "DSATUR+LS (no Kempe),DSATUR+LS (with Kempe)",
+            "--seeds",
+            "42",
+            "--time-limit",
+            "0.1",
+            "--skip-stage2",
+            "--output",
+            str(output_path),
+        ]
+    )
+
+    assert len(records) == 2
+    by_name = {record.algorithm["name"]: record for record in records}
+    no_kempe_params = by_name["DSATUR+LS (no Kempe)"].algorithm["improver"]["params"]
+    with_kempe_params = by_name["DSATUR+LS (with Kempe)"].algorithm["improver"]["params"]
+
+    assert (
+        no_kempe_params["weight_1_move"],
+        no_kempe_params["weight_2_swap"],
+        no_kempe_params["weight_kempe"],
+    ) == pytest.approx((0.5, 0.5, 0.0))
+    assert (
+        with_kempe_params["weight_1_move"],
+        with_kempe_params["weight_2_swap"],
+        with_kempe_params["weight_kempe"],
+    ) == pytest.approx((0.7, 0.15, 0.15))
