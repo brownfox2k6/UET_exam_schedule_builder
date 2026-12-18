@@ -936,7 +936,7 @@ def build_plots_argument_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Generate HLP sensitivity trade-off curves (Proximity Penalty vs. Stage-2 "
-            "feasibility %) from HLP sensitivity JSONL output instead of standard plots."
+            "feasibility %%) from HLP sensitivity JSONL output instead of standard plots."
         ),
     )
     return parser
