@@ -158,6 +158,15 @@ auto room_assignment_fields(const rooms::RoomAssignment& self, bool json_safe) -
   fields["unused_capacity"] = self.unused_capacity;
   fields["elapsed_seconds"] =
       json_safe ? finite_or_none(self.elapsed_seconds) : nb::cast(self.elapsed_seconds);
+  fields["non_empty_slot_count"] = self.non_empty_slot_count;
+  fields["optimal_slot_count"] = self.optimal_slot_count;
+  fields["feasible_slot_count"] = self.feasible_slot_count;
+  fields["max_slot_elapsed_seconds"] = json_safe ? finite_or_none(self.max_slot_elapsed_seconds)
+                                                 : nb::cast(self.max_slot_elapsed_seconds);
+  fields["total_objective_gap"] =
+      json_safe ? finite_or_none(self.total_objective_gap) : nb::cast(self.total_objective_gap);
+  fields["max_slot_relative_gap"] =
+      json_safe ? finite_or_none(self.max_slot_relative_gap) : nb::cast(self.max_slot_relative_gap);
   if (json_safe) {
     nb::list rooms_by_section;
     for (int section_index = 0; section_index < self.rooms_by_section.num_rows(); ++section_index) {
@@ -945,6 +954,14 @@ void bind_results(nb::module_& module) {
   room_assignment.def_ro("extra_locations", &rooms::RoomAssignment::extra_locations);
   room_assignment.def_ro("unused_capacity", &rooms::RoomAssignment::unused_capacity);
   room_assignment.def_ro("elapsed_seconds", &rooms::RoomAssignment::elapsed_seconds);
+  room_assignment.def_ro("non_empty_slot_count", &rooms::RoomAssignment::non_empty_slot_count);
+  room_assignment.def_ro("optimal_slot_count", &rooms::RoomAssignment::optimal_slot_count);
+  room_assignment.def_ro("feasible_slot_count", &rooms::RoomAssignment::feasible_slot_count);
+  room_assignment.def_ro(
+      "max_slot_elapsed_seconds", &rooms::RoomAssignment::max_slot_elapsed_seconds
+  );
+  room_assignment.def_ro("total_objective_gap", &rooms::RoomAssignment::total_objective_gap);
+  room_assignment.def_ro("max_slot_relative_gap", &rooms::RoomAssignment::max_slot_relative_gap);
   room_assignment.def(
       "rooms_for_section", &rooms::RoomAssignment::rooms_for_section, "section_id"_a
   );

@@ -119,6 +119,10 @@ class SummaryRow:
     stage_2_enabled: bool
     stage_2_feasible_runs: int
     stage_2_optimal_runs: int
+    stage_2_slot_optimal_rate_percent: float | None
+    stage_2_feasible_slot_count_mean: float | None
+    stage_2_total_objective_gap_mean: float | None
+    stage_2_max_slot_relative_gap_max: float | None
     room_count_mean: float | None
     room_count_gap_percent: float | None
     extra_campuses_mean: float | None
@@ -338,6 +342,13 @@ def _summarize_group(
     stage_2_enabled = False
     stage_2_feasible_runs = 0
     stage_2_optimal_runs = 0
+    stage_2_non_empty_slot_total = 0
+    stage_2_optimal_slot_total = 0
+    stage_2_feasible_slot_counts: list[float] = []
+    stage_2_total_objective_gaps: list[float] = []
+    stage_2_max_slot_relative_gaps: list[float] = []
+    has_missing_stage_2_slot_counts = False
+    has_missing_stage_2_gaps = False
 
     group_baseline: BaselineReference | None = None
     reference_record = group_records[0]
@@ -412,6 +423,26 @@ def _summarize_group(
                     extra_campuses.append(campus_splits)
                 if unused_seat_count is not None:
                     unused_capacities.append(unused_seat_count)
+                non_empty_slots = finite_float(stage_2.get("non_empty_slot_count"))
+                optimal_slots = finite_float(stage_2.get("optimal_slot_count"))
+                feasible_slots = finite_float(stage_2.get("feasible_slot_count"))
+                if (
+                    non_empty_slots is not None
+                    and optimal_slots is not None
+                    and feasible_slots is not None
+                ):
+                    stage_2_non_empty_slot_total += int(non_empty_slots)
+                    stage_2_optimal_slot_total += int(optimal_slots)
+                    stage_2_feasible_slot_counts.append(feasible_slots)
+                else:
+                    has_missing_stage_2_slot_counts = True
+                total_gap = finite_float(stage_2.get("total_objective_gap"))
+                max_relative_gap = finite_float(stage_2.get("max_slot_relative_gap"))
+                if total_gap is not None and max_relative_gap is not None:
+                    stage_2_total_objective_gaps.append(total_gap)
+                    stage_2_max_slot_relative_gaps.append(max_relative_gap)
+                else:
+                    has_missing_stage_2_gaps = True
 
     penalty_best = min(feasible_penalties) if feasible_penalties else None
     penalty_mean = _compute_mean(feasible_penalties)
@@ -445,6 +476,26 @@ def _summarize_group(
         proximity_penalty_median = None
         high_load_penalty_mean = None
         high_load_penalty_standard_deviation = None
+
+    if (
+        stage_2_feasible_runs > 0
+        and not has_missing_stage_2_slot_counts
+        and stage_2_non_empty_slot_total > 0
+    ):
+        stage_2_slot_optimal_rate_percent: float | None = (
+            100.0 * stage_2_optimal_slot_total / stage_2_non_empty_slot_total
+        )
+        stage_2_feasible_slot_count_mean: float | None = _compute_mean(stage_2_feasible_slot_counts)
+    else:
+        stage_2_slot_optimal_rate_percent = None
+        stage_2_feasible_slot_count_mean = None
+
+    if stage_2_feasible_runs > 0 and not has_missing_stage_2_gaps and stage_2_total_objective_gaps:
+        stage_2_total_objective_gap_mean: float | None = _compute_mean(stage_2_total_objective_gaps)
+        stage_2_max_slot_relative_gap_max: float | None = max(stage_2_max_slot_relative_gaps)
+    else:
+        stage_2_total_objective_gap_mean = None
+        stage_2_max_slot_relative_gap_max = None
 
     room_count_mean = _compute_mean(room_counts)
     extra_campuses_mean = _compute_mean(extra_campuses)
@@ -487,6 +538,10 @@ def _summarize_group(
         stage_2_enabled=stage_2_enabled,
         stage_2_feasible_runs=stage_2_feasible_runs,
         stage_2_optimal_runs=stage_2_optimal_runs,
+        stage_2_slot_optimal_rate_percent=stage_2_slot_optimal_rate_percent,
+        stage_2_feasible_slot_count_mean=stage_2_feasible_slot_count_mean,
+        stage_2_total_objective_gap_mean=stage_2_total_objective_gap_mean,
+        stage_2_max_slot_relative_gap_max=stage_2_max_slot_relative_gap_max,
         room_count_mean=room_count_mean,
         room_count_gap_percent=room_count_gap_percent,
         extra_campuses_mean=extra_campuses_mean,

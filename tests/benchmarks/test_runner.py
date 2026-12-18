@@ -173,6 +173,15 @@ def test_stage_1_only_and_two_stage_execution_with_jsonl_round_trip(tmp_path: Pa
     assert two_stage_record.stage_1["found"] is True
     assert two_stage_record.stage_2 is not None
     assert two_stage_record.stage_2["found"] is True
+    assert two_stage_record.stage_2["non_empty_slot_count"] > 0
+    assert (
+        two_stage_record.stage_2["optimal_slot_count"]
+        + two_stage_record.stage_2["feasible_slot_count"]
+        == two_stage_record.stage_2["non_empty_slot_count"]
+    )
+    assert two_stage_record.stage_2["max_slot_elapsed_seconds"] >= 0.0
+    assert two_stage_record.stage_2["total_objective_gap"] >= 0.0
+    assert two_stage_record.stage_2["max_slot_relative_gap"] >= 0.0
     assert two_stage_record.room_params is not None
     assert two_stage_record.room_params["num_workers"] == 1
     assert two_stage_record.algorithm["stage_1a_time_fraction"] == pytest.approx(0.5)

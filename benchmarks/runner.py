@@ -294,6 +294,37 @@ def _verify_feasible_stage_1(
         )
 
 
+def _verify_feasible_stage_2(
+    room_assignment: solvers.RoomAssignment | None,
+    *,
+    algorithm_name: str,
+    instance_name: str,
+    base_seed: int,
+) -> None:
+    if room_assignment is None or not room_assignment.found:
+        return
+    if (
+        room_assignment.optimal_slot_count + room_assignment.feasible_slot_count
+        != room_assignment.non_empty_slot_count
+    ):
+        raise RuntimeError(
+            f"Stage-2 slot optimality count invariant violated for instance={instance_name!r}, "
+            f"algorithm={algorithm_name!r}, seed={base_seed}: "
+            f"optimal ({room_assignment.optimal_slot_count}) + feasible "
+            f"({room_assignment.feasible_slot_count}) != non_empty "
+            f"({room_assignment.non_empty_slot_count})"
+        )
+    if room_assignment.status == solvers.RoomAssignmentStatus.OPTIMAL and (
+        room_assignment.feasible_slot_count != 0 or room_assignment.total_objective_gap != 0.0
+    ):
+        raise RuntimeError(
+            f"Stage-2 OPTIMAL telemetry invariant violated for instance={instance_name!r}, "
+            f"algorithm={algorithm_name!r}, seed={base_seed}: "
+            f"feasible_slot_count={room_assignment.feasible_slot_count}, "
+            f"total_objective_gap={room_assignment.total_objective_gap!r}"
+        )
+
+
 def _resolve_target_store(
     output_path: Path | None,
     store: BenchmarkStore | None,
@@ -329,6 +360,12 @@ def _execute_benchmark_run(
         instance.problem,
         slot_result,
         plan.evaluation_params,
+        algorithm_name=prepared.name,
+        instance_name=instance.name,
+        base_seed=base_seed,
+    )
+    _verify_feasible_stage_2(
+        room_assignment,
         algorithm_name=prepared.name,
         instance_name=instance.name,
         base_seed=base_seed,

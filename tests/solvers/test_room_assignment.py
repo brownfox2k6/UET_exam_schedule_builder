@@ -138,7 +138,10 @@ def test_reallocation_with_reduced_capacity_reports_infeasible():
     assert assignment.status == Status.OPTIMAL
     original_rooms = (assignment.rooms_for_section(0), assignment.rooms_for_section(1))
     assert_empty_assignment(assign_rooms_for(exams, [5, 4], [0, 0]), Status.INFEASIBLE)
-    assert (assignment.rooms_for_section(0), assignment.rooms_for_section(1)) == original_rooms
+    assert (
+        assignment.rooms_for_section(0),
+        assignment.rooms_for_section(1),
+    ) == original_rooms
 
 
 def test_room_allocation_preserves_a_nonzero_timetable_penalty():
@@ -1211,3 +1214,140 @@ def test_diagnose_room_assignment_rejects_structural_input_errors():
 
     with pytest.raises(ValueError, match="unfound RoomAssignment"):
         solvers.diagnose_room_assignment(problem, [0], infeasible_assignment)
+
+
+def test_room_assignment_telemetry_on_optimal_multi_slot_schedule():
+    rooms = [
+        solvers.Room("R0", 40, "XT"),
+        solvers.Room("R1", 30, "XT"),
+        solvers.Room("R2", 50, "HL"),
+    ]
+    # Three timestamps exist, but exams occupy only slots 0 and 2 (slot 1 stays empty).
+    slot_timestamps = [0, 86400, 172800]
+    exams = [
+        solvers.Exam(
+            "E0",
+            3,
+            [
+                solvers.ExamSection(
+                    "E0_S0",
+                    [f"A{student_index}" for student_index in range(35)],
+                    ["R0", "R1", "R2"],
+                )
+            ],
+            slot_timestamps,
+        ),
+        solvers.Exam(
+            "E1",
+            3,
+            [
+                solvers.ExamSection(
+                    "E1_S0",
+                    [f"B{student_index}" for student_index in range(25)],
+                    ["R0", "R1", "R2"],
+                )
+            ],
+            slot_timestamps,
+        ),
+    ]
+    problem = solvers.ProblemData(exams, rooms)
+    params = solvers.RoomAssignmentParams()
+    assert params.slot_time_limit == pytest.approx(15.0)
+
+    assignment = solvers.assign_rooms(problem, [0, 2], params, base_seed=42)
+    assert assignment.found
+    assert assignment.status == Status.OPTIMAL
+    assert assignment.non_empty_slot_count == 2
+    assert assignment.optimal_slot_count == 2
+    assert assignment.feasible_slot_count == 0
+    assert (
+        assignment.optimal_slot_count + assignment.feasible_slot_count
+        == assignment.non_empty_slot_count
+    )
+    assert assignment.max_slot_elapsed_seconds >= 0.0
+    assert assignment.total_objective_gap == 0.0
+    assert assignment.max_slot_relative_gap == 0.0
+
+    payload = assignment.to_dict()
+    assert payload["non_empty_slot_count"] == 2
+    assert payload["optimal_slot_count"] == 2
+    assert payload["feasible_slot_count"] == 0
+    assert payload["max_slot_elapsed_seconds"] == pytest.approx(assignment.max_slot_elapsed_seconds)
+    assert payload["total_objective_gap"] == 0.0
+    assert payload["max_slot_relative_gap"] == 0.0
+
+
+def test_room_assignment_telemetry_on_time_capped_feasible_solve():
+    # Slot 0 is a symmetric single-campus bin-packing problem (36 rooms, 12 exams of 71..83
+    # students): feasible solutions are found quickly, while proving global optimality over
+    # room count + exact unused seats takes much longer. Slot 1 is trivial and proves OPTIMAL.
+    capacities = [29, 31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 42]
+    rooms = [
+        solvers.Room(f"R{index}", capacities[index % len(capacities)], "XT") for index in range(36)
+    ]
+    all_room_codes = [room.code for room in rooms]
+    student_counts = [71, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83]
+    exams = [
+        solvers.Exam(
+            f"HARD_{exam_index}",
+            3,
+            [
+                solvers.ExamSection(
+                    f"HARD_{exam_index}_S0",
+                    [f"H{exam_index}_A{student_index}" for student_index in range(count)],
+                    all_room_codes,
+                )
+            ],
+            [TIMESTAMPS[0], TIMESTAMPS[1]],
+        )
+        for exam_index, count in enumerate(student_counts)
+    ]
+    exams.append(
+        solvers.Exam(
+            "EASY",
+            3,
+            [
+                solvers.ExamSection(
+                    "EASY_S0",
+                    [f"Z{student_index}" for student_index in range(20)],
+                    ["R0"],
+                )
+            ],
+            [TIMESTAMPS[0], TIMESTAMPS[1]],
+        )
+    )
+    problem = solvers.ProblemData(exams, rooms)
+    schedule = [0] * len(student_counts) + [1]
+
+    feasible_assignment = None
+    for time_limit in (0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1.0):
+        params = solvers.RoomAssignmentParams(slot_time_limit=time_limit, num_workers=1)
+        candidate = solvers.assign_rooms(problem, schedule, params, base_seed=42)
+        if candidate.status == Status.FEASIBLE:
+            feasible_assignment = candidate
+            break
+
+    assert feasible_assignment is not None, "Expected a time-capped FEASIBLE CP-SAT solve"
+    assert feasible_assignment.found
+    assert feasible_assignment.non_empty_slot_count == 2
+    assert feasible_assignment.feasible_slot_count >= 1
+    assert (
+        feasible_assignment.optimal_slot_count + feasible_assignment.feasible_slot_count
+        == feasible_assignment.non_empty_slot_count
+    )
+    assert feasible_assignment.max_slot_elapsed_seconds > 0.0
+    assert feasible_assignment.total_objective_gap >= 0.0
+    assert feasible_assignment.max_slot_relative_gap >= 0.0
+
+    payload = feasible_assignment.to_dict()
+    assert payload["status"] == "FEASIBLE"
+    assert payload["non_empty_slot_count"] == 2
+    assert payload["optimal_slot_count"] == feasible_assignment.optimal_slot_count
+    assert payload["feasible_slot_count"] == feasible_assignment.feasible_slot_count
+    assert payload["max_slot_elapsed_seconds"] == pytest.approx(
+        feasible_assignment.max_slot_elapsed_seconds
+    )
+    assert payload["total_objective_gap"] == pytest.approx(feasible_assignment.total_objective_gap)
+    assert payload["max_slot_relative_gap"] == pytest.approx(
+        feasible_assignment.max_slot_relative_gap
+    )

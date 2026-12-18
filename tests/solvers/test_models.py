@@ -79,7 +79,7 @@ def test_solver_param_defaults_and_public_exports():
         local_search_params.max_improvements,
         local_search_params.patience,
     ) == (0.7, 0.15, 0.15, 10, 100)
-    assert (room_params.slot_time_limit, room_params.num_workers) == (5.0, 1)
+    assert (room_params.slot_time_limit, room_params.num_workers) == (15.0, 1)
     assert budget.time_limit is None
     assert not hasattr(solvers, "Hyperparams")
     assert set(solvers.__all__) >= {

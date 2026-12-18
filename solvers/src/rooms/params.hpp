@@ -25,7 +25,7 @@ private:
   // NOLINTBEGIN(*-magic-numbers)
 
   // Time limit (in seconds) for solving each independent time slot.
-  double slot_time_limit_ = 5.0;
+  double slot_time_limit_ = 15.0;
   int num_workers_ = 1;
 
   // NOLINTEND(*-magic-numbers)

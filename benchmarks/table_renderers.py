@@ -80,6 +80,12 @@ def _display_columns(has_series_labels: bool) -> tuple[_ColumnDefinition, ...]:
             _ColumnDefinition(header="Gap (%)", latex_header=r"Gap (\%)", alignment="right"),
             _ColumnDefinition(header="S2 Feas", latex_header="S2 Feas", alignment="right"),
             _ColumnDefinition(header="S2 Opt", latex_header="S2 Opt", alignment="right"),
+            _ColumnDefinition(
+                header="S2 Slot Opt (%)",
+                latex_header=r"S2 Slot Opt (\%)",
+                alignment="right",
+            ),
+            _ColumnDefinition(header="S2 Gap", latex_header="S2 Gap", alignment="right"),
             _ColumnDefinition(header="Rooms", latex_header="Rooms", alignment="right"),
             _ColumnDefinition(
                 header="Extra Campuses", latex_header="Extra Campuses", alignment="right"
@@ -216,6 +222,8 @@ def _format_display_groups(
                     baseline_gap_text,
                     wrap_text(_format_baseline_stage_2_feasibility(baseline, missing)),
                     missing,
+                    missing,
+                    missing,
                     str(baseline.room_count) if baseline.room_count is not None else missing,
                     (
                         str(baseline.extra_campuses)
@@ -255,6 +263,19 @@ def _format_display_groups(
             stage_2_optimal_text = (
                 f"{row.stage_2_optimal_runs}/{row.total_runs}" if row.stage_2_enabled else missing
             )
+            if row.stage_2_enabled and row.stage_2_slot_optimal_rate_percent is not None:
+                stage_2_slot_optimal_text = (
+                    rf"{row.stage_2_slot_optimal_rate_percent:.1f}\%"
+                    if latex
+                    else f"{row.stage_2_slot_optimal_rate_percent:.1f}%"
+                )
+            else:
+                stage_2_slot_optimal_text = missing
+            stage_2_gap_text = (
+                format_optional_float(row.stage_2_total_objective_gap_mean, 2, missing)
+                if row.stage_2_enabled
+                else missing
+            )
             stage_2_time_text = (
                 format_optional_float(row.stage_2_time_mean, 2, missing)
                 if row.stage_2_enabled
@@ -279,6 +300,8 @@ def _format_display_groups(
                     format_signed_percent(row.mean_gap_percent, latex=latex, missing=missing),
                     stage_2_feasible_text,
                     stage_2_optimal_text,
+                    stage_2_slot_optimal_text,
+                    stage_2_gap_text,
                     _format_metric_with_gap(
                         row.room_count_mean,
                         1,
@@ -413,6 +436,10 @@ def render_csv_table(
         "stage_2_feasible_rate",
         "stage_2_optimal_runs",
         "stage_2_optimal_rate",
+        "stage_2_slot_optimal_rate_percent",
+        "stage_2_feasible_slot_count_mean",
+        "stage_2_total_objective_gap_mean",
+        "stage_2_max_slot_relative_gap_max",
         "room_count_mean",
         "room_count_gap_percent",
         "extra_campuses_mean",
@@ -469,6 +496,10 @@ def render_csv_table(
                     baseline_stage_2_rate,
                     "",
                     "",
+                    "",
+                    "",
+                    "",
+                    "",
                     _csv_integer(baseline.room_count),
                     _csv_baseline_gap(baseline.room_count),
                     _csv_integer(baseline.extra_campuses),
@@ -517,6 +548,14 @@ def render_csv_table(
                     stage_2_feasible_rate,
                     str(row.stage_2_optimal_runs) if row.stage_2_enabled else "",
                     stage_2_optimal_rate,
+                    _csv_float(row.stage_2_slot_optimal_rate_percent)
+                    if row.stage_2_enabled
+                    else "",
+                    _csv_float(row.stage_2_feasible_slot_count_mean) if row.stage_2_enabled else "",
+                    _csv_float(row.stage_2_total_objective_gap_mean) if row.stage_2_enabled else "",
+                    _csv_float(row.stage_2_max_slot_relative_gap_max)
+                    if row.stage_2_enabled
+                    else "",
                     _csv_float(row.room_count_mean),
                     _csv_float(row.room_count_gap_percent),
                     _csv_float(row.extra_campuses_mean),

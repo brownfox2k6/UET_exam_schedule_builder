@@ -46,6 +46,12 @@ def _make_record(
     extra_locations: int = 0,
     unused_capacity: int = 25,
     stage_2_time: float = 0.2,
+    non_empty_slot_count: int | None = None,
+    optimal_slot_count: int | None = None,
+    feasible_slot_count: int | None = None,
+    max_slot_elapsed_seconds: float | None = None,
+    total_objective_gap: float | None = None,
+    max_slot_relative_gap: float | None = None,
     baseline: dict[str, Any] | None = None,
     evaluation_params: dict[str, Any] | None = None,
 ) -> BenchmarkRecord:
@@ -62,6 +68,17 @@ def _make_record(
             "elapsed_seconds": stage_2_time,
             "rooms_by_section": [[0]],
         }
+        optional_telemetry: dict[str, int | float | None] = {
+            "non_empty_slot_count": non_empty_slot_count,
+            "optimal_slot_count": optimal_slot_count,
+            "feasible_slot_count": feasible_slot_count,
+            "max_slot_elapsed_seconds": max_slot_elapsed_seconds,
+            "total_objective_gap": total_objective_gap,
+            "max_slot_relative_gap": max_slot_relative_gap,
+        }
+        stage_2_payload.update(
+            {key: value for key, value in optional_telemetry.items() if value is not None}
+        )
     else:
         stage_2_payload = {
             "found": False,
@@ -535,7 +552,7 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     markdown = render_markdown_table(table)
     markdown_lines = markdown.splitlines()
     markdown_alignments = [cell.strip() for cell in markdown_lines[1].strip("|").split("|")]
-    assert markdown_alignments == [":---", ":---"] + ["---:"] * 14
+    assert markdown_alignments == [":---", ":---"] + ["---:"] * 16
     assert "Official UET" in markdown
     assert "| DSATUR+TS |" in markdown
     assert "**200.00**" in markdown
@@ -573,7 +590,7 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     csv_no_baseline = render_csv_table(table, include_baseline=False)
     assert len(list(csv.DictReader(io.StringIO(csv_no_baseline)))) == 2
 
-    # LaTeX booktabs output and matching alignment spec (`ll` + 14 `r`s)
+    # LaTeX booktabs output and matching alignment spec (`ll` + 16 `r`s)
     latex = render_latex_table(
         table,
         options=LatexTableOptions(
@@ -581,7 +598,7 @@ def test_exporters_markdown_csv_and_latex_booktabs():
             label="tab:uet_242_1",
         ),
     )
-    assert r"\begin{tabular}{llrrrrrrrrrrrrrr}" in latex
+    assert r"\begin{tabular}{llrrrrrrrrrrrrrrrr}" in latex
     assert r"\toprule" in latex
     assert r"\midrule" in latex
     assert r"\bottomrule" in latex
@@ -672,14 +689,14 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     labeled_alignments = [
         cell.strip() for cell in labeled_markdown.splitlines()[1].strip("|").split("|")
     ]
-    assert labeled_alignments == [":---", ":---", ":---"] + ["---:"] * 14
+    assert labeled_alignments == [":---", ":---", ":---"] + ["---:"] * 16
     assert "| Series |" in labeled_markdown
     assert "| f=0.2 |" in labeled_markdown
     assert "| f=0.5 |" in labeled_markdown
     assert "Official UET" in labeled_markdown
     labeled_latex = render_latex_table(labeled_table)
     assert "Series" in labeled_latex
-    assert r"\begin{tabular}{lllrrrrrrrrrrrrrr}" in labeled_latex
+    assert r"\begin{tabular}{lllrrrrrrrrrrrrrrrr}" in labeled_latex
 
 
 def test_tables_cli_exports_files_filters_algorithms_and_runs_as_module(
@@ -842,3 +859,93 @@ def test_benchmarks_package_lazy_exports_stay_in_sync():
         if module_path in solver_free_modules:
             assert getattr(benchmarks, export_name) is not None
     assert set(benchmarks.__all__).issubset(set(dir(benchmarks)))
+
+
+def test_stage_2_slot_telemetry_aggregation_and_legacy_fallback():
+    records = [
+        _make_record(
+            instance_name="UET_242_2",
+            algorithm_name="DSATUR+SA",
+            base_seed=42,
+            stage_1_penalty=200.0,
+            run_stage_2=True,
+            stage_2_found=True,
+            stage_2_status="OPTIMAL",
+            room_count=700,
+            extra_locations=5,
+            unused_capacity=120,
+            non_empty_slot_count=40,
+            optimal_slot_count=40,
+            feasible_slot_count=0,
+            max_slot_elapsed_seconds=1.2,
+            total_objective_gap=0.0,
+            max_slot_relative_gap=0.0,
+        ),
+        _make_record(
+            instance_name="UET_242_2",
+            algorithm_name="DSATUR+SA",
+            base_seed=43,
+            stage_1_penalty=202.0,
+            run_stage_2=True,
+            stage_2_found=True,
+            stage_2_status="FEASIBLE",
+            room_count=702,
+            extra_locations=6,
+            unused_capacity=130,
+            non_empty_slot_count=40,
+            optimal_slot_count=36,
+            feasible_slot_count=4,
+            max_slot_elapsed_seconds=15.0,
+            total_objective_gap=24.0,
+            max_slot_relative_gap=0.025,
+        ),
+    ]
+    table = aggregate_benchmark_records(records)
+    row = table.rows[0]
+    assert row.stage_2_optimal_runs == 1
+    assert row.stage_2_slot_optimal_rate_percent == pytest.approx(95.0)
+    assert row.stage_2_feasible_slot_count_mean == pytest.approx(2.0)
+    assert row.stage_2_total_objective_gap_mean == pytest.approx(12.0)
+    assert row.stage_2_max_slot_relative_gap_max == pytest.approx(0.025)
+
+    markdown = render_markdown_table(table)
+    assert "S2 Slot Opt (%)" in markdown
+    assert "S2 Gap" in markdown
+    assert "95.0%" in markdown
+    assert "12.00" in markdown
+
+    latex = render_latex_table(table)
+    assert r"S2 Slot Opt (\%)" in latex
+    assert "S2 Gap" in latex
+    assert r"95.0\%" in latex
+    assert "12.00" in latex
+
+    csv_rows = list(csv.DictReader(io.StringIO(render_csv_table(table))))
+    assert len(csv_rows) == 1
+    assert float(csv_rows[0]["stage_2_slot_optimal_rate_percent"]) == pytest.approx(95.0)
+    assert float(csv_rows[0]["stage_2_feasible_slot_count_mean"]) == pytest.approx(2.0)
+    assert float(csv_rows[0]["stage_2_total_objective_gap_mean"]) == pytest.approx(12.0)
+    assert float(csv_rows[0]["stage_2_max_slot_relative_gap_max"]) == pytest.approx(0.025)
+
+    # Legacy records without per-slot telemetry gracefully render missing cells.
+    legacy_table = aggregate_benchmark_records(
+        [
+            _make_record(
+                instance_name="UET_242_2",
+                algorithm_name="DSATUR",
+                base_seed=42,
+                stage_1_penalty=210.0,
+                run_stage_2=True,
+                stage_2_found=True,
+                room_count=705,
+            )
+        ]
+    )
+    legacy_row = legacy_table.rows[0]
+    assert legacy_row.stage_2_slot_optimal_rate_percent is None
+    assert legacy_row.stage_2_feasible_slot_count_mean is None
+    assert legacy_row.stage_2_total_objective_gap_mean is None
+    assert legacy_row.stage_2_max_slot_relative_gap_max is None
+    legacy_csv = list(csv.DictReader(io.StringIO(render_csv_table(legacy_table))))[0]
+    assert legacy_csv["stage_2_slot_optimal_rate_percent"] == ""
+    assert legacy_csv["stage_2_total_objective_gap_mean"] == ""

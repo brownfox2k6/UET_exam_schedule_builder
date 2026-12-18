@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <utility>
 
@@ -47,8 +48,16 @@ struct LocationIndicator {
 
 // Result of optimizing room assignment for a single independent time slot, carrying explicit
 // global exam-section IDs paired 1-to-1 with `rooms_by_section` rows.
+struct SlotSolveMetrics {
+  double elapsed_seconds = 0.0;
+  double objective_gap = 0.0;
+  double relative_gap = 0.0;
+};
+
 struct SlotSolution {
+  bool solved = false;
   RoomAssignmentStatus status = RoomAssignmentStatus::OPTIMAL;
+  SlotSolveMetrics metrics{};
   Vector<int> section_ids{};            // NOLINT(readability-redundant-member-init)
   JaggedArray<int> rooms_by_section{};  // NOLINT(readability-redundant-member-init)
 };
@@ -95,10 +104,21 @@ public:
 
     assert(response.status() != sat::CpSolverStatus::MODEL_INVALID);
     const RoomAssignmentStatus status = map_solver_status(response.status());
+    SlotSolveMetrics metrics{.elapsed_seconds = std::max(0.0, response.wall_time())};
     if (!is_found(status)) {
-      return {.status = status};
+      return {
+          .solved = true,
+          .status = status,
+          .metrics = metrics,
+      };
     }
-    return extract_solution(response, status);
+    if (status == RoomAssignmentStatus::FEASIBLE) {
+      const double objective_value = response.objective_value();
+      const double best_bound = response.best_objective_bound();
+      metrics.objective_gap = std::abs(objective_value - best_bound);
+      metrics.relative_gap = metrics.objective_gap / std::max(1.0, std::abs(objective_value));
+    }
+    return extract_solution(response, status, metrics);
   }
 
 private:
@@ -257,10 +277,13 @@ private:
   // section IDs alongside each row.
   [[nodiscard]] auto extract_solution(
       const sat::CpSolverResponse& response,
-      RoomAssignmentStatus status
+      RoomAssignmentStatus status,
+      SlotSolveMetrics metrics
   ) const -> SlotSolution {
     SlotSolution solution;
+    solution.solved = true;
     solution.status = status;
+    solution.metrics = metrics;
     // Each room can be opened at most once per slot, bounding total assigned room entries.
     solution.rooms_by_section.reserve_num_elements(
         std::min(problem_.num_rooms, room_choices_.size())
@@ -325,15 +348,52 @@ private:
 [[nodiscard]] auto assemble_result(
     const ProblemData& problem,
     Span<const int> schedule,
+    const JaggedArray<int>& exams_by_slot,
     const Vector<SlotSolution>& slot_solutions
 ) -> RoomAssignment {
   auto overall_status = RoomAssignmentStatus::OPTIMAL;
+  int non_empty_slot_count = 0;
+  int optimal_slot_count = 0;
+  int feasible_slot_count = 0;
+  double max_slot_elapsed_seconds = 0.0;
+  double total_objective_gap = 0.0;
+  double max_slot_relative_gap = 0.0;
+
   for (int slot : problem.slots()) {
-    overall_status = std::max(overall_status, slot_solutions[slot].status);
+    if (!exams_by_slot[slot].empty()) {
+      ++non_empty_slot_count;
+    }
+    const SlotSolution& solution = slot_solutions[slot];
+    if (!solution.solved) {
+      continue;
+    }
+    overall_status = std::max(overall_status, solution.status);
+    max_slot_elapsed_seconds = std::max(max_slot_elapsed_seconds, solution.metrics.elapsed_seconds);
+    if (solution.status == RoomAssignmentStatus::OPTIMAL) {
+      ++optimal_slot_count;
+    } else if (solution.status == RoomAssignmentStatus::FEASIBLE) {
+      ++feasible_slot_count;
+      total_objective_gap += solution.metrics.objective_gap;
+      max_slot_relative_gap = std::max(max_slot_relative_gap, solution.metrics.relative_gap);
+    }
   }
   if (!is_found(overall_status)) {
-    return {.status = overall_status};
+    return {
+        .status = overall_status,
+        .non_empty_slot_count = non_empty_slot_count,
+        .optimal_slot_count = optimal_slot_count,
+        .feasible_slot_count = feasible_slot_count,
+        .max_slot_elapsed_seconds = max_slot_elapsed_seconds,
+        .total_objective_gap = total_objective_gap,
+        .max_slot_relative_gap = max_slot_relative_gap,
+    };
   }
+
+  assert(optimal_slot_count + feasible_slot_count == non_empty_slot_count);
+  assert(
+      overall_status != RoomAssignmentStatus::OPTIMAL
+      || (feasible_slot_count == 0 && total_objective_gap == 0.0)
+  );
 
   Vector<Span<const int>> rooms_by_section_spans(problem.num_sections);
   int total_rooms = 0;
@@ -364,6 +424,12 @@ private:
       .rooms_by_section = std::move(rooms_by_section),
       .extra_locations = diagnostics.extra_locations,
       .unused_capacity = diagnostics.unused_capacity,
+      .non_empty_slot_count = non_empty_slot_count,
+      .optimal_slot_count = optimal_slot_count,
+      .feasible_slot_count = feasible_slot_count,
+      .max_slot_elapsed_seconds = max_slot_elapsed_seconds,
+      .total_objective_gap = total_objective_gap,
+      .max_slot_relative_gap = max_slot_relative_gap,
   };
 }
 
@@ -400,7 +466,7 @@ auto assign_rooms(
     }
   }
 
-  RoomAssignment assignment = assemble_result(problem, schedule, slot_solutions);
+  RoomAssignment assignment = assemble_result(problem, schedule, exams_by_slot, slot_solutions);
   assignment.elapsed_seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count();
   return assignment;

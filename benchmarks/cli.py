@@ -208,6 +208,7 @@ def _load_preset_instances(
 def build_argument_parser() -> argparse.ArgumentParser:
     """Create the argument parser for the CETP benchmark CLI."""
     default_evaluation = solvers.EvaluationParams()
+    default_room_params = solvers.RoomAssignmentParams()
     parser = argparse.ArgumentParser(
         prog="python -m benchmarks",
         description="Run CETP benchmark presets with filter flags and safe --resume support.",
@@ -272,6 +273,15 @@ def build_argument_parser() -> argparse.ArgumentParser:
             "Utilization ratio in [0.0, 1.0) above which a (slot, pool) incurs soft high-load "
             f"penalty when --high-load-weight > 0 "
             f"(default: {default_evaluation.high_load_threshold:g})."
+        ),
+    )
+    parser.add_argument(
+        "--slot-time-limit",
+        type=float,
+        default=default_room_params.slot_time_limit,
+        help=(
+            "Per-slot Stage-2 CP-SAT wall-clock time limit in seconds "
+            f"(default: {default_room_params.slot_time_limit:g})."
         ),
     )
     parser.add_argument(
@@ -417,10 +427,16 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
         high_load_penalty_weight=parsed.high_load_weight,
         high_load_threshold=parsed.high_load_threshold,
     )
+    room_params = (
+        solvers.RoomAssignmentParams(slot_time_limit=float(parsed.slot_time_limit))
+        if run_stage_2
+        else None
+    )
     run_config = BenchmarkRunConfig(
         stage_1_time_limit=float(stage_1_time_limit),
         run_stage_2=run_stage_2,
         evaluation_params=evaluation_params,
+        room_params=room_params,
         enforce_single_thread=True,
     )
     baseline_evaluation_params = (

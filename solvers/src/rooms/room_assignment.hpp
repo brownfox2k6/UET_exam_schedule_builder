@@ -27,6 +27,12 @@ struct RoomAssignment {
   int64_t extra_locations{};
   int64_t unused_capacity{};
   double elapsed_seconds = 0.0;
+  int non_empty_slot_count = 0;
+  int optimal_slot_count = 0;
+  int feasible_slot_count = 0;
+  double max_slot_elapsed_seconds = 0.0;
+  double total_objective_gap = 0.0;
+  double max_slot_relative_gap = 0.0;
   // NOLINTEND(*-non-private-*)
 
   [[nodiscard]] auto found() const noexcept -> bool { return is_found(status); }

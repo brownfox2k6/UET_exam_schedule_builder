@@ -666,3 +666,52 @@ def test_kempe_ablation_preset_runs_filtered_pair_and_records_operator_weights(t
         with_kempe_params["weight_2_swap"],
         with_kempe_params["weight_kempe"],
     ) == pytest.approx((0.7, 0.15, 0.15))
+
+
+def test_cli_slot_time_limit_defaults_to_15s_and_supports_override(tmp_path: Path):
+    parser = build_argument_parser()
+    defaults = parser.parse_args([])
+    assert defaults.slot_time_limit == pytest.approx(15.0)
+
+    output_path = tmp_path / "slot_limit.jsonl"
+    records = run_cli(
+        [
+            "--preset",
+            "quick",
+            "--algorithms",
+            "DSATUR",
+            "--seeds",
+            "42",
+            "--time-limit",
+            "0.2",
+            "--slot-time-limit",
+            "3.5",
+            "--output",
+            str(output_path),
+        ]
+    )
+    assert len(records) == 1
+    assert records[0].room_params is not None
+    assert records[0].room_params["slot_time_limit"] == pytest.approx(3.5)
+    assert records[0].stage_2 is not None
+    assert "non_empty_slot_count" in records[0].stage_2
+    assert "total_objective_gap" in records[0].stage_2
+
+    with pytest.raises(ValueError, match="slot_time_limit"):
+        run_cli(
+            [
+                "--preset",
+                "quick",
+                "--algorithms",
+                "DSATUR",
+                "--seeds",
+                "42,43",
+                "--time-limit",
+                "0.2",
+                "--slot-time-limit",
+                "7.0",
+                "--output",
+                str(output_path),
+                "--resume",
+            ]
+        )
