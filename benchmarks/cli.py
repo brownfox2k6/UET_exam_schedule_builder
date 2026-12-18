@@ -204,7 +204,8 @@ def build_argument_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Subset of algorithm names to run (space- or comma-separated), "
-            f"e.g. DSATUR,DSATUR+TS. Available: {', '.join(STANDARD_ALGORITHM_NAMES)}."
+            f"e.g. DSATUR,DSATUR+TS. Standard presets: {', '.join(STANDARD_ALGORITHM_NAMES)}. "
+            f"kempe-ablation preset: {', '.join(KEMPE_ABLATION_ALGORITHM_NAMES)}."
         ),
     )
     parser.add_argument(

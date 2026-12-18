@@ -7,13 +7,17 @@
 
 namespace cetp::slots {
 
+inline constexpr double DEFAULT_MOVE_WEIGHT_1_MOVE = 0.7;
+inline constexpr double DEFAULT_MOVE_WEIGHT_2_SWAP = 0.15;
+inline constexpr double DEFAULT_MOVE_WEIGHT_KEMPE = 0.15;
+
 /** Normalized simplex weights for 1-move, 2-swap, and Kempe-chain neighborhood sampling. */
 struct MoveProbabilities {
-  // NOLINTBEGIN(*-non-private-*, *-magic-numbers)
-  double weight_1_move = 0.7;
-  double weight_2_swap = 0.15;
-  double weight_kempe = 0.15;
-  // NOLINTEND(*-non-private-*, *-magic-numbers)
+  // NOLINTBEGIN(*-non-private-*)
+  double weight_1_move = DEFAULT_MOVE_WEIGHT_1_MOVE;
+  double weight_2_swap = DEFAULT_MOVE_WEIGHT_2_SWAP;
+  double weight_kempe = DEFAULT_MOVE_WEIGHT_KEMPE;
+  // NOLINTEND(*-non-private-*)
 
   void set(MoveProbabilities candidate, std::string_view owner_label) {
     if (!std::isfinite(candidate.weight_1_move) || !std::isfinite(candidate.weight_2_swap)

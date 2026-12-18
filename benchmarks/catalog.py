@@ -268,40 +268,20 @@ def build_kempe_ablation_algorithms(*, time_budgeted: bool = True) -> tuple[Algo
 
     configs: list[AlgorithmConfig] = []
     for definition in _KEMPE_ABLATION_DEFINITIONS:
-        weight_1_move, weight_2_swap, weight_kempe = definition.weights
-        improver: solvers.SlotImproverConfig
+        improver: solvers.LocalSearch | solvers.SimulatedAnnealing
         if definition.base_algorithm == "DSATUR+LS":
             improver = (
-                solvers.LocalSearch(
-                    weight_1_move=weight_1_move,
-                    weight_2_swap=weight_2_swap,
-                    weight_kempe=weight_kempe,
-                    max_improvements=None,
-                    patience=None,
-                )
+                solvers.LocalSearch(max_improvements=None, patience=None)
                 if time_budgeted
-                else solvers.LocalSearch(
-                    weight_1_move=weight_1_move,
-                    weight_2_swap=weight_2_swap,
-                    weight_kempe=weight_kempe,
-                )
+                else solvers.LocalSearch()
             )
         else:
             improver = (
-                solvers.SimulatedAnnealing(
-                    weight_1_move=weight_1_move,
-                    weight_2_swap=weight_2_swap,
-                    weight_kempe=weight_kempe,
-                    num_iterations=None,
-                    cooling_rate=None,
-                )
+                solvers.SimulatedAnnealing(num_iterations=None, cooling_rate=None)
                 if time_budgeted
-                else solvers.SimulatedAnnealing(
-                    weight_1_move=weight_1_move,
-                    weight_2_swap=weight_2_swap,
-                    weight_kempe=weight_kempe,
-                )
+                else solvers.SimulatedAnnealing()
             )
+        improver.set_move_weights(*definition.weights)
         configs.append(
             AlgorithmConfig(
                 name=definition.name,

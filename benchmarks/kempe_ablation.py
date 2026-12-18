@@ -14,12 +14,28 @@ from scipy.stats import wilcoxon
 from benchmarks.store import BenchmarkRecord
 from benchmarks.table_renderers import ExportFormat, LatexTableOptions, escape_latex
 
-_ZERO_DIFF_TOLERANCE = 1e-12
+_ZERO_DIFFERENCE_TOLERANCE = 1e-12
 _DEFAULT_ALPHA = 0.05
 
-_KEMPE_PAIR_SPECS: tuple[tuple[str, str, str], ...] = (
-    ("DSATUR+LS", "DSATUR+LS (no Kempe)", "DSATUR+LS (with Kempe)"),
-    ("DSATUR+SA", "DSATUR+SA (no Kempe)", "DSATUR+SA (with Kempe)"),
+
+@dataclass(frozen=True, slots=True)
+class _KempePairSpecification:
+    base_algorithm: str
+    no_kempe_name: str
+    with_kempe_name: str
+
+
+_KEMPE_PAIR_SPECIFICATIONS: tuple[_KempePairSpecification, ...] = (
+    _KempePairSpecification(
+        base_algorithm="DSATUR+LS",
+        no_kempe_name="DSATUR+LS (no Kempe)",
+        with_kempe_name="DSATUR+LS (with Kempe)",
+    ),
+    _KempePairSpecification(
+        base_algorithm="DSATUR+SA",
+        no_kempe_name="DSATUR+SA (no Kempe)",
+        with_kempe_name="DSATUR+SA (with Kempe)",
+    ),
 )
 
 
@@ -77,7 +93,7 @@ def wilcoxon_signed_rank_test(
         if not (math.isfinite(baseline) and math.isfinite(treatment)):
             raise ValueError("Paired Wilcoxon test requires finite numeric observations")
         delta = treatment - baseline
-        if abs(delta) > _ZERO_DIFF_TOLERANCE:
+        if abs(delta) > _ZERO_DIFFERENCE_TOLERANCE:
             differences.append(delta)
 
     nonzero_count = len(differences)
@@ -146,11 +162,16 @@ def build_kempe_ablation_table(
 
     rows: list[KempeAblationRow] = []
     for instance_name in instance_names:
-        for base_algorithm, no_kempe_name, with_kempe_name in _KEMPE_PAIR_SPECS:
-            if selected_algorithms is not None and base_algorithm not in selected_algorithms:
+        for specification in _KEMPE_PAIR_SPECIFICATIONS:
+            if (
+                selected_algorithms is not None
+                and specification.base_algorithm not in selected_algorithms
+            ):
                 continue
-            no_kempe_map = penalties_by_key.get((instance_name, no_kempe_name), {})
-            with_kempe_map = penalties_by_key.get((instance_name, with_kempe_name), {})
+            no_kempe_map = penalties_by_key.get((instance_name, specification.no_kempe_name), {})
+            with_kempe_map = penalties_by_key.get(
+                (instance_name, specification.with_kempe_name), {}
+            )
             shared_seeds = sorted(set(no_kempe_map) & set(with_kempe_map))
             if not shared_seeds:
                 continue
@@ -169,13 +190,13 @@ def build_kempe_ablation_table(
             )
             delta_percent = (
                 ((with_kempe_mean - no_kempe_mean) / no_kempe_mean) * 100.0
-                if abs(no_kempe_mean) > _ZERO_DIFF_TOLERANCE
+                if abs(no_kempe_mean) > _ZERO_DIFFERENCE_TOLERANCE
                 else None
             )
             rows.append(
                 KempeAblationRow(
                     instance_name=instance_name,
-                    algorithm_name=base_algorithm,
+                    algorithm_name=specification.base_algorithm,
                     paired_seeds=len(shared_seeds),
                     no_kempe_mean=no_kempe_mean,
                     no_kempe_standard_deviation=no_kempe_standard_deviation,
@@ -311,9 +332,11 @@ def render_kempe_ablation_latex(
         ]
     )
     for row in table.rows:
-        p_text = _format_p_value(row.p_value)
-        p_cell = (
-            rf"\textbf{{{escape_latex(p_text)}}}" if row.is_significant else escape_latex(p_text)
+        p_value_text = _format_p_value(row.p_value)
+        p_value_cell = (
+            rf"\textbf{{{escape_latex(p_value_text)}}}"
+            if row.is_significant
+            else escape_latex(p_value_text)
         )
         cells = (
             escape_latex(row.instance_name),
@@ -323,7 +346,7 @@ def render_kempe_ablation_latex(
             rf"{row.with_kempe_mean:.2f} $\pm$ {row.with_kempe_standard_deviation:.2f}",
             _format_delta(row.delta_percent, latex=True),
             f"{row.wilcoxon_statistic:.1f}",
-            p_cell,
+            p_value_cell,
             "Yes" if row.is_significant else "No",
         )
         lines.append(" & ".join(cells) + r" \\")

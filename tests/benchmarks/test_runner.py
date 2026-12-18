@@ -1326,13 +1326,13 @@ def test_build_and_select_kempe_ablation_algorithms():
     assert len(algorithms) == 4
 
     by_name = {algorithm.name: algorithm for algorithm in algorithms}
-    expected_specs = [
+    expected_specifications = [
         ("DSATUR+LS (no Kempe)", solvers.LocalSearch, KEMPE_ABLATION_NO_KEMPE_WEIGHTS),
         ("DSATUR+LS (with Kempe)", solvers.LocalSearch, KEMPE_ABLATION_WITH_KEMPE_WEIGHTS),
         ("DSATUR+SA (no Kempe)", solvers.SimulatedAnnealing, KEMPE_ABLATION_NO_KEMPE_WEIGHTS),
         ("DSATUR+SA (with Kempe)", solvers.SimulatedAnnealing, KEMPE_ABLATION_WITH_KEMPE_WEIGHTS),
     ]
-    for name, improver_type, expected_weights in expected_specs:
+    for name, improver_type, expected_weights in expected_specifications:
         algorithm = by_name[name]
         assert isinstance(algorithm.constructor, solvers.DsaturConstruction)
         assert algorithm.improver is not None
