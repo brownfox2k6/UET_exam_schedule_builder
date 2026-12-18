@@ -268,6 +268,16 @@ def test_aggregate_benchmark_records_math_canonical_order_and_best_highlighting(
     assert tabu_row.unused_capacity_mean == pytest.approx(14.0)
     assert tabu_row.stage_1_time_mean == pytest.approx(2.0)
     assert tabu_row.stage_2_time_mean == pytest.approx(0.4)
+    assert dsatur_row.mean_gap_percent == pytest.approx(0.0)
+    assert dsatur_row.best_gap_percent == pytest.approx(0.0)
+    assert dsatur_row.room_count_gap_percent == pytest.approx(0.0)
+    assert dsatur_row.extra_campuses_gap_percent is None
+    assert dsatur_row.unused_capacity_gap_percent == pytest.approx(0.0)
+    assert tabu_row.mean_gap_percent == pytest.approx((110.0 - 140.0) / 140.0 * 100.0)
+    assert tabu_row.best_gap_percent == pytest.approx((100.0 - 140.0) / 140.0 * 100.0)
+    assert tabu_row.room_count_gap_percent == pytest.approx(((31.0 / 3.0) - 12.0) / 12.0 * 100.0)
+    assert tabu_row.extra_campuses_gap_percent is None
+    assert tabu_row.unused_capacity_gap_percent == pytest.approx((14.0 - 20.0) / 20.0 * 100.0)
     assert tabu_row.is_best_penalty is True
     assert tabu_row.is_best_mean is True
 
@@ -434,9 +444,19 @@ def test_labeled_ablation_uses_matching_objective_baseline_and_highlights_per_ob
     high_load_store.append(
         _make_record(
             instance_name="UET_242_2",
+            algorithm_name="DSATUR",
+            base_seed=1,
+            stage_1_penalty=4800.0,  # Distinct from Official UET total_penalty=5000
+            baseline=high_load_baseline,
+            evaluation_params=high_load_params,
+        )
+    )
+    high_load_store.append(
+        _make_record(
+            instance_name="UET_242_2",
             algorithm_name="DSATUR+TS",
             base_seed=1,
-            stage_1_penalty=4000.0,  # 20% below baseline.total_penalty=5000 (above proximity=2000)
+            stage_1_penalty=3840.0,  # 20% below DSATUR=4800 (not Official UET=5000)
             baseline=high_load_baseline,
             evaluation_params=high_load_params,
         )
@@ -446,7 +466,7 @@ def test_labeled_ablation_uses_matching_objective_baseline_and_highlights_per_ob
             instance_name="UET_242_2",
             algorithm_name="ACO+TS",
             base_seed=1,
-            stage_1_penalty=4500.0,
+            stage_1_penalty=4320.0,  # 10% below DSATUR=4800
             baseline=high_load_baseline,
             evaluation_params=high_load_params,
         )
@@ -458,7 +478,7 @@ def test_labeled_ablation_uses_matching_objective_baseline_and_highlights_per_ob
             instance_name="UET_242_2",
             algorithm_name="DSATUR+TS",
             base_seed=1,
-            stage_1_penalty=1500.0,  # 25% below baseline.total_penalty=2000
+            stage_1_penalty=1500.0,  # No DSATUR in this series -> gaps stay None
             stage_2_found=False,
             stage_2_status="INFEASIBLE",
             baseline=no_high_load_baseline,
@@ -473,21 +493,24 @@ def test_labeled_ablation_uses_matching_objective_baseline_and_highlights_per_ob
 
     assert table.has_series_labels is True
     assert [(row.series_label, row.algorithm_name) for row in table.rows] == [
+        ("HLP=500", "DSATUR"),
         ("HLP=500", "DSATUR+TS"),
         ("HLP=500", "ACO+TS"),
         ("HLP=0", "DSATUR+TS"),
     ]
     assert len(table.baselines) == 2
 
-    high_load_tabu, high_load_hybrid, no_high_load_tabu = table.rows
+    high_load_dsatur, high_load_tabu, high_load_hybrid, no_high_load_tabu = table.rows
+    assert high_load_dsatur.mean_gap_percent == pytest.approx(0.0)
     assert high_load_tabu.mean_gap_percent == pytest.approx(-20.0)
     assert high_load_tabu.best_gap_percent == pytest.approx(-20.0)
     assert high_load_tabu.is_best_mean is True
     assert high_load_hybrid.mean_gap_percent == pytest.approx(-10.0)
     assert high_load_hybrid.is_best_mean is False
 
-    # HLP=0 series is highlighted within its own objective and has 0/1 Stage-2 feasible runs.
-    assert no_high_load_tabu.mean_gap_percent == pytest.approx(-25.0)
+    # HLP=0 series omits DSATUR, so gaps remain None even though Official UET baseline is present.
+    assert no_high_load_tabu.mean_gap_percent is None
+    assert no_high_load_tabu.best_gap_percent is None
     assert no_high_load_tabu.is_best_mean is True
     assert no_high_load_tabu.stage_2_feasible_runs == 0
     assert no_high_load_tabu.room_count_mean is None
@@ -496,28 +519,30 @@ def test_labeled_ablation_uses_matching_objective_baseline_and_highlights_per_ob
 
 
 def test_exporters_markdown_csv_and_latex_booktabs():
+    # Official UET auditing reference intentionally uses different values from DSATUR so tests
+    # verify that Gap vs. DSATUR (%) never uses Official UET as a denominator.
     baseline = {
-        "proximity_penalty": 200.0,
-        "high_load_penalty": 50.0,
-        "total_penalty": 250.0,
+        "proximity_penalty": 240.0,
+        "high_load_penalty": 60.0,
+        "total_penalty": 300.0,
         "stage1_feasible": True,
-        "room_count": 20,
+        "room_count": 25,
         "shared_room_conflicts": 2,
-        "extra_locations": 1,
-        "unused_capacity": 40,
+        "extra_locations": 3,
+        "unused_capacity": 80,
     }
     records = [
         _make_record(
             instance_name="UET_242_1",
             algorithm_name="DSATUR",
             base_seed=1,
-            stage_1_penalty=225.0,
+            stage_1_penalty=250.0,
             stage_1_time=0.2,
             run_stage_2=True,
             stage_2_found=True,
-            room_count=15,
-            extra_locations=0,
-            unused_capacity=30,
+            room_count=20,
+            extra_locations=1,
+            unused_capacity=40,
             stage_2_time=0.1,
             baseline=baseline,
         ),
@@ -528,6 +553,20 @@ def test_exporters_markdown_csv_and_latex_booktabs():
             stage_1_penalty=200.0,
             stage_1_time=1.0,
             run_stage_2=True,
+            stage_2_found=True,
+            room_count=15,
+            extra_locations=0,
+            unused_capacity=30,
+            stage_2_time=0.2,
+            baseline=baseline,
+        ),
+        _make_record(
+            instance_name="UET_242_1",
+            algorithm_name="ACO+TS",
+            base_seed=1,
+            stage_1_penalty=275.0,
+            stage_1_time=1.5,
+            run_stage_2=True,
             stage_2_found=False,
             stage_2_status="INFEASIBLE",
             stage_2_time=0.3,
@@ -535,13 +574,17 @@ def test_exporters_markdown_csv_and_latex_booktabs():
         ),
     ]
     table = aggregate_benchmark_records(records)
-    assert table.baselines[0].extra_campuses == 1
-    assert table.rows[0].room_count_gap_percent == pytest.approx(-25.0)
-    assert table.rows[0].extra_campuses_gap_percent == pytest.approx(-100.0)
-    assert table.rows[0].unused_capacity_gap_percent == pytest.approx(-25.0)
-    assert table.rows[1].room_count_gap_percent is None
-    assert table.rows[1].extra_campuses_gap_percent is None
-    assert table.rows[1].unused_capacity_gap_percent is None
+    assert table.baselines[0].extra_campuses == 3
+    assert table.rows[0].mean_gap_percent == pytest.approx(0.0)
+    assert table.rows[0].room_count_gap_percent == pytest.approx(0.0)
+    assert table.rows[1].mean_gap_percent == pytest.approx(-20.0)
+    assert table.rows[1].room_count_gap_percent == pytest.approx(-25.0)
+    assert table.rows[1].extra_campuses_gap_percent == pytest.approx(-100.0)
+    assert table.rows[1].unused_capacity_gap_percent == pytest.approx(-25.0)
+    assert table.rows[2].mean_gap_percent == pytest.approx(10.0)
+    assert table.rows[2].room_count_gap_percent is None
+    assert table.rows[2].extra_campuses_gap_percent is None
+    assert table.rows[2].unused_capacity_gap_percent is None
 
     assert escape_latex("UET_242_1 100% + TS #1 & $a") == (r"UET\_242\_1 100\% {+} TS \#1 \& \$a")
     assert escape_latex(r"a\b~^_{}") == (
@@ -553,42 +596,60 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     markdown_lines = markdown.splitlines()
     markdown_alignments = [cell.strip() for cell in markdown_lines[1].strip("|").split("|")]
     assert markdown_alignments == [":---", ":---"] + ["---:"] * 16
-    assert "Official UET" in markdown
+    assert "| Gap vs. DSATUR (%) |" in markdown_lines[0]
+    assert "| Official UET (Audit) |" in markdown
     assert "| DSATUR+TS |" in markdown
     assert "**200.00**" in markdown
     assert "**200.00 ± 0.00**" in markdown
-    assert "-20.00%" in markdown
+    assert "| 0.00% |" in markdown
+    assert "| -20.00% |" in markdown
+    assert "| +10.00% |" in markdown
     assert "15.0 (-25.00%)" in markdown
     assert "0.00 (-100.00%)" in markdown
     assert "30.0 (-25.00%)" in markdown
     assert "| 0/1 | 0/1 | — | — | — |" in markdown
     assert "No (2 shared)" in markdown
+    assert "hard-constraint violations" in markdown
+    assert "excluded from Gap vs. DSATUR (%) denominators" in markdown
+    # Official UET auditing row must never show a % gap value.
+    audit_markdown_cells = [cell.strip() for cell in markdown_lines[2].strip("|").split("|")]
+    assert audit_markdown_cells[8] == "—"
     assert "nan" not in markdown.lower()
 
     markdown_no_baseline = render_markdown_table(table, include_baseline=False)
     assert "Official UET" not in markdown_no_baseline
+    assert "auditing reference" not in markdown_no_baseline
 
     # CSV output
     csv_text = render_csv_table(table)
     parsed_rows = list(csv.DictReader(io.StringIO(csv_text)))
-    assert len(parsed_rows) == 3
+    assert len(parsed_rows) == 4
     assert parsed_rows[0]["row_type"] == "baseline"
-    assert parsed_rows[0]["algorithm"] == "Official UET"
-    assert parsed_rows[0]["baseline_total_penalty"] == "250.0"
-    assert parsed_rows[0]["extra_campuses_gap_percent"] == "0.0"
+    assert parsed_rows[0]["algorithm"] == "Official UET (Audit)"
+    assert parsed_rows[0]["baseline_total_penalty"] == "300.0"
+    assert parsed_rows[0]["mean_gap_percent"] == ""
+    assert parsed_rows[0]["best_gap_percent"] == ""
+    assert parsed_rows[0]["room_count_gap_percent"] == ""
+    assert parsed_rows[0]["extra_campuses_gap_percent"] == ""
+    assert parsed_rows[0]["unused_capacity_gap_percent"] == ""
     assert parsed_rows[0]["stage_2_feasible_runs"] == "0"
-    assert parsed_rows[1]["room_count_gap_percent"] == "-25.0"
-    assert parsed_rows[1]["extra_campuses_gap_percent"] == "-100.0"
-    assert parsed_rows[1]["unused_capacity_gap_percent"] == "-25.0"
+    assert parsed_rows[1]["algorithm"] == "DSATUR"
+    assert parsed_rows[1]["mean_gap_percent"] == "0.0"
     assert parsed_rows[2]["algorithm"] == "DSATUR+TS"
-    assert parsed_rows[2]["room_count_mean"] == ""
-    assert parsed_rows[2]["room_count_gap_percent"] == ""
-    assert parsed_rows[2]["extra_campuses_gap_percent"] == ""
+    assert parsed_rows[2]["mean_gap_percent"] == "-20.0"
+    assert parsed_rows[2]["room_count_gap_percent"] == "-25.0"
+    assert parsed_rows[2]["extra_campuses_gap_percent"] == "-100.0"
+    assert parsed_rows[2]["unused_capacity_gap_percent"] == "-25.0"
     assert parsed_rows[2]["is_best_mean"] == "True"
+    assert parsed_rows[3]["algorithm"] == "ACO+TS"
+    assert parsed_rows[3]["mean_gap_percent"] == "10.0"
+    assert parsed_rows[3]["room_count_mean"] == ""
+    assert parsed_rows[3]["room_count_gap_percent"] == ""
+    assert parsed_rows[3]["extra_campuses_gap_percent"] == ""
     assert "nan" not in csv_text.lower()
 
     csv_no_baseline = render_csv_table(table, include_baseline=False)
-    assert len(list(csv.DictReader(io.StringIO(csv_no_baseline)))) == 2
+    assert len(list(csv.DictReader(io.StringIO(csv_no_baseline)))) == 3
 
     # LaTeX booktabs output and matching alignment spec (`ll` + 16 `r`s)
     latex = render_latex_table(
@@ -607,47 +668,49 @@ def test_exporters_markdown_csv_and_latex_booktabs():
     assert r"\label{tab:uet_242_1}" in latex
     assert r"UET\_242\_1" in latex
     assert r"DSATUR{+}TS" in latex
-    assert r"Gap (\%)" in latex
+    assert r"Gap vs. DSATUR (\%)" in latex
     assert r"\textbf{200.00}" in latex
     assert r"\textbf{200.00 $\pm$ 0.00}" in latex
+    assert r"0.00\%" in latex
     assert r"-20.00\%" in latex
+    assert r"{+}10.00\%" in latex
     assert r"15.0 (-25.00\%)" in latex
-    assert "Official UET" in latex
+    assert "Official UET (Audit)" in latex
+    assert "hard-constraint violations" in latex
     assert "---" in latex
     assert "nan" not in latex.lower()
 
-    # Positive gaps escape `+` cleanly in LaTeX (`{+}10.00\%`).
-    worse_table = aggregate_benchmark_records(
-        [_make_record(algorithm_name="DSATUR", stage_1_penalty=275.0, baseline=baseline)]
-    )
-    assert "+10.00%" in render_markdown_table(worse_table)
-    assert r"{+}10.00\%" in render_latex_table(worse_table)
-
-    # Zero baseline total_penalty produces empty CSV gap cells and missing dash in Markdown/LaTeX.
-    zero_baseline = {
-        "proximity_penalty": 0.0,
-        "high_load_penalty": 0.0,
-        "total_penalty": 0.0,
-        "stage1_feasible": True,
-        "room_count": 0,
-        "shared_room_conflicts": 0,
-        "extra_locations": 0,
-        "unused_capacity": 0,
-    }
+    # Zero DSATUR penalty safely produces empty CSV gap cells and missing dash in Markdown/LaTeX.
     zero_table = aggregate_benchmark_records(
-        [_make_record(algorithm_name="DSATUR", stage_1_penalty=10.0, baseline=zero_baseline)]
+        [
+            _make_record(
+                algorithm_name="DSATUR",
+                stage_1_penalty=0.0,
+                room_count=0,
+                extra_locations=0,
+                unused_capacity=0,
+            ),
+            _make_record(
+                algorithm_name="DSATUR+TS",
+                stage_1_penalty=10.0,
+                room_count=10,
+                extra_locations=1,
+                unused_capacity=20,
+            ),
+        ]
     )
-    zero_csv_baseline = list(csv.DictReader(io.StringIO(render_csv_table(zero_table))))[0]
-    assert zero_csv_baseline["mean_gap_percent"] == ""
-    assert zero_csv_baseline["best_gap_percent"] == ""
-    assert zero_csv_baseline["room_count_gap_percent"] == ""
-    assert zero_csv_baseline["extra_campuses_gap_percent"] == ""
-    assert zero_csv_baseline["unused_capacity_gap_percent"] == ""
-    zero_markdown_baseline_cells = [
+    zero_csv_rows = list(csv.DictReader(io.StringIO(render_csv_table(zero_table))))
+    assert zero_csv_rows[0]["mean_gap_percent"] == ""
+    assert zero_csv_rows[0]["best_gap_percent"] == ""
+    assert zero_csv_rows[1]["mean_gap_percent"] == ""
+    assert zero_csv_rows[1]["room_count_gap_percent"] == ""
+    assert zero_csv_rows[1]["extra_campuses_gap_percent"] == ""
+    assert zero_csv_rows[1]["unused_capacity_gap_percent"] == ""
+    zero_markdown_dsatur_cells = [
         cell.strip()
         for cell in render_markdown_table(zero_table).splitlines()[2].strip("|").split("|")
     ]
-    assert zero_markdown_baseline_cells[8] == "—"
+    assert zero_markdown_dsatur_cells[8] == "—"
     assert "& --- &" in render_latex_table(zero_table)
 
     # Partial baseline without shared_room_conflicts stays consistent across Markdown/LaTeX/CSV.
@@ -666,20 +729,24 @@ def test_exporters_markdown_csv_and_latex_booktabs():
             _make_record(
                 algorithm_name="DSATUR",
                 stage_1_penalty=180.0,
+                unused_capacity=0,
                 baseline=partial_baseline,
             )
         ]
     )
     assert partial_table.baselines[0].stage_2_feasible is None
     assert partial_table.rows[0].unused_capacity_gap_percent is None
+    partial_markdown_lines = render_markdown_table(partial_table).splitlines()
     partial_baseline_cells = [
-        cell.strip()
-        for cell in render_markdown_table(partial_table).splitlines()[-2].strip("|").split("|")
+        cell.strip() for cell in partial_markdown_lines[2].strip("|").split("|")
     ]
+    assert partial_baseline_cells[8] == "—"
     assert partial_baseline_cells[9] == "—"
+    assert "hard-constraint violations" not in render_markdown_table(partial_table)
     partial_csv_baseline = list(csv.DictReader(io.StringIO(render_csv_table(partial_table))))[0]
     assert partial_csv_baseline["stage_2_feasible_runs"] == ""
     assert partial_csv_baseline["stage_2_feasible_rate"] == ""
+    assert partial_csv_baseline["mean_gap_percent"] == ""
     assert partial_csv_baseline["unused_capacity_gap_percent"] == ""
 
     # Labeled multi-series Markdown and LaTeX include Series column with matching alignment.

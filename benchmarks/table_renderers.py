@@ -77,7 +77,11 @@ def _display_columns(has_series_labels: bool) -> tuple[_ColumnDefinition, ...]:
                 alignment="right",
             ),
             _ColumnDefinition(header="Median", latex_header="Median", alignment="right"),
-            _ColumnDefinition(header="Gap (%)", latex_header=r"Gap (\%)", alignment="right"),
+            _ColumnDefinition(
+                header="Gap vs. DSATUR (%)",
+                latex_header=r"Gap vs. DSATUR (\%)",
+                alignment="right",
+            ),
             _ColumnDefinition(header="S2 Feas", latex_header="S2 Feas", alignment="right"),
             _ColumnDefinition(header="S2 Opt", latex_header="S2 Opt", alignment="right"),
             _ColumnDefinition(
@@ -124,7 +128,7 @@ def format_mean_and_standard_deviation(
 def format_signed_percent(value: float | None, *, latex: bool, missing: str) -> str:
     if value is None:
         return missing
-    raw_gap = f"{value:+.2f}%"
+    raw_gap = "0.00%" if abs(value) < 1e-12 else f"{value:+.2f}%"
     return escape_latex(raw_gap) if latex else raw_gap
 
 
@@ -207,19 +211,18 @@ def _format_display_groups(
                 if table.has_series_labels
                 else ()
             )
-            baseline_gap_text = wrap_text("0.00%") if baseline.total_penalty > 0.0 else missing
             group_rows.append(
                 (
                     wrap_text(baseline.instance_name),
                     *series_cell,
-                    wrap_text("Official UET"),
+                    wrap_text("Official UET (Audit)"),
                     "Yes" if baseline.stage_1_feasible else "No",
                     f"{baseline.total_penalty:.2f}",
                     missing,
                     f"{baseline.proximity_penalty:.2f}",
                     f"{baseline.high_load_penalty:.2f}",
                     missing,
-                    baseline_gap_text,
+                    missing,
                     wrap_text(_format_baseline_stage_2_feasibility(baseline, missing)),
                     missing,
                     missing,
@@ -331,6 +334,31 @@ def _format_display_groups(
     return tuple(rendered_groups)
 
 
+def _auditing_reference_note(
+    table: BenchmarkSummaryTable,
+    *,
+    include_baseline: bool,
+) -> str | None:
+    if not include_baseline:
+        return None
+    included_baselines = [
+        baseline
+        for baselines, _rows in _rows_grouped_by_instance(table, include_baseline=True)
+        for baseline in baselines
+    ]
+    if not included_baselines:
+        return None
+    has_hard_violations = any(
+        (not baseline.stage_1_feasible) or (baseline.stage_2_feasible is False)
+        for baseline in included_baselines
+    )
+    violation_clause = " (contains hard-constraint violations)" if has_hard_violations else ""
+    return (
+        f"Note: Official UET (Audit) is an auditing reference only{violation_clause} "
+        "and is excluded from Gap vs. DSATUR (%) denominators."
+    )
+
+
 def render_markdown_table(
     table: BenchmarkSummaryTable,
     *,
@@ -347,6 +375,9 @@ def render_markdown_table(
     for group in _format_display_groups(table, include_baseline=include_baseline, latex=False):
         for cells in group.rows:
             lines.append("| " + " | ".join(cells) + " |")
+    auditing_note = _auditing_reference_note(table, include_baseline=include_baseline)
+    if auditing_note is not None:
+        lines.extend(["", f"*{auditing_note}*"])
     return "\n".join(lines) + "\n"
 
 
@@ -387,7 +418,11 @@ def render_latex_table(
         if group_index + 1 < len(rendered_groups):
             lines.append(r"\midrule")
 
-    lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}"])
+    lines.extend([r"\bottomrule", r"\end{tabular}"])
+    auditing_note = _auditing_reference_note(table, include_baseline=include_baseline)
+    if auditing_note is not None:
+        lines.append(rf"\par\smallskip\footnotesize\textit{{{escape_latex(auditing_note)}}}")
+    lines.append(r"\end{table}")
     return "\n".join(lines) + "\n"
 
 
@@ -397,10 +432,6 @@ def _csv_float(value: float | None) -> str:
 
 def _csv_integer(value: int | None) -> str:
     return str(value) if value is not None else ""
-
-
-def _csv_baseline_gap(value: int | float | None) -> str:
-    return "0.0" if value is not None and float(value) > 0.0 else ""
 
 
 def render_csv_table(
@@ -474,7 +505,7 @@ def render_csv_table(
                     "baseline",
                     baseline.instance_name,
                     *series_cell,
-                    "Official UET",
+                    "Official UET (Audit)",
                     "1",
                     "1" if baseline.stage_1_feasible else "0",
                     "1.0" if baseline.stage_1_feasible else "0.0",
@@ -489,8 +520,8 @@ def render_csv_table(
                     repr(baseline.high_load_penalty),
                     "",
                     repr(baseline.total_penalty),
-                    _csv_baseline_gap(baseline.total_penalty),
-                    _csv_baseline_gap(baseline.total_penalty),
+                    "",
+                    "",
                     "True" if baseline.room_count is not None else "False",
                     baseline_stage_2_feasible,
                     baseline_stage_2_rate,
@@ -501,11 +532,11 @@ def render_csv_table(
                     "",
                     "",
                     _csv_integer(baseline.room_count),
-                    _csv_baseline_gap(baseline.room_count),
+                    "",
                     _csv_integer(baseline.extra_campuses),
-                    _csv_baseline_gap(baseline.extra_campuses),
+                    "",
                     _csv_integer(baseline.unused_capacity),
-                    _csv_baseline_gap(baseline.unused_capacity),
+                    "",
                     "",
                     "",
                     "False",

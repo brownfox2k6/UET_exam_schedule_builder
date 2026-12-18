@@ -67,6 +67,7 @@ SYNTHETIC_TIERS: Mapping[SyntheticTier, SyntheticGeneratorConfig] = MappingProxy
             restricted_pool_ratio=0.40,
             capacity_tightness=0.75,
             multi_section_ratio=0.35,
+            oral_section_ratio=0.20,
             tier="small",
         ),
         "medium": SyntheticGeneratorConfig(
@@ -77,6 +78,7 @@ SYNTHETIC_TIERS: Mapping[SyntheticTier, SyntheticGeneratorConfig] = MappingProxy
             restricted_pool_ratio=0.50,
             capacity_tightness=0.80,
             multi_section_ratio=0.40,
+            oral_section_ratio=0.20,
             tier="medium",
         ),
         "large": SyntheticGeneratorConfig(
@@ -87,6 +89,7 @@ SYNTHETIC_TIERS: Mapping[SyntheticTier, SyntheticGeneratorConfig] = MappingProxy
             restricted_pool_ratio=0.60,
             capacity_tightness=0.85,
             multi_section_ratio=0.45,
+            oral_section_ratio=0.20,
             tier="large",
         ),
     }
@@ -109,6 +112,7 @@ class SyntheticInstanceMetadata:
     num_slots: int
     num_multi_section_exams: int
     num_restricted_sections: int
+    num_oral_sections: int
     realized_conflict_density: float
 
     def to_dict(self) -> dict[str, Any]:
@@ -292,33 +296,93 @@ def _populate_enrollments(
     return len(selected_conflict_pairs) / total_exam_pairs if total_exam_pairs > 0 else 0.0
 
 
+@dataclass(slots=True)
+class _CampusSlotDemand:
+    seats: int = 0
+    rooms: int = 0
+    oral_section_count: int = 0
+    written_student_demands: list[int] | None = None
+
+    def add_written_demand(self, student_count: int) -> None:
+        if self.written_student_demands is None:
+            self.written_student_demands = []
+        self.written_student_demands.append(student_count)
+
+
+def _can_assign_campus_slot_rooms(
+    room_capacities: list[int],
+    demand: _CampusSlotDemand,
+) -> bool:
+    """Verify that one campus's rooms can host all planted oral and written sections in a slot.
+
+    A valid disjoint room assignment on each campus constructively guarantees both Stage-2
+    feasibility and Stage-1 SubsetSum/per-campus seat and room bounds (even at
+    ``capacity_tightness == 1.0``), because each section's assigned subset sum is an upper bound
+    on its Stage-1 minimum feasible seat sum.
+    """
+    if len(room_capacities) < demand.oral_section_count:
+        return False
+    # Each oral (single_room=True) section consumes one exclusive room regardless of enrollment;
+    # reserve the smallest rooms for oral sections so larger rooms stay available for written exams.
+    remaining_rooms = sorted(room_capacities)[demand.oral_section_count :]
+    written_demands = demand.written_student_demands or ()
+    for student_demand in sorted(written_demands, reverse=True):
+        assigned_capacity = 0
+        while assigned_capacity < student_demand:
+            if not remaining_rooms:
+                return False
+            assigned_capacity += remaining_rooms.pop()
+    return True
+
+
 def _build_rooms_for_planted_schedule(
     sections: list[_SectionDraft],
     planted_schedule: list[int],
     num_campuses: int,
     capacity_tightness: float,
 ) -> tuple[tuple[solvers.Room, ...], dict[int, tuple[str, ...]]]:
-    campus_slot_seats: dict[tuple[int, int], int] = defaultdict(int)
-    campus_slot_rooms: dict[tuple[int, int], int] = defaultdict(int)
+    campus_slot_demands: dict[tuple[int, int], _CampusSlotDemand] = defaultdict(_CampusSlotDemand)
     global_slot_seats: dict[int, int] = defaultdict(int)
     global_slot_rooms: dict[int, int] = defaultdict(int)
 
-    for section in sections:
+    def assign_section_to_campus(section: _SectionDraft, campus_index: int) -> None:
         slot_index = planted_schedule[section.exam_index]
+        demand = campus_slot_demands[(campus_index, slot_index)]
         if section.single_room:
-            # Upper bound on min_capacity across any room subset so sizing is always safe.
+            # Upper bound on min_capacity across any room subset so Stage-1 sizing is always safe.
             seat_demand = _MAX_ROOM_CAPACITY
             min_rooms = 1
+            demand.oral_section_count += 1
         else:
             seat_demand = len(section.students)
             min_rooms = ((seat_demand - 1) // _MAX_ROOM_CAPACITY) + 1
+            demand.add_written_demand(seat_demand)
 
         global_slot_seats[slot_index] += seat_demand
         global_slot_rooms[slot_index] += min_rooms
+        demand.seats += seat_demand
+        demand.rooms += min_rooms
+
+    # Place restricted sections on their required campus first, then balance unrestricted sections
+    # across campuses per slot so every planted section fits on a single campus in Stage-2.
+    unrestricted_sections: list[_SectionDraft] = []
+    for section in sections:
         if section.restricted_campus is not None:
-            campus_key = (section.restricted_campus, slot_index)
-            campus_slot_seats[campus_key] += seat_demand
-            campus_slot_rooms[campus_key] += min_rooms
+            assign_section_to_campus(section, section.restricted_campus)
+        else:
+            unrestricted_sections.append(section)
+
+    for section in unrestricted_sections:
+        slot_index = planted_schedule[section.exam_index]
+        planted_campus = min(
+            range(num_campuses),
+            key=lambda campus_index: (
+                campus_slot_demands[(campus_index, slot_index)].rooms,
+                campus_slot_demands[(campus_index, slot_index)].seats,
+                campus_index,
+            ),
+        )
+        assign_section_to_campus(section, planted_campus)
 
     campus_room_capacities: dict[int, list[int]] = {
         campus_index: [] for campus_index in range(num_campuses)
@@ -330,19 +394,23 @@ def _build_rooms_for_planted_schedule(
             _ROOM_CAPACITY_CYCLE[next_index % len(_ROOM_CAPACITY_CYCLE)]
         )
 
+    active_slots_by_campus: dict[int, set[int]] = defaultdict(set)
+    for campus_index, slot_index in campus_slot_demands:
+        active_slots_by_campus[campus_index].add(slot_index)
+
     for campus_index in range(num_campuses):
         peak_seats = max(
             (
-                seats
-                for (key_campus, _slot), seats in campus_slot_seats.items()
+                demand.seats
+                for (key_campus, _slot), demand in campus_slot_demands.items()
                 if key_campus == campus_index
             ),
             default=0,
         )
         peak_rooms = max(
             (
-                rooms
-                for (key_campus, _slot), rooms in campus_slot_rooms.items()
+                demand.rooms
+                for (key_campus, _slot), demand in campus_slot_demands.items()
                 if key_campus == campus_index
             ),
             default=0,
@@ -356,6 +424,11 @@ def _build_rooms_for_planted_schedule(
             or sum(campus_room_capacities[campus_index]) < required_seats
         ):
             add_room_to_campus(campus_index)
+
+        for slot_index in sorted(active_slots_by_campus[campus_index]):
+            demand = campus_slot_demands[(campus_index, slot_index)]
+            while not _can_assign_campus_slot_rooms(campus_room_capacities[campus_index], demand):
+                add_room_to_campus(campus_index)
 
     peak_global_seats = max(global_slot_seats.values(), default=0)
     peak_global_rooms = max(global_slot_rooms.values(), default=0)
@@ -469,6 +542,7 @@ def generate_synthetic_instance(
         num_restricted_sections=sum(
             1 for section in all_sections if section.restricted_campus is not None
         ),
+        num_oral_sections=sum(1 for section in all_sections if section.single_room),
         realized_conflict_density=realized_density,
     )
 

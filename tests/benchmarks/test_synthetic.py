@@ -112,12 +112,18 @@ def test_named_tiers_structural_properties_and_stage1_feasibility(tier: Syntheti
     assert instance.problem.num_room_pools >= 2
     assert instance.metadata.num_multi_section_exams >= 1
     assert any(len(exam.sections) >= 2 for exam in instance.exams)
+    assert config.oral_section_ratio == pytest.approx(0.20)
     assert instance.metadata.num_restricted_sections >= 1
     assert any(
         len(section.feasible_rooms) < instance.problem.num_rooms
         for exam in instance.exams
         for section in exam.sections
     )
+    oral_section_count = sum(
+        1 for exam in instance.exams for section in exam.sections if section.single_room
+    )
+    assert instance.metadata.num_oral_sections == oral_section_count
+    assert instance.metadata.num_oral_sections >= 1
     assert instance.metadata.realized_conflict_density > 0.0
 
     # Planted schedule must pass Stage-1 feasibility validation and evaluate to a finite penalty.
@@ -125,6 +131,58 @@ def test_named_tiers_structural_properties_and_stage1_feasibility(tier: Syntheti
     penalty = solvers.evaluate_schedule(instance.problem, list(instance.planted_schedule))
     assert math.isfinite(penalty)
     assert penalty >= 0.0
+
+
+def test_named_tiers_realize_approximately_twenty_percent_oral_sections():
+    # Pool across 5 deterministic seeds per tier so Bernoulli sampling noise stays tight around 20%.
+    for tier in ("small", "medium", "large"):
+        total_sections = 0
+        total_oral_sections = 0
+        for seed in (42, 43, 44, 45, 46):
+            instance = generate_synthetic_instance(tier, seed=seed)
+            total_sections += instance.metadata.num_sections
+            total_oral_sections += instance.metadata.num_oral_sections
+        realized_ratio = total_oral_sections / total_sections
+        assert 0.14 <= realized_ratio <= 0.26, (
+            f"Tier {tier} realized oral ratio {realized_ratio:.3f} outside expected ~0.20 range"
+        )
+
+
+def _assert_stage2_planted_feasibility(instance: SyntheticInstance) -> None:
+    room_result = solvers.assign_rooms(
+        instance.problem,
+        list(instance.planted_schedule),
+        solvers.RoomAssignmentParams(slot_time_limit=5.0, num_workers=1),
+    )
+    assert room_result.found is True
+
+    rooms_by_index = list(instance.rooms)
+    section_index = 0
+    used_rooms_by_slot: dict[int, set[int]] = {}
+    for exam_index, exam in enumerate(instance.exams):
+        slot_index = instance.planted_schedule[exam_index]
+        slot_rooms = used_rooms_by_slot.setdefault(slot_index, set())
+        for section in exam.sections:
+            assigned_indices = list(room_result.rooms_for_section(section_index))
+            section_index += 1
+            assert len(assigned_indices) >= 1
+            eligible_codes = set(section.feasible_rooms)
+            assigned_rooms = [rooms_by_index[index] for index in assigned_indices]
+            assert all(room.code in eligible_codes for room in assigned_rooms)
+            assert len({room.location for room in assigned_rooms}) == 1
+            assert slot_rooms.isdisjoint(assigned_indices)
+            slot_rooms.update(assigned_indices)
+            if section.single_room:
+                assert len(assigned_indices) == 1
+            else:
+                assert sum(room.capacity for room in assigned_rooms) >= len(section.students)
+
+
+@pytest.mark.parametrize("tier", ["small", "medium", "large"])
+def test_named_tiers_planted_schedule_is_stage2_feasible_with_oral_sections(tier: SyntheticTier):
+    instance = generate_synthetic_instance(tier, seed=42)
+    assert instance.metadata.num_oral_sections >= 1
+    _assert_stage2_planted_feasibility(instance)
 
 
 def test_tight_capacity_and_oral_sections_remain_stage1_feasible():
@@ -146,6 +204,7 @@ def test_tight_capacity_and_oral_sections_remain_stage1_feasible():
 
     assert any(section.single_room for exam in instance.exams for section in exam.sections)
     solvers.validate_schedule(instance.problem, list(instance.planted_schedule))
+    _assert_stage2_planted_feasibility(instance)
 
 
 def test_zero_conflict_and_unrestricted_single_campus_config_is_feasible():
@@ -216,6 +275,7 @@ def test_metadata_is_json_serializable_and_immutable():
     assert payload["num_rooms"] == instance.problem.num_rooms
     assert payload["num_campuses"] == instance.problem.num_locations
     assert payload["num_slots"] == instance.problem.num_slots
+    assert payload["num_oral_sections"] == instance.metadata.num_oral_sections
 
     with pytest.raises(TypeError):
         SYNTHETIC_TIERS["small"] = SYNTHETIC_TIERS["medium"]  # type: ignore[index]

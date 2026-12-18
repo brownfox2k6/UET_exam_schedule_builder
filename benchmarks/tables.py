@@ -29,6 +29,8 @@ from benchmarks.table_renderers import (
     render_table_for_format,
 )
 
+_PRIMARY_BASELINE_ALGORITHM = "DSATUR"
+
 _ALGORITHM_RANK: dict[str, int] = {
     name: index for index, name in enumerate(STANDARD_ALGORITHM_NAMES)
 }
@@ -96,7 +98,7 @@ class BaselineReference:
 
 @dataclass(frozen=True, slots=True)
 class SummaryRow:
-    """Aggregated multi-seed Stage-1, Stage-2, baseline gap, and runtime metrics for one group."""
+    """Aggregated multi-seed Stage-1, Stage-2, DSATUR-relative gap, and runtime metrics."""
 
     instance_name: str
     series_label: str | None
@@ -501,20 +503,9 @@ def _summarize_group(
     extra_campuses_mean = _compute_mean(extra_campuses)
     unused_capacity_mean = _compute_mean(unused_capacities)
 
-    if group_baseline is not None:
-        baseline_total: float | None = group_baseline.total_penalty
-        room_count_gap_percent = _relative_gap_percent(room_count_mean, group_baseline.room_count)
-        extra_campuses_gap_percent = _relative_gap_percent(
-            extra_campuses_mean, group_baseline.extra_campuses
-        )
-        unused_capacity_gap_percent = _relative_gap_percent(
-            unused_capacity_mean, group_baseline.unused_capacity
-        )
-    else:
-        baseline_total = None
-        room_count_gap_percent = None
-        extra_campuses_gap_percent = None
-        unused_capacity_gap_percent = None
+    baseline_total: float | None = (
+        group_baseline.total_penalty if group_baseline is not None else None
+    )
 
     row = SummaryRow(
         instance_name=group.instance_name,
@@ -533,8 +524,8 @@ def _summarize_group(
         high_load_penalty_mean=high_load_penalty_mean,
         high_load_penalty_standard_deviation=high_load_penalty_standard_deviation,
         baseline_total_penalty=baseline_total,
-        mean_gap_percent=_relative_gap_percent(penalty_mean, baseline_total),
-        best_gap_percent=_relative_gap_percent(penalty_best, baseline_total),
+        mean_gap_percent=None,
+        best_gap_percent=None,
         stage_2_enabled=stage_2_enabled,
         stage_2_feasible_runs=stage_2_feasible_runs,
         stage_2_optimal_runs=stage_2_optimal_runs,
@@ -543,11 +534,11 @@ def _summarize_group(
         stage_2_total_objective_gap_mean=stage_2_total_objective_gap_mean,
         stage_2_max_slot_relative_gap_max=stage_2_max_slot_relative_gap_max,
         room_count_mean=room_count_mean,
-        room_count_gap_percent=room_count_gap_percent,
+        room_count_gap_percent=None,
         extra_campuses_mean=extra_campuses_mean,
-        extra_campuses_gap_percent=extra_campuses_gap_percent,
+        extra_campuses_gap_percent=None,
         unused_capacity_mean=unused_capacity_mean,
-        unused_capacity_gap_percent=unused_capacity_gap_percent,
+        unused_capacity_gap_percent=None,
         stage_1_time_mean=_compute_mean(stage_1_times),
         stage_2_time_mean=_compute_mean(stage_2_times),
         is_best_penalty=False,
@@ -677,6 +668,33 @@ def _deduplicate_baselines(
     return tuple(deduplicated_baselines)
 
 
+def _finalize_summary_row(
+    *,
+    row: SummaryRow,
+    dsatur_row: SummaryRow | None,
+    is_best_penalty: bool,
+    is_best_mean: bool,
+) -> SummaryRow:
+    if dsatur_row is None:
+        return replace(row, is_best_penalty=is_best_penalty, is_best_mean=is_best_mean)
+    return replace(
+        row,
+        mean_gap_percent=_relative_gap_percent(row.penalty_mean, dsatur_row.penalty_mean),
+        best_gap_percent=_relative_gap_percent(row.penalty_best, dsatur_row.penalty_best),
+        room_count_gap_percent=_relative_gap_percent(
+            row.room_count_mean, dsatur_row.room_count_mean
+        ),
+        extra_campuses_gap_percent=_relative_gap_percent(
+            row.extra_campuses_mean, dsatur_row.extra_campuses_mean
+        ),
+        unused_capacity_gap_percent=_relative_gap_percent(
+            row.unused_capacity_mean, dsatur_row.unused_capacity_mean
+        ),
+        is_best_penalty=is_best_penalty,
+        is_best_mean=is_best_mean,
+    )
+
+
 def aggregate_benchmark_records(
     records: Sequence[BenchmarkRecord] | Sequence[tuple[str | None, BenchmarkRecord]],
     *,
@@ -733,12 +751,19 @@ def aggregate_benchmark_records(
                 suggest_labels=False,
             )
 
+    dsatur_rows_by_group: dict[_GroupKey, SummaryRow] = {
+        _GroupKey(row.instance_name, row.series_label): row
+        for row, _objective in summarized
+        if row.algorithm_name == _PRIMARY_BASELINE_ALGORITHM
+    }
+
     best_penalty_by_scope = _minimum_by_scope(summarized, lambda row: row.penalty_best)
     best_mean_by_scope = _minimum_by_scope(summarized, lambda row: row.penalty_mean)
 
-    highlighted_rows = tuple(
-        replace(
-            row,
+    finalized_rows = tuple(
+        _finalize_summary_row(
+            row=row,
+            dsatur_row=dsatur_rows_by_group.get(_GroupKey(row.instance_name, row.series_label)),
             is_best_penalty=_matches_scope_minimum(
                 row.penalty_best, (row.instance_name, objective), best_penalty_by_scope
             ),
@@ -752,7 +777,7 @@ def aggregate_benchmark_records(
     has_series_labels = any(label is not None for label in series_order)
     deduplicated_baselines = _deduplicate_baselines(instance_order, baselines_by_group)
     return BenchmarkSummaryTable(
-        rows=highlighted_rows,
+        rows=finalized_rows,
         baselines=deduplicated_baselines,
         has_series_labels=has_series_labels,
     )
