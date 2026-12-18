@@ -12,7 +12,12 @@ from dataclasses import dataclass
 from scipy.stats import wilcoxon
 
 from benchmarks.store import BenchmarkRecord
-from benchmarks.table_renderers import ExportFormat, LatexTableOptions, escape_latex
+from benchmarks.table_renderers import (
+    ExportFormat,
+    LatexTableOptions,
+    escape_latex,
+    render_for_export_format,
+)
 
 _ZERO_DIFFERENCE_TOLERANCE = 1e-12
 _DEFAULT_ALPHA = 0.05
@@ -361,11 +366,12 @@ def render_kempe_ablation_for_format(
     latex_options: LatexTableOptions | None = None,
 ) -> str:
     """Render a Kempe-chain ablation comparison table in Markdown, CSV, or LaTeX."""
-    if export_format == "markdown":
-        return render_kempe_ablation_markdown(table)
-    if export_format == "csv":
-        return render_kempe_ablation_csv(table)
-    return render_kempe_ablation_latex(table, options=latex_options)
+    return render_for_export_format(
+        export_format,
+        render_markdown=lambda: render_kempe_ablation_markdown(table),
+        render_csv=lambda: render_kempe_ablation_csv(table),
+        render_latex=lambda: render_kempe_ablation_latex(table, options=latex_options),
+    )
 
 
 __all__ = [

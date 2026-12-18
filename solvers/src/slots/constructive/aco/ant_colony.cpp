@@ -132,7 +132,7 @@ private:
   }
 
   // Updates cached incremental proximity deltas for all unassigned conflicting neighbors of `exam`
-  // via linear row accumulation (`dst[s] += w * decay_row[s]`).
+  // via linear row accumulation (`destination[slot] += weight * decay_row[slot]`).
   void update_proximity_delta(AntWorker& worker, int exam, int assigned_slot) const {
     const Span<const double> decay_row = evaluator_.proximity_penalty_row(assigned_slot);
     const Span<const int> conflict_exams = problem_.conflicts_csr[exam].indices;

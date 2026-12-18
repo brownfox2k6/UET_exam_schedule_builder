@@ -18,11 +18,11 @@ from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from benchmarks.hlp_sensitivity import (
-    HlpSensitivityRow,
-    HlpSensitivityTable,
+from benchmarks.high_load_penalty_table import (
+    HighLoadPenaltySensitivityRow,
+    HighLoadPenaltySensitivityTable,
     SweepDimension,
-    build_hlp_sensitivity_table,
+    build_high_load_penalty_sensitivity_table,
 )
 from benchmarks.plot_data import (
     ConvergenceCurve,
@@ -668,7 +668,7 @@ def generate_plots(
 
 def _plot_high_load_panel(
     axis: Axes,
-    panel_rows: Sequence[HlpSensitivityRow],
+    panel_rows: Sequence[HighLoadPenaltySensitivityRow],
     *,
     sweep_dimension: SweepDimension,
     extra_style_index: dict[str, int],
@@ -760,12 +760,12 @@ def _plot_high_load_panel(
         )
 
 
-def render_hlp_sensitivity_figure(
-    table: HlpSensitivityTable,
+def render_high_load_penalty_sensitivity_figure(
+    table: HighLoadPenaltySensitivityTable,
     *,
     instance_name: str,
 ) -> Figure | None:
-    """Render an HLP trade-off figure (Proximity Penalty vs. Stage-2 Feasibility %)."""
+    """Render a high-load penalty trade-off figure (Proximity Penalty vs. Stage-2 Feasibility %)."""
     instance_rows = [row for row in table.rows if row.instance_name == instance_name]
     if not instance_rows:
         return None
@@ -798,13 +798,13 @@ def render_hlp_sensitivity_figure(
     return figure
 
 
-def generate_hlp_sensitivity_plots(
+def generate_high_load_penalty_sensitivity_plots(
     records: Sequence[BenchmarkRecord] | Sequence[tuple[str | None, BenchmarkRecord]],
     *,
     options: PlotOptions | None = None,
     algorithms: Sequence[str] | None = None,
 ) -> tuple[Path, ...]:
-    """Generate and save HLP sensitivity trade-off figures to ``options.output_directory``."""
+    """Generate and save high-load penalty trade-off figures to ``options.output_directory``."""
     active_options = options if options is not None else PlotOptions()
     if active_options.dpi <= 0:
         raise ValueError(f"dpi must be positive, got {active_options.dpi}")
@@ -812,7 +812,7 @@ def generate_hlp_sensitivity_plots(
         raise ValueError("formats must specify at least one output format ('png' or 'pdf')")
 
     flat_records = [entry[1] if isinstance(entry, tuple) else entry for entry in records]
-    table = build_hlp_sensitivity_table(flat_records, algorithms=algorithms)
+    table = build_high_load_penalty_sensitivity_table(flat_records, algorithms=algorithms)
 
     instance_names: list[str] = []
     for row in table.rows:
@@ -827,14 +827,14 @@ def generate_hlp_sensitivity_plots(
 
     written_paths: list[Path] = []
     for instance_name in instance_names:
-        figure = render_hlp_sensitivity_figure(table, instance_name=instance_name)
+        figure = render_high_load_penalty_sensitivity_figure(table, instance_name=instance_name)
         if figure is None:
             continue
         instance_token = _sanitize_filename_token(instance_name)
         for plot_format in active_options.formats:
             output_path = (
                 active_options.output_directory
-                / f"{prefix_token}{instance_token}_hlp_sensitivity.{plot_format}"
+                / f"{prefix_token}{instance_token}_high_load_penalty_sensitivity.{plot_format}"
             )
             _save_figure(figure, output_path, plot_format=plot_format, dpi=active_options.dpi)
             written_paths.append(output_path)
@@ -932,11 +932,11 @@ def build_plots_argument_parser() -> argparse.ArgumentParser:
         help="Optional filename prefix prepended to saved figure filenames.",
     )
     parser.add_argument(
-        "--hlp-sensitivity",
+        "--high-load-penalty-sensitivity",
         action="store_true",
         help=(
-            "Generate HLP sensitivity trade-off curves (Proximity Penalty vs. Stage-2 "
-            "feasibility %%) from HLP sensitivity JSONL output instead of standard plots."
+            "Generate high-load penalty sensitivity trade-off curves (Proximity Penalty vs. "
+            "Stage-2 feasibility %%) from sensitivity JSONL output instead of standard plots."
         ),
     )
     return parser
@@ -966,8 +966,10 @@ def run_plots_cli(argv: Sequence[str] | None = None) -> tuple[Path, ...]:
         prefix=parsed.prefix,
     )
     written_paths = (
-        generate_hlp_sensitivity_plots(records, options=options, algorithms=parsed.algorithms)
-        if parsed.hlp_sensitivity
+        generate_high_load_penalty_sensitivity_plots(
+            records, options=options, algorithms=parsed.algorithms
+        )
+        if parsed.high_load_penalty_sensitivity
         else generate_plots(records, options=options, algorithms=parsed.algorithms)
     )
     for path in written_paths:
@@ -990,12 +992,12 @@ __all__ = [
     "PlotFormat",
     "PlotOptions",
     "build_plots_argument_parser",
-    "generate_hlp_sensitivity_plots",
+    "generate_high_load_penalty_sensitivity_plots",
     "generate_plots",
     "main",
     "render_boxplot_figure",
     "render_convergence_figure",
-    "render_hlp_sensitivity_figure",
+    "render_high_load_penalty_sensitivity_figure",
     "render_stage_2_figure",
     "run_plots_cli",
 ]

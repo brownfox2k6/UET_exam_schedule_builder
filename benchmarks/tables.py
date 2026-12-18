@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import Any
 
 from benchmarks.catalog import STANDARD_ALGORITHM_NAMES, algorithm_sort_key
-from benchmarks.hlp_sensitivity import (
-    HlpSensitivityTable,
-    build_hlp_sensitivity_table,
-    render_hlp_sensitivity_for_format,
+from benchmarks.high_load_penalty_table import (
+    HighLoadPenaltySensitivityTable,
+    build_high_load_penalty_sensitivity_table,
+    render_high_load_penalty_sensitivity_for_format,
 )
 from benchmarks.kempe_ablation import (
     KempeAblationTable,
@@ -841,11 +841,11 @@ def build_tables_argument_parser() -> argparse.ArgumentParser:
         ),
     )
     mode_group.add_argument(
-        "--hlp-sensitivity",
+        "--high-load-penalty-sensitivity",
         action="store_true",
         help=(
-            "Render a Table 4.7 / 1D HLP sensitivity comparison table with separate "
-            "Proximity Penalty, High-Load Penalty, Stage-2 feasibility, and trade-off vs. HLP=0."
+            "Render a Table 4.7 / 1D high-load penalty sensitivity comparison table with separate "
+            "Proximity Penalty, High-Load Penalty, Stage-2 feasibility, and trade-off vs. weight=0."
         ),
     )
     mode_group.add_argument(
@@ -866,14 +866,24 @@ def _write_table_file(path: Path, content: str) -> None:
 
 def run_tables_cli(
     argv: Sequence[str] | None = None,
-) -> BenchmarkSummaryTable | KempeAblationTable | HlpSensitivityTable | TorontoSummaryTable:
+) -> (
+    BenchmarkSummaryTable
+    | KempeAblationTable
+    | HighLoadPenaltySensitivityTable
+    | TorontoSummaryTable
+):
     """Parse table CLI arguments, aggregate records, write/print exports, and return summary."""
     parser = build_tables_argument_parser()
     parsed = parser.parse_args(list(argv) if argv is not None else None)
 
     records = load_labeled_records(parsed.inputs)
     latex_options = LatexTableOptions(caption=parsed.caption, label=parsed.label)
-    table: BenchmarkSummaryTable | KempeAblationTable | HlpSensitivityTable | TorontoSummaryTable
+    table: (
+        BenchmarkSummaryTable
+        | KempeAblationTable
+        | HighLoadPenaltySensitivityTable
+        | TorontoSummaryTable
+    )
     if parsed.kempe_ablation:
         ablation_table = build_kempe_ablation_table(
             [record for _, record in records],
@@ -887,15 +897,15 @@ def run_tables_cli(
                 export_format,
                 latex_options=latex_options,
             )
-    elif parsed.hlp_sensitivity:
-        sensitivity_table = build_hlp_sensitivity_table(
+    elif parsed.high_load_penalty_sensitivity:
+        sensitivity_table = build_high_load_penalty_sensitivity_table(
             [record for _, record in records],
             algorithms=parsed.algorithms,
         )
         table = sensitivity_table
 
         def render(export_format: ExportFormat) -> str:
-            return render_hlp_sensitivity_for_format(
+            return render_high_load_penalty_sensitivity_for_format(
                 sensitivity_table,
                 export_format,
                 latex_options=latex_options,

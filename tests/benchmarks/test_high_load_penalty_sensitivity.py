@@ -12,18 +12,24 @@ import pytest
 import solvers
 from benchmarks.catalog import AlgorithmConfig
 from benchmarks.cli import BENCHMARK_PRESETS, get_benchmark_preset
-from benchmarks.hlp_sensitivity import (
-    HLP_SENSITIVITY_ALGORITHM_NAMES,
-    HLP_SENSITIVITY_SEEDS,
-    HlpSweepPoint,
-    build_hlp_sensitivity_grid,
-    build_hlp_sensitivity_table,
-    render_hlp_sensitivity_csv,
-    render_hlp_sensitivity_latex,
-    render_hlp_sensitivity_markdown,
-    run_hlp_sensitivity_sweep,
+from benchmarks.high_load_penalty_sensitivity import (
+    HIGH_LOAD_PENALTY_SENSITIVITY_ALGORITHM_NAMES,
+    HIGH_LOAD_PENALTY_SENSITIVITY_SEEDS,
+    HighLoadPenaltySweepPoint,
+    build_high_load_penalty_sensitivity_grid,
+    run_high_load_penalty_sensitivity_sweep,
 )
-from benchmarks.plots import PlotOptions, generate_hlp_sensitivity_plots, run_plots_cli
+from benchmarks.high_load_penalty_table import (
+    build_high_load_penalty_sensitivity_table,
+    render_high_load_penalty_sensitivity_csv,
+    render_high_load_penalty_sensitivity_latex,
+    render_high_load_penalty_sensitivity_markdown,
+)
+from benchmarks.plots import (
+    PlotOptions,
+    generate_high_load_penalty_sensitivity_plots,
+    run_plots_cli,
+)
 from benchmarks.runner import (
     BenchmarkInstance,
     BenchmarkRunConfig,
@@ -127,33 +133,33 @@ def _make_saturated_benchmark_instance() -> BenchmarkInstance:
     return BenchmarkInstance(name="SATURATED_MINI", problem=problem, dataset_metadata={})
 
 
-def test_hlp_sensitivity_grid_and_cli_preset_configuration() -> None:
-    grid = build_hlp_sensitivity_grid()
+def test_high_load_penalty_sensitivity_grid_and_cli_preset_configuration() -> None:
+    grid = build_high_load_penalty_sensitivity_grid()
     assert len(grid) == 8
     assert grid == (
-        HlpSweepPoint(0.0, 0.8),
-        HlpSweepPoint(10.0, 0.8),
-        HlpSweepPoint(50.0, 0.8),
-        HlpSweepPoint(100.0, 0.8),
-        HlpSweepPoint(250.0, 0.8),
-        HlpSweepPoint(500.0, 0.8),
-        HlpSweepPoint(500.0, 0.7),
-        HlpSweepPoint(500.0, 0.9),
+        HighLoadPenaltySweepPoint(0.0, 0.8),
+        HighLoadPenaltySweepPoint(10.0, 0.8),
+        HighLoadPenaltySweepPoint(50.0, 0.8),
+        HighLoadPenaltySweepPoint(100.0, 0.8),
+        HighLoadPenaltySweepPoint(250.0, 0.8),
+        HighLoadPenaltySweepPoint(500.0, 0.8),
+        HighLoadPenaltySweepPoint(500.0, 0.7),
+        HighLoadPenaltySweepPoint(500.0, 0.9),
     )
 
-    assert "hlp-sensitivity" in BENCHMARK_PRESETS
-    preset = get_benchmark_preset("hlp-sensitivity")
+    assert "high-load-penalty-sensitivity" in BENCHMARK_PRESETS
+    preset = get_benchmark_preset("high-load-penalty-sensitivity")
     assert preset.uet_datasets == ("UET_242_2",)
     assert (
         preset.default_algorithms
-        == HLP_SENSITIVITY_ALGORITHM_NAMES
+        == HIGH_LOAD_PENALTY_SENSITIVITY_ALGORITHM_NAMES
         == (
             "DSATUR",
             "DSATUR+SA",
             "ACO+SA",
         )
     )
-    assert preset.default_seeds == HLP_SENSITIVITY_SEEDS == (42, 43, 44, 45, 46)
+    assert preset.default_seeds == HIGH_LOAD_PENALTY_SENSITIVITY_SEEDS == (42, 43, 44, 45, 46)
 
 
 def test_runner_persists_stage_1_objective_decomposition_round_trip(tmp_path: Path) -> None:
@@ -187,14 +193,18 @@ def test_runner_persists_stage_1_objective_decomposition_round_trip(tmp_path: Pa
     )
 
 
-def test_hlp_sensitivity_sweep_executes_and_resumes_cleanly(tmp_path: Path) -> None:
+def test_high_load_penalty_sensitivity_sweep_executes_and_resumes_cleanly(tmp_path: Path) -> None:
     instance = _make_saturated_benchmark_instance()
     output_path = tmp_path / "hlp_sweep.jsonl"
     algorithms = [AlgorithmConfig(name="DSATUR", constructor=solvers.DsaturConstruction())]
-    first_points = (HlpSweepPoint(0.0, 0.8), HlpSweepPoint(500.0, 0.8))
-    full_points = (HlpSweepPoint(0.0, 0.8), HlpSweepPoint(500.0, 0.8), HlpSweepPoint(500.0, 0.7))
+    first_points = (HighLoadPenaltySweepPoint(0.0, 0.8), HighLoadPenaltySweepPoint(500.0, 0.8))
+    full_points = (
+        HighLoadPenaltySweepPoint(0.0, 0.8),
+        HighLoadPenaltySweepPoint(500.0, 0.8),
+        HighLoadPenaltySweepPoint(500.0, 0.7),
+    )
 
-    first_records = run_hlp_sensitivity_sweep(
+    first_records = run_high_load_penalty_sensitivity_sweep(
         [instance],
         algorithms,
         [42],
@@ -204,7 +214,7 @@ def test_hlp_sensitivity_sweep_executes_and_resumes_cleanly(tmp_path: Path) -> N
     )
     assert len(first_records) == 2
 
-    resumed_records = run_hlp_sensitivity_sweep(
+    resumed_records = run_high_load_penalty_sensitivity_sweep(
         [instance],
         algorithms,
         [42],
@@ -220,7 +230,7 @@ def test_hlp_sensitivity_sweep_executes_and_resumes_cleanly(tmp_path: Path) -> N
     assert len(all_stored) == 3
 
     with pytest.raises(ValueError, match="Cannot resume"):
-        run_hlp_sensitivity_sweep(
+        run_high_load_penalty_sensitivity_sweep(
             [instance],
             algorithms,
             [42],
@@ -276,7 +286,7 @@ def test_main_summary_table_separates_proximity_and_high_load_penalties() -> Non
     assert legacy_table.rows[0].high_load_penalty_mean is None
 
 
-def test_hlp_sensitivity_table_renderers_and_cli_and_plots(tmp_path: Path) -> None:
+def test_high_load_penalty_sensitivity_table_renderers_and_cli_and_plots(tmp_path: Path) -> None:
     records = [
         # Weight sweep at theta=0.8
         _make_record(
@@ -336,7 +346,7 @@ def test_hlp_sensitivity_table_renderers_and_cli_and_plots(tmp_path: Path) -> No
         ),
     ]
 
-    table = build_hlp_sensitivity_table(records)
+    table = build_high_load_penalty_sensitivity_table(records)
     assert table.has_multiple_dimensions is True
     weight_rows = [row for row in table.rows if row.sweep_dimension == "weight"]
     threshold_rows = [row for row in table.rows if row.sweep_dimension == "threshold"]
@@ -350,15 +360,15 @@ def test_hlp_sensitivity_table_renderers_and_cli_and_plots(tmp_path: Path) -> No
     assert weight_500_row.stage_2_feasibility_percent == pytest.approx(100.0)
     assert weight_500_row.proximity_tradeoff_percent_vs_zero == pytest.approx(5.0)
 
-    markdown = render_hlp_sensitivity_markdown(table)
+    markdown = render_high_load_penalty_sensitivity_markdown(table)
     assert "Proximity Penalty" in markdown
     assert "High-Load Penalty" in markdown
     assert "+5.00%" in markdown
 
-    csv_rows = list(csv.DictReader(io.StringIO(render_hlp_sensitivity_csv(table))))
+    csv_rows = list(csv.DictReader(io.StringIO(render_high_load_penalty_sensitivity_csv(table))))
     assert len(csv_rows) == 5
 
-    latex = render_hlp_sensitivity_latex(
+    latex = render_high_load_penalty_sensitivity_latex(
         table,
         options=LatexTableOptions(caption="HLP Sensitivity", label="tab:hlp_sensitivity"),
     )
@@ -373,13 +383,18 @@ def test_hlp_sensitivity_table_renderers_and_cli_and_plots(tmp_path: Path) -> No
 
     markdown_output = tmp_path / "hlp.md"
     cli_table = run_tables_cli(
-        [str(store_path), "--hlp-sensitivity", "--markdown-output", str(markdown_output)]
+        [
+            str(store_path),
+            "--high-load-penalty-sensitivity",
+            "--markdown-output",
+            str(markdown_output),
+        ]
     )
     assert cli_table == table
     assert markdown_output.exists()
 
     figure_directory = tmp_path / "figures"
-    written_plots = generate_hlp_sensitivity_plots(
+    written_plots = generate_high_load_penalty_sensitivity_plots(
         records,
         options=PlotOptions(output_directory=figure_directory, formats=("png", "pdf")),
     )
@@ -389,7 +404,7 @@ def test_hlp_sensitivity_table_renderers_and_cli_and_plots(tmp_path: Path) -> No
     cli_plots = run_plots_cli(
         [
             str(store_path),
-            "--hlp-sensitivity",
+            "--high-load-penalty-sensitivity",
             "--output-dir",
             str(tmp_path / "cli_figures"),
             "--formats",

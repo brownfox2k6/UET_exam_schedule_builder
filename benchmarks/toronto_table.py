@@ -20,7 +20,9 @@ from benchmarks.table_renderers import (
     format_mean_and_standard_deviation,
     format_optional_float,
     format_signed_percent,
+    mean_and_standard_deviation,
     relative_gap_percent,
+    render_for_export_format,
 )
 from benchmarks.toronto_dataset import (
     TORONTO_DECAY_BASE,
@@ -124,14 +126,6 @@ def _instance_sort_key(
     return (1, appearance_order[instance_name])
 
 
-def _mean_and_standard_deviation(values: Sequence[float]) -> tuple[float | None, float | None]:
-    if not values:
-        return None, None
-    mean_value = statistics.fmean(values)
-    standard_deviation = statistics.stdev(values) if len(values) > 1 else 0.0
-    return mean_value, standard_deviation
-
-
 def _summarize_toronto_group(
     instance_name: str,
     algorithm_name: str,
@@ -158,8 +152,8 @@ def _summarize_toronto_group(
             raw_penalties.append(raw_proximity)
             toronto_penalties.append(raw_penalty_to_toronto_penalty(raw_proximity, num_students))
 
-    raw_mean, raw_standard_deviation = _mean_and_standard_deviation(raw_penalties)
-    toronto_mean, toronto_standard_deviation = _mean_and_standard_deviation(toronto_penalties)
+    raw_mean, raw_standard_deviation = mean_and_standard_deviation(raw_penalties)
+    toronto_mean, toronto_standard_deviation = mean_and_standard_deviation(toronto_penalties)
     return TorontoSummaryRow(
         instance_name=instance_name,
         algorithm_name=algorithm_name,
@@ -460,11 +454,12 @@ def render_toronto_for_format(
     latex_options: LatexTableOptions | None = None,
 ) -> str:
     """Render a ``TorontoSummaryTable`` in the requested output format."""
-    if export_format == "markdown":
-        return render_toronto_markdown(table)
-    if export_format == "csv":
-        return render_toronto_csv(table)
-    return render_toronto_latex(table, options=latex_options)
+    return render_for_export_format(
+        export_format,
+        render_markdown=lambda: render_toronto_markdown(table),
+        render_csv=lambda: render_toronto_csv(table),
+        render_latex=lambda: render_toronto_latex(table, options=latex_options),
+    )
 
 
 __all__ = [

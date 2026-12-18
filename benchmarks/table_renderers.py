@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import io
 import math
+import statistics
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -438,6 +440,31 @@ def finite_float(value: Any) -> float | None:
     return None
 
 
+def mean_and_standard_deviation(values: Sequence[float]) -> tuple[float | None, float | None]:
+    """Return ``(mean, sample_standard_deviation)`` for non-empty values, or ``(None, None)``."""
+    if not values:
+        return None, None
+    mean_value = statistics.fmean(values)
+    standard_deviation = statistics.stdev(values) if len(values) > 1 else 0.0
+    return mean_value, standard_deviation
+
+
+def render_for_export_format(
+    export_format: ExportFormat,
+    *,
+    render_markdown: Callable[[], str],
+    render_csv: Callable[[], str],
+    render_latex: Callable[[], str],
+) -> str:
+    """Dispatch table rendering by ``export_format`` using a single shared mapping."""
+    renderers: dict[ExportFormat, Callable[[], str]] = {
+        "markdown": render_markdown,
+        "csv": render_csv,
+        "latex": render_latex,
+    }
+    return renderers[export_format]()
+
+
 def relative_gap_percent(
     metric_value: float | None,
     baseline_value: int | float | None,
@@ -631,14 +658,15 @@ def render_table_for_format(
     latex_options: LatexTableOptions | None = None,
 ) -> str:
     """Render an aggregated ``BenchmarkSummaryTable`` in the requested output format."""
-    if export_format == "markdown":
-        return render_markdown_table(table, include_baseline=include_baseline)
-    if export_format == "csv":
-        return render_csv_table(table, include_baseline=include_baseline)
-    return render_latex_table(
-        table,
-        include_baseline=include_baseline,
-        options=latex_options,
+    return render_for_export_format(
+        export_format,
+        render_markdown=lambda: render_markdown_table(table, include_baseline=include_baseline),
+        render_csv=lambda: render_csv_table(table, include_baseline=include_baseline),
+        render_latex=lambda: render_latex_table(
+            table,
+            include_baseline=include_baseline,
+            options=latex_options,
+        ),
     )
 
 
@@ -651,8 +679,10 @@ __all__ = [
     "format_mean_and_standard_deviation",
     "format_optional_float",
     "format_signed_percent",
+    "mean_and_standard_deviation",
     "relative_gap_percent",
     "render_csv_table",
+    "render_for_export_format",
     "render_latex_table",
     "render_markdown_table",
     "render_table_for_format",

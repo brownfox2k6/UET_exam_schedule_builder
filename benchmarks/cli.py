@@ -18,10 +18,10 @@ from benchmarks.catalog import (
     select_kempe_ablation_algorithms,
     select_standard_algorithms,
 )
-from benchmarks.hlp_sensitivity import (
-    HLP_SENSITIVITY_ALGORITHM_NAMES,
-    HLP_SENSITIVITY_SEEDS,
-    run_hlp_sensitivity_sweep,
+from benchmarks.high_load_penalty_sensitivity import (
+    HIGH_LOAD_PENALTY_SENSITIVITY_ALGORITHM_NAMES,
+    HIGH_LOAD_PENALTY_SENSITIVITY_SEEDS,
+    run_high_load_penalty_sensitivity_sweep,
 )
 from benchmarks.runner import (
     BenchmarkInstance,
@@ -50,7 +50,7 @@ PresetName = Literal[
     "synthetic",
     "hybrid",
     "kempe-ablation",
-    "hlp-sensitivity",
+    "high-load-penalty-sensitivity",
     "toronto",
 ]
 
@@ -152,17 +152,17 @@ BENCHMARK_PRESETS: Mapping[PresetName, BenchmarkPreset] = MappingProxyType(
             default_seeds=_KEMPE_ABLATION_SEEDS,
             default_time_limit=30.0,
         ),
-        "hlp-sensitivity": BenchmarkPreset(
-            name="hlp-sensitivity",
+        "high-load-penalty-sensitivity": BenchmarkPreset(
+            name="high-load-penalty-sensitivity",
             description=(
-                "1D HLP sensitivity sweep on UET_242_2 across w_hlp in {0, 10, 50, 100, 250, 500} "
-                "at theta_hlp=0.8 and theta_hlp in {0.7, 0.8, 0.9} at w_hlp=500 for "
-                "DSATUR, DSATUR+SA, and ACO+SA across 5 seeds."
+                "1D high-load penalty sensitivity sweep on UET_242_2 across weight in "
+                "{0, 10, 50, 100, 250, 500} at threshold=0.8 and threshold in {0.7, 0.8, 0.9} "
+                "at weight=500 for DSATUR, DSATUR+SA, and ACO+SA across 5 seeds."
             ),
             uet_datasets=("UET_242_2",),
             synthetic_tiers=(),
-            default_algorithms=HLP_SENSITIVITY_ALGORITHM_NAMES,
-            default_seeds=HLP_SENSITIVITY_SEEDS,
+            default_algorithms=HIGH_LOAD_PENALTY_SENSITIVITY_ALGORITHM_NAMES,
+            default_seeds=HIGH_LOAD_PENALTY_SENSITIVITY_SEEDS,
             default_time_limit=30.0,
         ),
         "toronto": BenchmarkPreset(
@@ -524,7 +524,7 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
             high_load_penalty_weight=0.0,
             high_load_threshold=evaluation_params.high_load_threshold,
         )
-        if preset.name == "hlp-sensitivity"
+        if preset.name == "high-load-penalty-sensitivity"
         else evaluation_params
     )
     selected_instances: Sequence[str] | None = None
@@ -544,8 +544,8 @@ def run_cli(argv: Sequence[str] | None = None) -> list[BenchmarkRecord]:
         run_config=run_config,
         evaluation_params=evaluation_params,
     )
-    if preset.name == "hlp-sensitivity":
-        return run_hlp_sensitivity_sweep(
+    if preset.name == "high-load-penalty-sensitivity":
+        return run_high_load_penalty_sensitivity_sweep(
             instances,
             algorithms,
             seeds,
