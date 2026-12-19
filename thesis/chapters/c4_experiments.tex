@@ -4,50 +4,55 @@
 \section{Experimental Protocol and Environment}
 \label{sec:4.1}
 
-We ran all experiments on an Apple MacBook Air (Apple~M4, 10-core CPU, 16\,GB RAM, macOS~15.6) using a Release C++23 build (Apple Clang~17.0.0), Python~3.13.15, and Google OR-Tools~9.15~\cite{ortools}. To isolate algorithmic efficiency fairly across constructive and trajectory methods, the benchmark harness enforced single-threaded execution throughout (single worker thread for both \texttt{ACO} and Stage-2 CP-SAT). Every feasible Stage-1 solution returned by C++ was re-evaluated by an independent schedule validator and matched within a $10^{-9}$ relative and absolute tolerance before persistence.
+We ran all experiments on an Apple MacBook Air (Apple~M4, 10-core CPU, 16\,GB RAM, macOS~15.6) using a Release C++23 build (Apple Clang~17.0.0), Python~3.13.15, and Google OR-Tools~9.15~\cite{ortools}. To isolate algorithmic efficiency fairly across constructive and trajectory methods, the benchmark harness enforced single-threaded execution throughout (single worker thread for both \texttt{ACO} and Stage-2 CP-SAT). An independent schedule validator re-evaluated every feasible Stage-1 solution from C++ and confirmed agreement within a $10^{-9}$ relative and absolute tolerance before persistence. We recorded all 1,423 runs under a single verified repository revision (\texttt{f3b81473}) with zero duplicate keys, zero timing anomalies, and zero throughput outliers.
 
 \begin{table}[htbp]
 \centering
 \small
-\caption[Hyperparameter settings used across the benchmark campaigns.]{Hyperparameter settings used across the benchmark campaigns. All iterative Stage-1 solvers run without fixed iteration caps (time-budgeted); \texttt{TS}, \texttt{SA}, \texttt{LAHC}, and \texttt{GD} share neighborhood weights $(w_1, w_2, w_K) = (0.7, 0.15, 0.15)$.}
+\caption[Hyperparameter settings used across the benchmark campaigns.]{Hyperparameter settings used across the benchmark campaigns. All iterative Stage-1 solvers run without fixed iteration caps (time-budgeted), and all five Stage-1b improvers (\texttt{LS}, \texttt{TS}, \texttt{SA}, \texttt{LAHC}, \texttt{GD}) share unified neighborhood weights $(w_1, w_2, w_K) = (0.7, 0.15, 0.15)$.}
 \label{tab:algorithm-config}
 \renewcommand{\arraystretch}{1.15}
-\begin{tabularx}{\linewidth}{@{}l X@{}}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X@{}}
 \toprule
 \textbf{Component} & \textbf{Parameter Settings} \\
 \midrule
-Evaluation & Proximity decay base $b = 2.0$; horizon cutoff $D = \infty$ (unbounded); high-load penalty weight $w_{\text{hlp}} = 500.0$ (ablation: $0.0$), threshold $\theta_{\text{hlp}} = 0.8$. \\
+Evaluation & Proximity decay base $b = 2.0$; hard horizon cutoff $D = \infty$ (VNU-UET and synthetic) or $D = 6.0$ (Capacitated Toronto); high-load penalty weight $w_{\text{hlp}} = 500.0$ (1D sweep: $\{0, 10, 50, 100, 250, 500\}$), threshold $\theta_{\text{hlp}} = 0.8$ (1D sweep: $\{0.7, 0.8, 0.9\}$). \\
 \midrule
 Stage~1a (\texttt{DSATUR}) & Candidate list size $L_{\text{cand}} = 1$; retry limit $M_{\text{try}} = 100$. \\
-Stage~1a (\texttt{ACO}) & Colony size $m = 10$; $\alpha = 1.0$; $\beta = 2.0$; $\rho = 0.1$; $[\tau_{\min}, \tau_{\max}] = [0.01, 1.0]$; $M_{\text{try}} = 100$. \\
+Stage~1a (\texttt{ACO}) & Colony size $m = 10$; $\alpha = 1.0$; $\beta = 2.0$; $\rho = 0.1$; heuristic smoothing $\varepsilon = 0.1$ (min-max normalized); $[\tau_{\min}, \tau_{\max}] = [0.01, 1.0]$; $M_{\text{try}} = 100$; memetic variant intensifies $\mathbf{t}^{\text{best}}$ via bounded \texttt{LS} before pheromone update. \\
 \midrule
-Stage~1b (\texttt{LS}) & Operator weights $(w_1, w_2, w_K) = (0.5, 0.5, 0.0)$; no improvement or patience cap. \\
+Stage~1b (\texttt{LS}) & Unified operator weights $(w_1, w_2, w_K) = (0.7, 0.15, 0.15)$ (Kempe ablation: $(0.5, 0.5, 0.0)$); no improvement or patience cap. \\
 Stage~1b (\texttt{TS}) & Tabu tenure $U\{7, 15\}$; candidate list size $= 64$. \\
-Stage~1b (\texttt{SA}) & $T_0 = 100.0$, $T_{\min} = 0.001$; wall-clock horizon log-linear cooling. \\
+Stage~1b (\texttt{SA}) & $T_0 = 100.0$, $T_{\min} = 10^{-3}$; wall-clock horizon log-linear cooling. \\
 Stage~1b (\texttt{LAHC}) & History buffer length $L_H = 5{,}000$. \\
 Stage~1b (\texttt{GD}) & Initial water-level factor $= 1.05$; linear wall-clock decay. \\
 \midrule
 Hybrid split & Stage-1a time fraction $f = 0.5$ for all \texttt{ACO+*} hybrids (sensitivity: $0.2, 0.5, 0.8$). \\
-Stage~2 (CP-SAT) & Per-slot time cap $= 5.0$\,s; \texttt{num\_search\_workers} $= 1$; \texttt{linearization\_level} $= 2$. \\
+Stage~2 (CP-SAT) & Per-slot time cap $= 15.0$\,s; \texttt{num\_search\_workers} $= 1$; \texttt{linearization\_level} $= 2$; per-slot optimality and objective-gap telemetry enabled. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\hyperref[tab:algorithm-config]{Table~\ref{tab:algorithm-config}} lists all solver and evaluation settings. We tested all 12 combinations formed by crossing two Stage-1a constructors (\texttt{DSATUR}, \texttt{ACO}) with six Stage-1b modes (standalone, \texttt{LS}, \texttt{TS}, \texttt{SA}, \texttt{LAHC}, \texttt{GD}) over 523 benchmark runs grouped into five experimental studies (seven benchmark files):
+\hyperref[tab:algorithm-config]{Table~\ref{tab:algorithm-config}} lists all solver and evaluation settings. We evaluated all 12 combinations formed by crossing two Stage-1a constructors (\texttt{DSATUR}, \texttt{ACO}) with six Stage-1b modes (standalone, \texttt{LS}, \texttt{TS}, \texttt{SA}, \texttt{LAHC}, \texttt{GD}), plus pipeline-level \texttt{ACO-LS-Memetic}, across 1,423 controlled benchmark runs grouped into eight experimental campaigns:
 \begin{enumerate}
-    \item \textbf{Main UET benchmarks (240 runs):} All 12 algorithms over 10 paired random seeds ($\{42, \dots, 51\}$) on \texttt{UET\_242\_1} (30\,s Stage-1 budget) and \texttt{UET\_242\_2} (90\,s Stage-1 budget) with $w_{\text{hlp}} = 500$.
-    \item \textbf{HLP ablation (60 runs):} All 12 algorithms over 5 seeds ($\{42, \dots, 46\}$) on \texttt{UET\_242\_2} at 90\,s with $w_{\text{hlp}} = 0$, compared against the 10-seed \texttt{HLP=500} baseline runs.
+    \item \textbf{Main VNU-UET benchmarks (240 runs):} All 12 algorithms over 10 paired random seeds ($\{42, \dots, 51\}$) on \texttt{UET\_242\_1} (30\,s Stage-1 budget) and \texttt{UET\_242\_2} (90\,s Stage-1 budget) with $w_{\text{hlp}} = 500$ and $\theta_{\text{hlp}} = 0.8$.
+    \item \textbf{Memetic ACO evaluation (10 runs):} Pipeline-level \texttt{ACO-LS-Memetic} over the same 10 paired seeds ($\{42, \dots, 51\}$) on \texttt{UET\_242\_2} at 90\,s.
+    \item \textbf{1D HLP sensitivity sweep (120 runs):} \texttt{DSATUR}, \texttt{DSATUR+SA}, and \texttt{ACO+SA} over 5 seeds ($\{42, \dots, 46\}$) on \texttt{UET\_242\_2} at 90\,s across $w_{\text{hlp}} \in \{0, 10, 50, 100, 250, 500\}$ at $\theta_{\text{hlp}} = 0.8$ and $\theta_{\text{hlp}} \in \{0.7, 0.8, 0.9\}$ at $w_{\text{hlp}} = 500$, reporting $F_{\text{prox}}$ and $F_{\text{hlp}}$ separately.
+    \item \textbf{$2 \times 2$ Kempe-chain ablation (40 runs):} \texttt{DSATUR+LS} and \texttt{DSATUR+SA} over 10 paired seeds ($\{42, \dots, 51\}$) on \texttt{UET\_242\_2} at 90\,s comparing $(w_1, w_2, w_K) = (0.5, 0.5, 0.0)$ against $(0.7, 0.15, 0.15)$.
     \item \textbf{Hybrid time-fraction sensitivity (40 additional runs):} The four top-tier \texttt{ACO} hybrids (\texttt{ACO+TS}, \texttt{ACO+SA}, \texttt{ACO+LAHC}, \texttt{ACO+GD}) over 5 seeds ($\{42, \dots, 46\}$) on \texttt{UET\_242\_2} at $f = 0.2$ and $f = 0.8$, compared against $f = 0.5$ from the main campaign.
-    \item \textbf{Standalone ACO budget scaling (3 runs):} \texttt{ACO} over 3 seeds ($\{42, 43, 44\}$) on \texttt{UET\_242\_2} with a 300\,s budget compared against 90\,s.
-    \item \textbf{Synthetic scalability suite (180 runs):} All 12 algorithms over 5 seeds ($\{42, \dots, 46\}$) on three synthetic tiers at a 30\,s Stage-1 budget and $w_{\text{hlp}} = 500$.
+    \item \textbf{Standalone ACO budget scaling (13 runs):} Standalone \texttt{ACO} on \texttt{UET\_242\_2} at 18\,s (5 seeds), 45\,s (5 seeds), and 300\,s (3 seeds, $\{42, 43, 44\}$), compared against 90\,s from the main campaign.
+    \item \textbf{Synthetic scalability suite (180 runs):} All 12 algorithms over 5 seeds ($\{42, \dots, 46\}$) across three synthetic tiers incorporating 20\% single-room oral sections at a 30\,s Stage-1 budget and $w_{\text{hlp}} = 500$.
+    \item \textbf{Capacitated Toronto external validation (780 runs):} All 12 algorithms over 5 seeds ($\{42, \dots, 46\}$) across all 13 Capacitated Toronto instances~\cite{carter1996} at a 30\,s Stage-1 budget ($D = 6.0$, Stage~2 disabled).
 \end{enumerate}
 
-For multi-seed statistical comparisons~\cite{demsar2006}, we applied Friedman omnibus tests ($\chi^2_F$) with Iman--Davenport corrections ($F_F$) across all 12 algorithms paired by seed, followed by exact two-sided paired Wilcoxon signed-rank tests adjusted with the Holm--Bonferroni procedure~\cite{holm1979}, alongside Vargha--Delaney $\hat{A}_{12}$ stochastic-dominance effect sizes~\cite{vargha2000} ($\hat{A}_{12} > 0.5$ favors the first algorithm). We tested Stage-2 feasibility proportions in the HLP ablation via two-sided Fisher exact tests. For $n = 5$ paired seeds, the minimum achievable two-sided exact Wilcoxon raw $p$-value is $2 \cdot (1/2)^5 = 0.0625$, preventing single-pair significance at $\alpha = 0.05$ on 5-seed subsets after multiplicity adjustment.
+Because the audited official VNU-UET schedules contain hard constraint violations, \texttt{Official UET (Audit)} serves strictly as an operational auditing reference rather than a feasible optimization baseline, while \texttt{DSATUR} provides the primary feasible quantitative baseline for relative gap comparisons.
 
-\section{Benchmark Datasets and Official Baselines}
+For multi-seed statistical comparisons~\cite{demsar2006}, we applied Friedman omnibus tests ($\chi^2_F$) with Iman--Davenport corrections ($F_F$) across all 12 algorithms paired by seed, followed by exact two-sided paired Wilcoxon signed-rank tests adjusted with the Holm--Bonferroni procedure~\cite{holm1979}, alongside Vargha--Delaney $\hat{A}_{12}$ stochastic-dominance effect sizes~\cite{vargha2000} ($\hat{A}_{12} > 0.5$ favors the first algorithm). We tested Stage-2 feasibility proportions in the HLP sensitivity study via two-sided Fisher exact tests. For $n = 5$ paired seeds, the minimum achievable two-sided exact Wilcoxon raw $p$-value is $2 \cdot (1/2)^5 = 0.0625$, preventing single-pair significance at $\alpha = 0.05$ on 5-seed subsets after multiplicity adjustment.
+
+\section{Benchmark Datasets and Audited Official Schedules}
 \label{sec:4.2}
 
-Two real examination cycles from Semester~II of 2024--2025 at VNU-UET (\texttt{UET\_242\_1} and \texttt{UET\_242\_2}) and three synthetic tiers (\texttt{small}, \texttt{medium}, \texttt{large} at generator seed~42) compose our benchmark suite (\hyperref[tab:datasets-summary]{Table~\ref{tab:datasets-summary}}). The synthetic generator planted feasible schedules by cycling exam assignments uniformly across balanced slots with cross-slot student conflicts, and we validated every generated instance before benchmarking.
+Two real examination cycles from Semester~II of 2024--2025 at VNU-UET (\texttt{UET\_242\_1} and \texttt{UET\_242\_2}) and three synthetic tiers (\texttt{small}, \texttt{medium}, \texttt{large} at generator seed~42, configured with 20\% single-room oral sections) compose our primary benchmark suite (\hyperref[tab:datasets-summary]{Table~\ref{tab:datasets-summary}}). The synthetic generator planted feasible schedules by cycling exam assignments uniformly across balanced slots with cross-slot student conflicts, and we validated every generated instance before benchmarking.
 
 \begin{table}[htbp]
 \centering
@@ -60,19 +65,21 @@ Instance & Exams & Sections & Oral Sec. & Students & Enrollments & Rooms & Seats
 \midrule
 \texttt{UET\_242\_1} & 31 & 61 & 5 & 1,464 & 4,691 & 35 & 1,430 & 21 (8\,d) & 17.20 \\
 \texttt{UET\_242\_2} & 238 & 429 & 113 & 6,486 & 25,870 & 45 & 1,760 & 55 (19\,d) & 12.51 \\
-\texttt{synthetic\_small} & 25 & 36 & 0 & 1,183 & 1,362 & 10 & 400 & 12 (3\,d) & 20.00 \\
-\texttt{synthetic\_medium} & 80 & 122 & 0 & 3,460 & 5,183 & 15 & 630 & 24 (6\,d) & 18.01 \\
-\texttt{synthetic\_large} & 180 & 307 & 0 & 9,551 & 16,863 & 27 & 1,105 & 40 (10\,d) & 15.00 \\
+\texttt{synthetic\_small} & 25 & 36 & 5 & 1,183 & 1,362 & 10 & 420 & 12 (3\,d) & 20.00 \\
+\texttt{synthetic\_medium} & 80 & 122 & 30 & 3,460 & 5,183 & 16 & 670 & 24 (6\,d) & 18.01 \\
+\texttt{synthetic\_large} & 180 & 307 & 60 & 9,551 & 16,863 & 27 & 1,105 & 40 (10\,d) & 15.00 \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
-The two VNU-UET datasets operate across two campuses (Xuan Thuy and Hoa Lac) and contain nested room pools: 4~pools in \texttt{UET\_242\_1} (31 Xuan Thuy rooms including 7 computer laboratories, plus 4 Hoa Lac rooms) and 6~pools in \texttt{UET\_242\_2} (39 Xuan Thuy rooms including 7 computer laboratories, plus 6 Hoa Lac rooms, forming nested laboratory, campus, and combined subsets). Auditing the official VNU-UET schedules under our model exposes structural failures:
+The two VNU-UET datasets operate across two campuses (Xuan Thuy and Hoa Lac) and contain nested room pools. Specifically, \texttt{UET\_242\_1} defines 4~pools (31 Xuan Thuy rooms including 7 computer laboratories, plus 4 Hoa Lac rooms), and \texttt{UET\_242\_2} defines 6~pools (39 Xuan Thuy rooms including 7 computer laboratories, plus 6 Hoa Lac rooms, forming nested laboratory, campus, and combined subsets). Auditing the official VNU-UET schedules under our model exposes structural failures:
 \begin{itemize}
-    \item \textbf{\texttt{UET\_242\_1} baseline:} Satisfies Stage-1 feasibility (0 student conflicts, 0 pool violations) with proximity penalty $5{,}655.31$, HLP $4{,}369.98$, and total Stage-1 penalty $10{,}025.29$ under $w_{\text{hlp}} = 500$. In Stage~2, however, the official assignment incurs 6 shared-room conflicts across 137 opened rooms, 2 extra campuses, and 1,192 unused seats.
-    \item \textbf{\texttt{UET\_242\_2} baseline:} Violates Stage-1 feasibility with 13 student conflicts across 7 exam pairs (proximity penalty $21{,}537.31$, HLP $1{,}952.97$, total Stage-1 penalty $23{,}490.28$), and fails Stage~2 with 20 shared-room conflicts and 4 multi-campus split sections across 780 opened rooms, 8 extra campuses, and 5,933 unused seats.
+    \item \textbf{\texttt{UET\_242\_1} (Audit):} Satisfies Stage-1 feasibility (0 student conflicts, 0 pool violations) with proximity penalty $5{,}655.31$, HLP $4{,}369.98$, and total Stage-1 penalty $10{,}025.29$ under $w_{\text{hlp}} = 500$. In Stage~2, however, the official assignment incurs 6 shared-room conflicts across 137 opened rooms, 2 extra campuses, and 1,192 unused seats.
+    \item \textbf{\texttt{UET\_242\_2} (Audit):} Violates Stage-1 feasibility with 13 student conflicts across 7 exam pairs (proximity penalty $21{,}537.31$, HLP $1{,}952.97$, total Stage-1 penalty $23{,}490.28$), and fails Stage~2 with 20 shared-room conflicts and 4 multi-campus split sections across 780 opened rooms, 8 extra campuses, and 5,933 unused seats.
 \end{itemize}
+
+For external validation beyond VNU-UET, we evaluated all 13 public Capacitated Toronto instances (\texttt{car91}--\texttt{yor83})~\cite{carter1996} under unit slot spacing, $b = 2.0$, and hard horizon cutoff $D = 6.0$, which maps directly onto our Stage-1 model without relaxing or distorting benchmark rules (\hyperref[sec:4.8]{Section~\ref{sec:4.8}}). Full compliance with the ITC-2007 Examination Timetabling Track~\cite{mccollum2007,vanbulck2025} requires variable durations, precedence/co-scheduling rules, and room-exclusivity constraints outside the VNU-UET specification (\hyperref[subsec:2.1.3]{Section~\ref{subsec:2.1.3}}), so we defer full ITC-2007 support to future work (\hyperref[sec:5.4]{Section~\ref{sec:5.4}}).
 
 \section{Main Results on Real VNU-UET Datasets}
 \label{sec:4.3}
@@ -82,34 +89,35 @@ The two VNU-UET datasets operate across two campuses (Xuan Thuy and Hoa Lac) and
 
 \begin{table}[htbp]
 \centering
-\caption[Main benchmark results on \texttt{UET\_242\_1}.]{Main benchmark results on \texttt{UET\_242\_1} (30\,s Stage-1 budget, 10 seeds, \texttt{HLP=500}). Official Stage~1 is feasible, whereas official Stage~2 incurs 6 shared-room conflicts; all 12 algorithms achieved 10/10 Stage-1 and 10/10 Stage-2 feasibility. Bold denotes the lowest Best and Mean Stage-1 penalties.}
+\setlength{\tabcolsep}{3pt}
+\caption[Main benchmark results on \texttt{UET\_242\_1}.]{Main benchmark results on \texttt{UET\_242\_1} (30\,s Stage-1 budget, 10 seeds, $w_{\text{hlp}} = 500$). Official Stage~1 is feasible, whereas official Stage~2 incurs 6 shared-room conflicts; all 12 algorithms achieved 10/10 Stage-1 and 10/10 Stage-2 feasibility (all opening 2.00 extra campuses, $+0.0\%$). Gap vs.\ DSATUR denotes mean Stage-1 penalty relative to feasible \texttt{DSATUR} ($9{,}107.77$), Camp.\ denotes extra campuses, and Unused denotes unused seats. Bold marks the lowest Best and Mean Stage-1 penalties.}
 \label{tab:uet_242_1_main}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}lrrrrrrrrrr@{}}
 \toprule
-Algorithm & Best & Mean $\pm$ Std & Median & Gap (\%) & S2 Opt & Rooms & Extra Camp. & Unused Seats & S1 Time (s) & S2 Time (s) \\
+Algorithm & Best & Mean $\pm$ Std & Median & Gap vs.\ DSATUR & S2 Opt & Rooms & Camp. & Unused & S1 (s) & S2 (s) \\
 \midrule
-Official UET & 10,025.29 & --- & --- & 0.00\% & --- & 137 & 2 & 1,192 & --- & --- \\
+Official UET (Audit) & 10,025.29 & --- & --- & --- & --- & 137 & 2 & 1,192 & --- & --- \\
 \midrule
-\texttt{DSATUR} & 8,888.07 & 9,107.77 $\pm$ 221.51 & 9,068.30 & $-9.15\%$ & 10/10 & 126.0 ($-8.03\%$) & 2.00 ($+0.00\%$) & 627.0 ($-47.40\%$) & 0.00 & 0.10 \\
-\texttt{DSATUR+LS} & 8,330.27 & 8,431.93 $\pm$ 262.57 & 8,346.89 & $-15.89\%$ & 10/10 & 126.1 ($-7.96\%$) & 2.00 ($+0.00\%$) & 629.5 ($-47.19\%$) & 30.00 & 0.13 \\
-\texttt{DSATUR+TS} & 8,223.90 & 8,315.15 $\pm$ 40.25 & 8,330.27 & $-17.06\%$ & 10/10 & 126.2 ($-7.88\%$) & 2.00 ($+0.00\%$) & 633.0 ($-46.90\%$) & 30.00 & 0.14 \\
-\texttt{DSATUR+SA} & \textbf{8,135.79} & \textbf{8,181.48 $\pm$ 20.63} & 8,192.50 & $-18.39\%$ & 10/10 & 126.0 ($-8.03\%$) & 2.00 ($+0.00\%$) & 628.5 ($-47.27\%$) & 30.00 & 0.09 \\
-\texttt{DSATUR+LAHC} & 8,177.79 & 8,225.76 $\pm$ 29.06 & 8,236.03 & $-17.95\%$ & 10/10 & 126.6 ($-7.59\%$) & 2.00 ($+0.00\%$) & 635.0 ($-46.73\%$) & 30.00 & 0.24 \\
-\texttt{DSATUR+GD} & \textbf{8,135.79} & 8,206.45 $\pm$ 35.43 & 8,211.87 & $-18.14\%$ & 10/10 & 126.3 ($-7.81\%$) & 2.00 ($+0.00\%$) & 632.0 ($-46.98\%$) & 30.00 & 0.10 \\
+\texttt{DSATUR} & 8,888.07 & 9,107.77 $\pm$ 221.51 & 9,068.30 & 0.0\% & 10/10 & 126.0 ($-8.0\%$) & 2.00 & 627.0 ($-47.4\%$) & $<$0.01 & 0.10 \\
+\texttt{DSATUR+LS} & 8,266.11 & 8,337.20 $\pm$ 72.29 & 8,332.10 & $-8.5\%$ & 10/10 & 126.3 ($-7.8\%$) & 2.00 & 631.0 ($-47.1\%$) & 30.00 & 0.13 \\
+\texttt{DSATUR+TS} & 8,223.90 & 8,315.15 $\pm$ 40.25 & 8,330.27 & $-8.7\%$ & 10/10 & 126.2 ($-7.9\%$) & 2.00 & 633.0 ($-46.9\%$) & 30.00 & 0.13 \\
+\texttt{DSATUR+SA} & \textbf{8,135.79} & \textbf{8,163.22 $\pm$ 28.64} & 8,160.24 & $-10.4\%$ & 10/10 & 126.0 ($-8.0\%$) & 2.00 & 628.5 ($-47.3\%$) & 30.00 & 0.27 \\
+\texttt{DSATUR+LAHC} & 8,177.79 & 8,225.76 $\pm$ 29.06 & 8,236.03 & $-9.7\%$ & 10/10 & 126.6 ($-7.6\%$) & 2.00 & 635.0 ($-46.7\%$) & 30.00 & 0.24 \\
+\texttt{DSATUR+GD} & \textbf{8,135.79} & 8,191.50 $\pm$ 38.78 & 8,194.75 & $-10.1\%$ & 10/10 & 126.4 ($-7.7\%$) & 2.00 & 635.5 ($-46.7\%$) & 30.00 & 0.21 \\
 \midrule
-\texttt{ACO} & 8,265.12 & 8,334.43 $\pm$ 44.99 & 8,330.87 & $-16.87\%$ & 10/10 & 126.1 ($-7.96\%$) & 2.00 ($+0.00\%$) & 628.0 ($-47.32\%$) & 30.00 & 0.16 \\
-\texttt{ACO+LS} & 8,201.46 & 8,321.18 $\pm$ 55.79 & 8,328.16 & $-17.00\%$ & 10/10 & 126.1 ($-7.96\%$) & 2.00 ($+0.00\%$) & 628.5 ($-47.27\%$) & 30.00 & 0.14 \\
-\texttt{ACO+TS} & 8,201.46 & 8,299.14 $\pm$ 57.63 & 8,297.96 & $-17.22\%$ & 10/10 & 126.2 ($-7.88\%$) & 2.00 ($+0.00\%$) & 632.0 ($-46.98\%$) & 30.00 & 0.27 \\
-\texttt{ACO+SA} & \textbf{8,135.79} & 8,182.11 $\pm$ 24.04 & 8,185.16 & $-18.39\%$ & 10/10 & 126.1 ($-7.96\%$) & 2.00 ($+0.00\%$) & 630.5 ($-47.11\%$) & 30.00 & 0.09 \\
-\texttt{ACO+LAHC} & 8,176.97 & 8,261.60 $\pm$ 51.70 & 8,261.62 & $-17.59\%$ & 10/10 & 126.4 ($-7.74\%$) & 2.00 ($+0.00\%$) & 632.5 ($-46.94\%$) & 30.00 & 0.19 \\
-\texttt{ACO+GD} & \textbf{8,135.79} & 8,202.21 $\pm$ 34.37 & 8,206.34 & $-18.18\%$ & 10/10 & 126.1 ($-7.96\%$) & 2.00 ($+0.00\%$) & 632.5 ($-46.94\%$) & 30.00 & 0.11 \\
+\texttt{ACO} & 8,171.43 & 8,231.93 $\pm$ 63.45 & 8,203.48 & $-9.6\%$ & 10/10 & 126.6 ($-7.6\%$) & 2.00 & 635.5 ($-46.7\%$) & 30.00 & 0.20 \\
+\texttt{ACO+LS} & 8,147.82 & 8,218.08 $\pm$ 62.05 & 8,203.78 & $-9.8\%$ & 10/10 & 126.5 ($-7.7\%$) & 2.00 & 634.5 ($-46.8\%$) & 30.00 & 0.20 \\
+\texttt{ACO+TS} & 8,147.82 & 8,215.87 $\pm$ 61.64 & 8,202.28 & $-9.8\%$ & 10/10 & 126.5 ($-7.7\%$) & 2.00 & 635.0 ($-46.7\%$) & 30.00 & 0.20 \\
+\texttt{ACO+SA} & \textbf{8,135.79} & 8,180.76 $\pm$ 28.06 & 8,184.82 & $-10.2\%$ & 10/10 & 126.1 ($-8.0\%$) & 2.00 & 633.0 ($-46.9\%$) & 30.00 & 0.11 \\
+\texttt{ACO+LAHC} & 8,147.82 & 8,200.92 $\pm$ 48.28 & 8,200.41 & $-10.0\%$ & 10/10 & 126.5 ($-7.7\%$) & 2.00 & 633.0 ($-46.9\%$) & 30.00 & 0.11 \\
+\texttt{ACO+GD} & \textbf{8,135.79} & 8,180.64 $\pm$ 28.56 & 8,182.54 & $-10.2\%$ & 10/10 & 126.2 ($-7.9\%$) & 2.00 & 632.5 ($-46.9\%$) & 30.00 & 0.10 \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
-All 12 algorithms solved \texttt{UET\_242\_1} to 10/10 Stage-1 feasibility and 10/10 provably optimal Stage-2 room assignment in under 0.27\,s per run (\hyperref[tab:uet_242_1_main]{Table~\ref{tab:uet_242_1_main}}). Mean Stage-1 penalty dropped below the official baseline ($10{,}025.29$) by 9.15\% with standalone \texttt{DSATUR} ($9{,}107.77$) and by 18.39\% with both \texttt{DSATUR+SA} ($8{,}181.48 \pm 20.63$) and \texttt{ACO+SA} ($8{,}182.11 \pm 24.04$). Four solvers reached the global best run penalty of $8{,}135.79$ (\texttt{DSATUR+SA}, \texttt{DSATUR+GD}, \texttt{ACO+SA}, \texttt{ACO+GD}). Every solver eliminated the official baseline's 6 shared-room conflicts while cutting opened rooms from 137 to 126.0--126.6 ($-7.59\%$ to $-8.03\%$) and unused seats from 1,192 to 627.0--635.0 ($-46.73\%$ to $-47.40\%$).
+All 12 algorithms solved \texttt{UET\_242\_1} to 10/10 Stage-1 feasibility and 10/10 provably optimal Stage-2 room assignment in 0.10--0.27\,s per run (\hyperref[tab:uet_242_1_main]{Table~\ref{tab:uet_242_1_main}}). Mean Stage-1 penalty dropped below feasible \texttt{DSATUR} ($9{,}107.77$) by 10.37\% with \texttt{DSATUR+SA} ($8{,}163.22 \pm 28.64$), followed closely by \texttt{ACO+GD} ($8{,}180.64 \pm 28.56$, $-10.18\%$) and \texttt{ACO+SA} ($8{,}180.76 \pm 28.06$, $-10.18\%$). Relative to the audited official schedule's Stage-1 penalty ($10{,}025.29$), \texttt{DSATUR+SA} reduced Stage-1 penalty by 18.57\%. Four solvers reached the overall best run penalty of $8{,}135.79$ (\texttt{DSATUR+SA}, \texttt{DSATUR+GD}, \texttt{ACO+SA}, \texttt{ACO+GD}). Every solver eliminated the audited official schedule's 6 shared-room conflicts while cutting opened rooms from 137 to 126.0--126.6 ($-7.59\%$ to $-8.03\%$) and unused seats from 1,192 to 627.0--635.5 ($-46.69\%$ to $-47.40\%$). 
 
 \begin{figure}[htbp]
 \centering
@@ -118,7 +126,7 @@ All 12 algorithms solved \texttt{UET\_242\_1} to 10/10 Stage-1 feasibility and 1
 \label{fig:uet242_1_convergence}
 \end{figure}
 
-Along the anytime trajectory, \texttt{DSATUR+SA} dropped from $9{,}107.77$ within milliseconds, reached $8{,}188.61$ by 6\,s, and finished its final refinements near 10\,s (\hyperref[fig:uet242_1_convergence]{Figure~\ref{fig:uet242_1_convergence}}). By contrast, \texttt{ACO}-initialized hybrids descended steadily from $\sim$10,050 at 8\,ms to $8{,}346.00$ at the 15\,s handoff, after which \texttt{ACO+SA} and \texttt{ACO+GD} matched \texttt{DSATUR+SA} during Stage~1b. Across all 12 methods, \texttt{SA} and \texttt{GD} achieved the lowest seed dispersion (\hyperref[fig:uet242_1_boxplot]{Figure~\ref{fig:uet242_1_boxplot}}), while Stage-2 metrics clustered near 126~rooms and 627--635 unused seats (\hyperref[fig:uet242_1_stage2]{Figure~\ref{fig:uet242_1_stage2}}).
+Along the anytime trajectory (\hyperref[fig:uet242_1_convergence]{Figure~\ref{fig:uet242_1_convergence}}), \texttt{DSATUR+SA} descended rapidly from $9{,}107.77$ within milliseconds and completed its primary refinements inside the first 10\,s. With faster incremental \texttt{ACO} construction ($\sim$4,887 colony iterations in 30\,s), standalone \texttt{ACO} reached $8{,}231.93 \pm 63.45$, and \texttt{ACO+SA} and \texttt{ACO+GD} converged tightly to the same optimal basin after the 15\,s Stage-1b handoff. Across all 12 methods, \texttt{SA} and \texttt{GD} achieved the lowest seed dispersion (\hyperref[fig:uet242_1_boxplot]{Figure~\ref{fig:uet242_1_boxplot}}), while Stage-2 metrics clustered near 126~rooms and 627--636 unused seats (\hyperref[fig:uet242_1_stage2]{Figure~\ref{fig:uet242_1_stage2}}).
 
 \begin{figure}[htbp]
 \centering
@@ -127,10 +135,10 @@ Along the anytime trajectory, \texttt{DSATUR+SA} dropped from $9{,}107.77$ withi
 \label{fig:uet242_1_boxplot}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/uet242_1_all_UET_242_1_stage2.pdf}
-\caption[Stage-2 room assignment comparison on \texttt{UET\_242\_1}.]{Mean opened rooms, extra campuses, and unused seats across all 12 algorithms compared with the official VNU-UET baseline on \texttt{UET\_242\_1}.}
+\caption[Stage-2 room assignment comparison on \texttt{UET\_242\_1}.]{Mean opened rooms, extra campuses, and unused seats across all 12 algorithms compared with the audited official VNU-UET schedule on \texttt{UET\_242\_1}.}
 \label{fig:uet242_1_stage2}
 \end{figure}
 
@@ -139,54 +147,56 @@ Along the anytime trajectory, \texttt{DSATUR+SA} dropped from $9{,}107.77$ withi
 
 \begin{table}[htbp]
 \centering
-\caption[Main benchmark results on \texttt{UET\_242\_2}.]{Main benchmark results on \texttt{UET\_242\_2} (90\,s Stage-1 budget, 10 seeds, \texttt{HLP=500}). Official Stage~1 contains 13 student conflicts across 7 exam pairs and official Stage~2 incurs 20 shared-room conflicts; all 12 algorithms achieved 10/10 Stage-1 and 10/10 Stage-2 feasibility. Bold denotes the lowest Best and Mean Stage-1 penalties.}
+\setlength{\tabcolsep}{3pt}
+\caption[Main benchmark results on \texttt{UET\_242\_2}.]{Main benchmark results on \texttt{UET\_242\_2} (90\,s Stage-1 budget, 10 seeds, $w_{\text{hlp}} = 500$, 15.0\,s/slot Stage-2 cap). Official Stage~1 contains 13 student conflicts across 7 exam pairs and official Stage~2 incurs 20 shared-room conflicts; all 13 algorithms achieved 10/10 Stage-1 and 10/10 Stage-2 feasibility. Gap vs.\ DSATUR denotes mean Stage-1 penalty relative to feasible \texttt{DSATUR} ($10{,}727.47$), Camp.\ denotes extra campuses, and Unused denotes unused seats. Bold marks the lowest Best and Mean Stage-1 penalties.}
 \label{tab:uet_242_2_main}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}lrrrrrrrrrr@{}}
 \toprule
-Algorithm & Best & Mean $\pm$ Std & Median & Gap (\%) & S2 Opt & Rooms & Extra Camp. & Unused Seats & S1 Time (s) & S2 Time (s) \\
+Algorithm & Best & Mean $\pm$ Std & Median & Gap vs.\ DSATUR & S2 Opt & Rooms & Camp. & Unused & S1 (s) & S2 (s) \\
 \midrule
-Official UET & 23,490.28 & --- & --- & 0.00\% & --- & 780 & 8 & 5,933 & --- & --- \\
+Official UET (Audit) & 23,490.28 & --- & --- & --- & --- & 780 & 8 & 5,933 & --- & --- \\
 \midrule
-\texttt{DSATUR} & 10,105.09 & 10,727.47 $\pm$ 281.18 & 10,719.39 & $-54.33\%$ & 5/10 & 701.9 ($-10.01\%$) & 6.60 ($-17.50\%$) & 1,661.5 ($-72.00\%$) & 0.08 & 5.62 \\
-\texttt{DSATUR+LS} & 9,257.18 & 9,868.44 $\pm$ 391.02 & 9,855.16 & $-57.99\%$ & 3/10 & 702.6 ($-9.92\%$) & 6.40 ($-20.00\%$) & 1,679.5 ($-71.69\%$) & 90.00 & 8.78 \\
-\texttt{DSATUR+TS} & 9,027.63 & 9,481.87 $\pm$ 339.67 & 9,458.64 & $-59.63\%$ & 3/10 & 701.9 ($-10.01\%$) & 6.40 ($-20.00\%$) & 1,654.5 ($-72.11\%$) & 90.00 & 5.61 \\
-\texttt{DSATUR+SA} & \textbf{8,283.46} & \textbf{8,423.68 $\pm$ 95.65} & 8,439.32 & $-64.14\%$ & 3/10 & 702.9 ($-9.88\%$) & 6.40 ($-20.00\%$) & 1,687.5 ($-71.56\%$) & 90.00 & 8.69 \\
-\texttt{DSATUR+LAHC} & 8,669.03 & 9,149.34 $\pm$ 367.71 & 9,119.29 & $-61.05\%$ & 2/10 & 702.4 ($-9.95\%$) & 6.80 ($-15.00\%$) & 1,666.0 ($-71.92\%$) & 90.00 & 7.28 \\
-\texttt{DSATUR+GD} & 8,422.31 & 8,969.87 $\pm$ 339.96 & 9,028.58 & $-61.81\%$ & 2/10 & 702.2 ($-9.97\%$) & 6.80 ($-15.00\%$) & 1,666.5 ($-71.91\%$) & 90.00 & 7.86 \\
+\texttt{DSATUR} & 10,105.09 & 10,727.47 $\pm$ 281.18 & 10,719.39 & 0.0\% & 6/10 & 701.9 ($-10.0\%$) & 6.60 ($-17.5\%$) & 1,661.5 ($-72.0\%$) & 0.02 & 10.59 \\
+\texttt{DSATUR+LS} & 9,166.75 & 9,808.79 $\pm$ 400.40 & 9,825.83 & $-8.6\%$ & 5/10 & 701.9 ($-10.0\%$) & 6.40 ($-20.0\%$) & 1,661.0 ($-72.0\%$) & 90.00 & 14.93 \\
+\texttt{DSATUR+TS} & 9,027.63 & 9,481.82 $\pm$ 339.74 & 9,458.64 & $-11.6\%$ & 7/10 & 701.8 ($-10.0\%$) & 6.40 ($-20.0\%$) & 1,655.5 ($-72.1\%$) & 90.00 & 9.97 \\
+\texttt{DSATUR+SA} & 8,333.10 & \textbf{8,429.41 $\pm$ 63.08} & 8,436.87 & $-21.4\%$ & 4/10 & 702.3 ($-10.0\%$) & 6.30 ($-21.3\%$) & 1,668.0 ($-71.9\%$) & 90.00 & 14.62 \\
+\texttt{DSATUR+LAHC} & 8,669.03 & 9,149.34 $\pm$ 367.71 & 9,119.29 & $-14.7\%$ & 3/10 & 702.4 ($-9.9\%$) & 6.80 ($-15.0\%$) & 1,666.0 ($-71.9\%$) & 90.00 & 16.09 \\
+\texttt{DSATUR+GD} & 8,456.15 & 8,960.36 $\pm$ 381.08 & 8,902.57 & $-16.5\%$ & 5/10 & 703.0 ($-9.9\%$) & 6.80 ($-15.0\%$) & 1,662.5 ($-72.0\%$) & 90.00 & 13.07 \\
 \midrule
-\texttt{ACO} & 11,786.66 & 12,661.51 $\pm$ 390.93 & 12,693.61 & $-46.10\%$ & 4/10 & 702.8 ($-9.90\%$) & 6.40 ($-20.00\%$) & 1,643.0 ($-72.31\%$) & 90.04 & 7.69 \\
-\texttt{ACO+LS} & 8,961.40 & 9,736.59 $\pm$ 393.73 & 9,783.90 & $-58.55\%$ & 4/10 & 702.0 ($-10.00\%$) & 6.40 ($-20.00\%$) & 1,680.5 ($-71.68\%$) & 90.00 & 6.47 \\
-\texttt{ACO+TS} & 8,710.92 & 9,376.22 $\pm$ 356.23 & 9,421.50 & $-60.08\%$ & 2/10 & 703.0 ($-9.87\%$) & 6.70 ($-16.25\%$) & 1,672.0 ($-71.82\%$) & 90.00 & 7.77 \\
-\texttt{ACO+SA} & 8,338.53 & 8,502.10 $\pm$ 107.07 & 8,491.77 & $-63.81\%$ & 2/10 & 702.2 ($-9.97\%$) & 6.60 ($-17.50\%$) & 1,689.5 ($-71.52\%$) & 90.00 & 8.73 \\
-\texttt{ACO+LAHC} & 8,408.07 & 8,701.86 $\pm$ 220.11 & 8,694.12 & $-62.96\%$ & 5/10 & 702.0 ($-10.00\%$) & 7.00 ($-12.50\%$) & 1,673.0 ($-71.80\%$) & 90.00 & 7.05 \\
-\texttt{ACO+GD} & 8,475.87 & 8,583.74 $\pm$ 79.77 & 8,575.09 & $-63.46\%$ & 3/10 & 702.8 ($-9.90\%$) & 6.80 ($-15.00\%$) & 1,685.5 ($-71.59\%$) & 90.00 & 9.10 \\
+\texttt{ACO} & 11,128.25 & 11,445.61 $\pm$ 247.89 & 11,463.42 & $+6.7\%$ & 8/10 & 702.7 ($-9.9\%$) & 6.10 ($-23.8\%$) & 1,649.5 ($-72.2\%$) & 90.01 & 14.79 \\
+\texttt{ACO-LS-Memetic} & 9,913.30 & 10,489.79 $\pm$ 315.94 & 10,614.81 & $-2.2\%$ & 8/10 & 701.2 ($-10.1\%$) & 6.20 ($-22.5\%$) & 1,642.0 ($-72.3\%$) & 90.01 & 11.58 \\
+\texttt{ACO+LS} & 8,820.58 & 9,142.30 $\pm$ 256.42 & 9,131.87 & $-14.8\%$ & 6/10 & 702.5 ($-9.9\%$) & 6.20 ($-22.5\%$) & 1,683.0 ($-71.6\%$) & 90.00 & 13.72 \\
+\texttt{ACO+TS} & 8,557.60 & 8,905.51 $\pm$ 234.49 & 8,862.39 & $-17.0\%$ & 2/10 & 703.3 ($-9.8\%$) & 6.20 ($-22.5\%$) & 1,663.5 ($-72.0\%$) & 90.00 & 23.12 \\
+\texttt{ACO+SA} & 8,315.58 & 8,429.89 $\pm$ 61.54 & 8,425.57 & $-21.4\%$ & 7/10 & 702.6 ($-9.9\%$) & 6.30 ($-21.3\%$) & 1,673.5 ($-71.8\%$) & 90.00 & 11.10 \\
+\texttt{ACO+LAHC} & 8,288.44 & 8,475.36 $\pm$ 120.24 & 8,458.74 & $-21.0\%$ & 7/10 & 702.5 ($-9.9\%$) & 6.10 ($-23.8\%$) & 1,664.5 ($-71.9\%$) & 90.00 & 11.21 \\
+\texttt{ACO+GD} & \textbf{8,239.23} & 8,482.07 $\pm$ 163.15 & 8,492.00 & $-20.9\%$ & 3/10 & 702.8 ($-9.9\%$) & 6.20 ($-22.5\%$) & 1,663.5 ($-72.0\%$) & 90.00 & 17.83 \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
-Every solver achieved 10/10 Stage-1 and 10/10 Stage-2 feasibility on the 238-exam \texttt{UET\_242\_2} instance, eliminating all 13 Stage-1 student conflicts and all 20 Stage-2 shared-room conflicts in the official schedule (\hyperref[tab:uet_242_2_main]{Table~\ref{tab:uet_242_2_main}}). Under the 5\,s/slot cap, Stage-2 CP-SAT finished in 5.61--9.10\,s total and certified global slot optimality on 2/10 to 5/10 runs per algorithm. Across all solvers, opened rooms fell by 9.87\%--10.01\% (701.9--703.0 vs.\ 780), extra campuses by 12.50\%--20.00\% (6.40--7.00 vs.\ 8), and unused seats by 71.52\%--72.31\% (1,643.0--1,689.5 vs.\ 5,933).
+Every solver achieved 10/10 Stage-1 and 10/10 Stage-2 feasibility on the 238-exam \texttt{UET\_242\_2} instance, eliminating all 13 Stage-1 student conflicts, all 20 Stage-2 shared-room conflicts, and all 4 multi-campus split sections in the official schedule (\hyperref[tab:uet_242_2_main]{Table~\ref{tab:uet_242_2_main}}). Under the 15.0\,s/slot Stage-2 cap, CP-SAT completed in 9.97--23.12\,s total per timetable, certifying per-slot optimality on 98.91\% (6,168/6,236) of non-empty slots and full-schedule optimality on 52.5\% (63/120) of main-benchmark runs, with the worst per-slot relative gap across all 120 runs bounded at 4.82\%. Across the 12 core algorithms, opened rooms fell by 9.83\%--10.03\% (701.8--703.3 vs.\ 780), extra campuses by 15.00\%--23.75\% (6.10--6.80 vs.\ 8), and unused seats by 71.63\%--72.20\% (1,649.5--1,683.0 vs.\ 5,933).
 
-Within Stage~1, \texttt{DSATUR+SA} achieved both the lowest best penalty ($8{,}283.46$) and lowest mean penalty ($8{,}423.68 \pm 95.65$, 64.14\% below the official baseline's $23{,}490.28$), followed closely by \texttt{ACO+SA} ($8{,}502.10 \pm 107.07$, $-63.81\%$) and \texttt{ACO+GD} ($8{,}583.74 \pm 79.77$, $-63.46\%$). Standalone \texttt{ACO} ($12{,}661.51 \pm 390.93$) trailed even 0.08\,s greedy \texttt{DSATUR} ($10{,}727.47 \pm 281.18$) within 90\,s. However, initializing \texttt{GD}, \texttt{LAHC}, \texttt{LS}, and \texttt{TS} from \texttt{ACO} improved their final mean penalties compared with starting from \texttt{DSATUR}.
+Within Stage~1, \texttt{DSATUR+SA} ($8{,}429.41 \pm 63.08$, $-21.42\%$ vs.\ \texttt{DSATUR}) and \texttt{ACO+SA} ($8{,}429.89 \pm 61.54$, lower median $8{,}425.57$) tied within 0.48 penalty points. Together with \texttt{ACO+LAHC} ($8{,}475.36$) and \texttt{ACO+GD} ($8{,}482.07$, overall best single run $8{,}239.23$), they formed a tight top-four tier within 53 points (\hyperref[tab:uet_242_2_main]{Table~\ref{tab:uet_242_2_main}}). Standalone \texttt{ACO} ($11{,}445.61 \pm 247.89$) still trailed 0.02\,s greedy \texttt{DSATUR} ($10{,}727.47 \pm 281.18$) within 90\,s. By contrast, \texttt{ACO-LS-Memetic} ($10{,}489.79 \pm 315.94$, 8/10 Stage-2 \texttt{OPTIMAL}, 701.2 rooms) significantly outperformed standalone \texttt{ACO} ($\Delta = -955.82$, exact Wilcoxon $p = 0.0020$, $\hat{A}_{12} = 1.000$) and improved over \texttt{DSATUR} ($\Delta = -237.68$, $p = 0.1934$), yet remained well behind two-phase \texttt{ACO+LS} ($9{,}142.30$, $p = 0.0020$). Every Stage-1b improver other than \texttt{SA} (where both constructors tied) achieved a substantially lower mean penalty when initialized from \texttt{ACO} than from \texttt{DSATUR}.
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.92\linewidth]{figures/uet242_2_top4_UET_242_2_convergence.pdf}
-\caption[Anytime convergence of the Top-4 algorithms on \texttt{UET\_242\_2}.]{Mean $\pm$ std anytime convergence of the Top-4 methods (\texttt{DSATUR+SA}, \texttt{ACO+SA}, \texttt{ACO+LAHC}, \texttt{ACO+GD}) on \texttt{UET\_242\_2} (90\,s budget, 10 seeds).}
+\caption[Anytime convergence of the top-four algorithms on \texttt{UET\_242\_2}.]{Mean $\pm$ std anytime convergence of the top-four methods (\texttt{DSATUR+SA}, \texttt{ACO+SA}, \texttt{ACO+LAHC}, \texttt{ACO+GD}) on \texttt{UET\_242\_2} (90\,s budget, 10 seeds).}
 \label{fig:uet242_2_top4}
 \end{figure}
 
 \begin{figure}[htbp]
 \centering
-\begin{subfigure}[t]{0.49\linewidth}
+\begin{subfigure}[t]{0.85\linewidth}
     \centering
     \includegraphics[width=\linewidth]{figures/uet242_2_dsatur_UET_242_2_convergence.pdf}
     \caption{\texttt{DSATUR} family convergence (log scale).}
     \label{fig:uet242_2_dsatur_conv}
 \end{subfigure}
-\hfill
-\begin{subfigure}[t]{0.49\linewidth}
+\par\medskip
+\begin{subfigure}[t]{0.85\linewidth}
     \centering
     \includegraphics[width=\linewidth]{figures/uet242_2_aco_UET_242_2_convergence.pdf}
     \caption{\texttt{ACO} family convergence (log scale).}
@@ -196,7 +206,7 @@ Within Stage~1, \texttt{DSATUR+SA} achieved both the lowest best penalty ($8{,}2
 \label{fig:uet242_2_families}
 \end{figure}
 
-Convergence trajectories reveal two distinct behavioral regimes (\hyperref[fig:uet242_2_top4]{Figure~\ref{fig:uet242_2_top4}} and \hyperref[fig:uet242_2_families]{Figure~\ref{fig:uet242_2_families}}). Within the \texttt{DSATUR} family (\hyperref[fig:uet242_2_dsatur_conv]{Figure~\ref{fig:uet242_2_dsatur_conv}}), \texttt{LS} and \texttt{TS} descended rapidly during the first second before stagnating above $9{,}400$, and \texttt{LAHC} descended steadily through 10\,s before flattening near $9{,}149$. By contrast, horizon-scheduled \texttt{GD} and \texttt{SA} held higher acceptance bounds early: \texttt{DSATUR+GD} began descending near 3--4\,s and settled by $\sim$25\,s (mean last improvement 19.25\,s), whereas \texttt{DSATUR+SA} remained flat until $\sim$10\,s before plunging steeply through $\sim$40\,s with minor refinements up to $\sim$86\,s. In the \texttt{ACO} family (\hyperref[fig:uet242_2_aco_conv]{Figure~\ref{fig:uet242_2_aco_conv}}), runs followed identical pheromone-guided construction to $\sim$13,158 at $t = 45$\,s, where switching to Stage~1b triggered a sharp drop down to 8,502--9,737. Across seeds, \texttt{SA} and \texttt{ACO+GD} showed substantially narrower dispersion than \texttt{LAHC}, \texttt{TS}, or \texttt{LS} (\hyperref[fig:uet242_2_boxplot]{Figure~\ref{fig:uet242_2_boxplot}}), while all 12 methods delivered nearly identical Stage-2 room savings (\hyperref[fig:uet242_2_stage2]{Figure~\ref{fig:uet242_2_stage2}}). Measured single-threaded solver throughput on \texttt{UET\_242\_2} averaged $\sim$1.2~colony iterations/s ($\sim$0.84\,s/iteration) for \texttt{ACO}, $\sim$393,000--755,000 incremental moves/s for single-sample trajectory improvers, and $\sim$3,000--6,000 candidate-list iterations/s for \texttt{TS}.
+Two distinct convergence regimes emerge across the 90\,s budget (\hyperref[fig:uet242_2_top4]{Figure~\ref{fig:uet242_2_top4}} and \hyperref[fig:uet242_2_families]{Figure~\ref{fig:uet242_2_families}}). Within the \texttt{DSATUR} family (\hyperref[fig:uet242_2_dsatur_conv]{Figure~\ref{fig:uet242_2_dsatur_conv}}), \texttt{LS} and \texttt{TS} descended rapidly during the first second before stagnating above $9{,}400$, and \texttt{LAHC} leveled off near $9{,}149$. By contrast, horizon-scheduled \texttt{GD} and \texttt{SA} held higher acceptance bounds early before plunging steeply during mid-horizon cooling, with \texttt{DSATUR+SA} reaching $8{,}429.41$. In the \texttt{ACO} family (\hyperref[fig:uet242_2_aco_conv]{Figure~\ref{fig:uet242_2_aco_conv}}), runs descended steadily to $\sim$11,872 at $t = 45$\,s, where switching to Stage~1b triggered a sharp drop to 8,430--9,142. Across seeds, \texttt{DSATUR+SA} ($\sigma = 63.08$) and \texttt{ACO+SA} ($\sigma = 61.54$) exhibited the tightest dispersion (\hyperref[fig:uet242_2_boxplot]{Figure~\ref{fig:uet242_2_boxplot}}), while all 12 methods delivered nearly identical Stage-2 room savings (\hyperref[fig:uet242_2_stage2]{Figure~\ref{fig:uet242_2_stage2}}). Measured single-threaded solver throughput on \texttt{UET\_242\_2} averaged 4.7~colony iterations/s ($\sim$0.21\,s/iteration) for \texttt{ACO}, 392,000--458,000 incremental moves/s for single-sample trajectory improvers under unified $(0.7, 0.15, 0.15)$ operator weights, and $\sim$6,000 candidate-list iterations/s for \texttt{TS}.
 
 \begin{figure}[htbp]
 \centering
@@ -208,7 +218,7 @@ Convergence trajectories reveal two distinct behavioral regimes (\hyperref[fig:u
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/uet242_2_all_UET_242_2_stage2.pdf}
-\caption[Stage-2 room assignment comparison on \texttt{UET\_242\_2}.]{Mean opened rooms, extra campuses, and unused seats across all 12 algorithms compared with the official VNU-UET baseline on \texttt{UET\_242\_2}.}
+\caption[Stage-2 room assignment comparison on \texttt{UET\_242\_2}.]{Mean opened rooms, extra campuses, and unused seats across all 12 algorithms compared with the audited official VNU-UET schedule on \texttt{UET\_242\_2}.}
 \label{fig:uet242_2_stage2}
 \end{figure}
 
@@ -221,89 +231,131 @@ Convergence trajectories reveal two distinct behavioral regimes (\hyperref[fig:u
 \label{tab:friedman_omnibus}
 \begin{tabular}{@{}lrrrrrl@{}}
 \toprule
-Instance & $k$ & $N$ & $\chi^2_F$ & $F_F$ & $p$-value & Best Avg.\ Rank \\
+Instance & $k$ & $n$ & $\chi^2_F$ & $F_F$ & $p$-value & Best Avg.\ Rank \\
 \midrule
-\texttt{UET\_242\_2} & 12 & 10 & 98.57 & 77.61 & $3.43 \times 10^{-16}$ & \texttt{DSATUR+SA} (1.40) \\
-\texttt{UET\_242\_1} & 12 & 10 & 89.92 & 40.29 & $1.73 \times 10^{-14}$ & \texttt{DSATUR+SA} (2.10) \\
-\texttt{synthetic\_small\_seed42} & 12 & 5 & 44.49 & 16.93 & $5.96 \times 10^{-6}$ & \texttt{DSATUR+SA} (1.50) \\
-\texttt{synthetic\_medium\_seed42} & 12 & 5 & 48.23 & 28.50 & $1.30 \times 10^{-6}$ & \texttt{DSATUR+SA} (2.00) \\
-\texttt{synthetic\_large\_seed42} & 12 & 5 & 49.03 & 32.86 & $9.34 \times 10^{-7}$ & \texttt{DSATUR+GD} (2.60) \\
+\texttt{UET\_242\_2} & 12 & 10 & 98.25 & 75.23 & $5.26 \times 10^{-43}$ & \texttt{DSATUR+SA} (2.30) \\
+\texttt{UET\_242\_1} & 12 & 10 & 69.69 & 15.56 & $3.63 \times 10^{-17}$ & \texttt{DSATUR+SA} (2.50) \\
+\texttt{synthetic\_small} & 12 & 5 & 41.08 & 11.80 & $7.63 \times 10^{-10}$ & \texttt{DSATUR+TS} (2.30) \\
+\texttt{synthetic\_medium} & 12 & 5 & 52.11 & 72.06 & $2.03 \times 10^{-24}$ & \texttt{ACO+SA} (1.60) \\
+\texttt{synthetic\_large} & 12 & 5 & 50.23 & 42.13 & $1.04 \times 10^{-19}$ & \texttt{DSATUR+GD} (2.20) \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Friedman omnibus tests rejected equal performance across all 12 algorithms on every real and synthetic instance (\hyperref[tab:friedman_omnibus]{Table~\ref{tab:friedman_omnibus}}, $p \le 5.96 \times 10^{-6}$). \texttt{DSATUR+SA} held the lowest average rank on four of the five instances ($1.40$ on \texttt{UET\_242\_2}, $2.10$ on \texttt{UET\_242\_1}), trailing only \texttt{DSATUR+GD} in rank (\texttt{DSATUR+SA} rank $2.80$ vs.\ \texttt{DSATUR+GD} $2.60$) while still keeping the lowest mean penalty on \texttt{synthetic\_large\_seed42}.
+Friedman omnibus tests rejected equal performance across all 12 algorithms on every real and synthetic instance (\hyperref[tab:friedman_omnibus]{Table~\ref{tab:friedman_omnibus}}, $p \le 7.63 \times 10^{-10}$). \texttt{DSATUR+SA} held the lowest average rank on both real VNU-UET datasets ($2.30$ on \texttt{UET\_242\_2}, $2.50$ on \texttt{UET\_242\_1}), whereas \texttt{DSATUR+TS}, \texttt{ACO+SA}, and \texttt{DSATUR+GD} led the three synthetic tiers by narrow margins.
 
 \begin{table}[htbp]
 \centering
-\caption{Exact two-sided paired Wilcoxon signed-rank tests (Holm--Bonferroni adjusted) among the Top-4 algorithms on UET instances.}
+\caption{Exact two-sided paired Wilcoxon signed-rank tests (Holm--Bonferroni adjusted) among the top-four algorithms on VNU-UET instances.}
 \label{tab:wilcoxon_top4}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}llrrrrrrl@{}}
 \toprule
 Instance & Comparison & $n$ & $\Delta$ Mean & $W$ & Raw $p$ & Holm $p$ & Sig. & $\hat{A}_{12}$ (Effect) \\
 \midrule
-\texttt{UET\_242\_2} & \texttt{DSATUR+SA} vs.\ \texttt{ACO+SA} & 10 & $-78.42$ & 10.0 & 0.0840 & 0.1680 & ns & 0.710 (large) \\
-\texttt{UET\_242\_2} & \texttt{DSATUR+SA} vs.\ \texttt{ACO+GD} & 10 & $-160.06$ & 1.0 & 0.0039 & 0.0234 & * & 0.920 (large) \\
-\texttt{UET\_242\_2} & \texttt{DSATUR+SA} vs.\ \texttt{ACO+LAHC} & 10 & $-278.18$ & 3.0 & 0.0098 & 0.0488 & * & 0.880 (large) \\
-\texttt{UET\_242\_2} & \texttt{ACO+SA} vs.\ \texttt{ACO+GD} & 10 & $-81.64$ & 8.0 & 0.0488 & 0.1465 & ns & 0.750 (large) \\
-\texttt{UET\_242\_2} & \texttt{ACO+SA} vs.\ \texttt{ACO+LAHC} & 10 & $-199.76$ & 3.0 & 0.0098 & 0.0488 & * & 0.760 (large) \\
-\texttt{UET\_242\_2} & \texttt{ACO+GD} vs.\ \texttt{ACO+LAHC} & 10 & $-118.12$ & 14.0 & 0.1934 & 0.1934 & ns & 0.670 (medium) \\
+\texttt{UET\_242\_2} & \texttt{DSATUR+SA} vs.\ \texttt{ACO+SA} & 10 & $-0.48$ & 26.0 & 0.9219 & 1.0000 & ns & 0.510 (negligible) \\
+\texttt{UET\_242\_2} & \texttt{DSATUR+SA} vs.\ \texttt{ACO+LAHC} & 10 & $-45.95$ & 16.0 & 0.2754 & 1.0000 & ns & 0.620 (small) \\
+\texttt{UET\_242\_2} & \texttt{DSATUR+SA} vs.\ \texttt{ACO+GD} & 10 & $-52.66$ & 19.0 & 0.4316 & 1.0000 & ns & 0.640 (small) \\
+\texttt{UET\_242\_2} & \texttt{ACO+SA} vs.\ \texttt{ACO+LAHC} & 10 & $-45.48$ & 16.0 & 0.2754 & 1.0000 & ns & 0.630 (small) \\
+\texttt{UET\_242\_2} & \texttt{ACO+SA} vs.\ \texttt{ACO+GD} & 10 & $-52.19$ & 17.0 & 0.3223 & 1.0000 & ns & 0.650 (small) \\
+\texttt{UET\_242\_2} & \texttt{ACO+LAHC} vs.\ \texttt{ACO+GD} & 10 & $-6.71$ & 27.0 & 1.0000 & 1.0000 & ns & 0.510 (negligible) \\
 \midrule
-\texttt{UET\_242\_1} & \texttt{DSATUR+SA} vs.\ \texttt{ACO+SA} & 10 & $-0.62$ & 27.0 & 1.0000 & 1.0000 & ns & 0.550 (negligible) \\
-\texttt{UET\_242\_1} & \texttt{DSATUR+SA} vs.\ \texttt{ACO+GD} & 10 & $-20.73$ & 15.0 & 0.2324 & 0.4648 & ns & 0.765 (large) \\
-\texttt{UET\_242\_1} & \texttt{DSATUR+SA} vs.\ \texttt{ACO+LAHC} & 10 & $-80.12$ & 1.0 & 0.0039 & 0.0195 & * & 0.930 (large) \\
-\texttt{UET\_242\_1} & \texttt{ACO+SA} vs.\ \texttt{ACO+GD} & 10 & $-20.11$ & 7.0 & 0.0742 & 0.2227 & ns & 0.720 (large) \\
-\texttt{UET\_242\_1} & \texttt{ACO+SA} vs.\ \texttt{ACO+LAHC} & 10 & $-79.50$ & 0.0 & 0.0020 & 0.0117 & * & 0.910 (large) \\
-\texttt{UET\_242\_1} & \texttt{ACO+GD} vs.\ \texttt{ACO+LAHC} & 10 & $-59.39$ & 5.0 & 0.0195 & 0.0781 & ns & 0.870 (large) \\
+\texttt{UET\_242\_1} & \texttt{DSATUR+SA} vs.\ \texttt{ACO+GD} & 10 & $-17.42$ & 7.0 & 0.0742 & 0.4453 & ns & 0.665 (medium) \\
+\texttt{UET\_242\_1} & \texttt{DSATUR+SA} vs.\ \texttt{ACO+SA} & 10 & $-17.54$ & 12.0 & 0.1309 & 0.6445 & ns & 0.720 (large) \\
+\texttt{UET\_242\_1} & \texttt{DSATUR+SA} vs.\ \texttt{DSATUR+GD} & 10 & $-28.28$ & 9.0 & 0.1289 & 0.6445 & ns & 0.695 (medium) \\
+\texttt{UET\_242\_1} & \texttt{ACO+GD} vs.\ \texttt{ACO+SA} & 10 & $-0.13$ & 22.0 & 1.0000 & 1.0000 & ns & 0.525 (negligible) \\
+\texttt{UET\_242\_1} & \texttt{ACO+GD} vs.\ \texttt{DSATUR+GD} & 10 & $-10.86$ & 22.0 & 0.6250 & 1.0000 & ns & 0.585 (small) \\
+\texttt{UET\_242\_1} & \texttt{ACO+SA} vs.\ \texttt{DSATUR+GD} & 10 & $-10.74$ & 20.0 & 0.4922 & 1.0000 & ns & 0.525 (negligible) \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
-In the 11-comparison best-vs-all family pairing \texttt{DSATUR+SA} against every competitor on \texttt{UET\_242\_2}, \texttt{DSATUR+SA} outperformed 10 of 11 algorithms at Holm-adjusted $p = 0.0215$ ($\hat{A}_{12} \in [0.880, 1.000]$), failing to reach significance only against \texttt{ACO+SA} (raw and Holm $p = 0.0840$, $\hat{A}_{12} = 0.710$). Within the 6-comparison Top-4 all-pairs family (\hyperref[tab:wilcoxon_top4]{Table~\ref{tab:wilcoxon_top4}}), \texttt{DSATUR+SA} and \texttt{ACO+SA} both outperformed \texttt{ACO+LAHC} on both real datasets (Holm $p \le 0.0488$), and \texttt{DSATUR+SA} outperformed \texttt{ACO+GD} on \texttt{UET\_242\_2} (Holm $p = 0.0234$, $\hat{A}_{12} = 0.920$). Differences between \texttt{DSATUR+SA} and \texttt{ACO+SA} remain statistically non-significant (Top-4 Holm $p = 0.1680$ on \texttt{UET\_242\_2}; $p = 1.0000$ on \texttt{UET\_242\_1}), reflecting insufficient evidence of separation rather than proven equivalence.
+In the 11-comparison best-vs-all family pairing \texttt{DSATUR+SA} against every competitor on \texttt{UET\_242\_2}, \texttt{DSATUR+SA} significantly outperformed 8 of 11 algorithms at Holm-adjusted $p = 0.0215$ ($\hat{A}_{12} \in [0.970, 1.000]$), spanning both standalone constructors, both \texttt{LS} and \texttt{TS} variants, \texttt{DSATUR+LAHC}, and \texttt{DSATUR+GD}. All six pairwise contrasts within the top-four cohort (\texttt{DSATUR+SA}, \texttt{ACO+SA}, \texttt{ACO+LAHC}, \texttt{ACO+GD}) were statistically non-significant on both real datasets (\hyperref[tab:wilcoxon_top4]{Table~\ref{tab:wilcoxon_top4}}, Holm $p \ge 0.4453$), reflecting insufficient evidence of separation among the top-tier horizon-guided solvers rather than proven equivalence. On \texttt{UET\_242\_1}, \texttt{DSATUR+SA} significantly beat 5 of 11 competitors in the best-vs-all family (\texttt{DSATUR}, \texttt{DSATUR+LS}, \texttt{DSATUR+TS}, \texttt{DSATUR+LAHC}, and \texttt{ACO}, Holm $p \le 0.0410$).
 
-\section{Ablation Study: Soft High-Load Penalty}
+\section{Ablation Studies: High-Load Penalty and Kempe Chains}
 \label{sec:4.5}
+
+\subsection{1D High-Load Penalty Sensitivity Sweep}
+\label{subsec:4.5.1}
 
 \begin{table}[htbp]
 \centering
-\caption[HLP ablation on \texttt{UET\_242\_2} (\texttt{HLP=500} vs.\ \texttt{HLP=0}).]{HLP ablation on \texttt{UET\_242\_2} comparing \texttt{HLP=500} (10 seeds) against \texttt{HLP=0} (5 seeds). Stage-1 penalty totals reflect different active objective functions.}
+\caption[1D high-load penalty sensitivity sweep on \texttt{UET\_242\_2}.]{1D high-load penalty sensitivity sweep on \texttt{UET\_242\_2} (90\,s Stage-1 budget, 5 seeds, 15.0\,s/slot Stage-2 cap; 120 runs total), separating proximity penalty ($F_{\text{prox}}$) from HLP ($F_{\text{hlp}}$). Pooled Stage-2 feasibility rises from 2/15 (13.3\%) at $w_{\text{hlp}} = 0$ to 14/15 (93.3\%) at $w_{\text{hlp}} = 10$ ($p = 2.19 \times 10^{-5}$) and 15/15 (100\%) for every $w_{\text{hlp}} \ge 50$ ($p = 1.75 \times 10^{-6}$).}
 \label{tab:hlp_ablation}
 \resizebox{\linewidth}{!}{%
-\begin{tabular}{@{}lrrrrrrl@{}}
+\begin{tabular}{@{}llrrrrrrl@{}}
 \toprule
-Algorithm & S1 Mean (\texttt{HLP=500}) & S1 Mean (\texttt{HLP=0}) & S2 Feas (\texttt{HLP=500}) & S2 Feas (\texttt{HLP=0}) & Rooms (\texttt{HLP=0}) & Fisher $p$ & Sig. \\
+Sweep Setting & Algorithm & $F_{\text{prox}}$ Mean $\pm$ Std & $F_{\text{hlp}}$ Mean & Total Mean & S2 Feas & S2 Opt & Rooms & Pooled Feas \\
 \midrule
-Official UET & 23,490.28 (No) & 21,537.31 (No) & 0/1 (20 shared) & 0/1 (20 shared) & 780 & --- & --- \\
+$w=0, \theta=0.8$ & \texttt{DSATUR} & 8,820.00 $\pm$ 201.32 & 0.00 & 8,820.00 & 2/5 & 2/5 & 701.5 & 2/15 (13.3\%) \\
+$w=0, \theta=0.8$ & \texttt{DSATUR+SA} & 6,520.44 $\pm$ 130.91 & 0.00 & 6,520.44 & 0/5 & 0/5 & --- & \\
+$w=0, \theta=0.8$ & \texttt{ACO+SA} & 6,427.00 $\pm$ 36.48 & 0.00 & 6,427.00 & 0/5 & 0/5 & --- & \\
 \midrule
-\texttt{DSATUR} & 10,727.47 & 8,820.00 & 10/10 & 2/5 & 701.5 & 0.0220 & * \\
-\texttt{DSATUR+LS} & 9,868.44 & 7,732.03 & 10/10 & 2/5 & 703.5 & 0.0220 & * \\
-\texttt{DSATUR+TS} & 9,481.87 & 7,436.26 & 10/10 & 1/5 & 703.0 & 0.0037 & ** \\
-\texttt{DSATUR+SA} & 8,423.68 & 6,470.35 & 10/10 & 0/5 & --- & 0.0003 & *** \\
-\texttt{DSATUR+LAHC} & 9,149.34 & 6,906.52 & 10/10 & 3/5 & 703.0 & 0.0952 & ns \\
-\texttt{DSATUR+GD} & 8,969.87 & 6,827.37 & 10/10 & 0/5 & --- & 0.0003 & *** \\
-\texttt{ACO} & 12,661.51 & 9,576.87 & 10/10 & 3/5 & 702.0 & 0.0952 & ns \\
-\texttt{ACO+LS} & 9,736.59 & 7,179.97 & 10/10 & 1/5 & 703.0 & 0.0037 & ** \\
-\texttt{ACO+TS} & 9,376.22 & 6,837.38 & 10/10 & 0/5 & --- & 0.0003 & *** \\
-\texttt{ACO+SA} & 8,502.10 & 6,535.38 & 10/10 & 1/5 & 703.0 & 0.0037 & ** \\
-\texttt{ACO+LAHC} & 8,701.86 & 6,441.87 & 10/10 & 2/5 & 702.0 & 0.0220 & * \\
-\texttt{ACO+GD} & 8,583.74 & 6,500.77 & 10/10 & 0/5 & --- & 0.0003 & *** \\
+$w=10, \theta=0.8$ & \texttt{DSATUR} & 8,821.77 $\pm$ 221.14 & 52.27 & 8,874.03 & 4/5 & 2/5 & 702.0 & 14/15 (93.3\%) \\
+$w=10, \theta=0.8$ & \texttt{DSATUR+SA} & 6,398.12 $\pm$ 133.29 & 45.88 & 6,443.99 & 5/5 & 2/5 & 703.0 & \\
+$w=10, \theta=0.8$ & \texttt{ACO+SA} & 6,459.79 $\pm$ 30.64 & 47.81 & 6,507.60 & 5/5 & 2/5 & 702.6 & \\
 \midrule
-\textbf{Pooled (all 12)} & --- & --- & \textbf{120/120 (100\%)} & \textbf{15/60 (25\%)} & --- & \textbf{$8.52 \times 10^{-30}$} & *** \\
+$w=50, \theta=0.8$ & \texttt{DSATUR} & 8,778.04 $\pm$ 210.02 & 208.17 & 8,986.21 & 5/5 & 1/5 & 702.4 & 15/15 (100\%) \\
+$w=50, \theta=0.8$ & \texttt{DSATUR+SA} & 6,462.80 $\pm$ 82.18 & 198.89 & 6,661.69 & 5/5 & 3/5 & 702.6 & \\
+$w=50, \theta=0.8$ & \texttt{ACO+SA} & 6,416.91 $\pm$ 81.93 & 198.00 & 6,614.90 & 5/5 & 2/5 & 703.4 & \\
+\midrule
+$w=100, \theta=0.8$ & \texttt{DSATUR} & 8,802.43 $\pm$ 226.75 & 397.36 & 9,199.78 & 5/5 & 1/5 & 702.0 & 15/15 (100\%) \\
+$w=100, \theta=0.8$ & \texttt{DSATUR+SA} & 6,522.85 $\pm$ 180.84 & 396.20 & 6,919.05 & 5/5 & 1/5 & 703.2 & \\
+$w=100, \theta=0.8$ & \texttt{ACO+SA} & 6,492.14 $\pm$ 126.98 & 395.11 & 6,887.25 & 5/5 & 3/5 & 702.6 & \\
+\midrule
+$w=250, \theta=0.8$ & \texttt{DSATUR} & 8,806.02 $\pm$ 229.19 & 986.15 & 9,792.17 & 5/5 & 3/5 & 702.0 & 15/15 (100\%) \\
+$w=250, \theta=0.8$ & \texttt{DSATUR+SA} & 6,534.99 $\pm$ 76.47 & 978.14 & 7,513.13 & 5/5 & 3/5 & 702.4 & \\
+$w=250, \theta=0.8$ & \texttt{ACO+SA} & 6,380.14 $\pm$ 82.32 & 979.10 & 7,359.24 & 5/5 & 3/5 & 702.8 & \\
+\midrule
+$w=500, \theta=0.8$ & \texttt{DSATUR} & 8,808.83 $\pm$ 230.37 & 1,957.57 & 10,766.40 & 5/5 & 4/5 & 702.0 & 15/15 (100\%) \\
+$w=500, \theta=0.8$ & \texttt{DSATUR+SA} & 6,473.44 $\pm$ 103.68 & 1,953.85 & 8,427.29 & 5/5 & 2/5 & 701.8 & \\
+$w=500, \theta=0.8$ & \texttt{ACO+SA} & 6,523.93 $\pm$ 47.12 & 1,954.37 & 8,478.29 & 5/5 & 2/5 & 701.8 & \\
+\midrule
+$w=500, \theta=0.7$ & \texttt{DSATUR} & 8,846.23 $\pm$ 256.10 & 3,452.70 & 12,298.93 & 5/5 & 3/5 & 702.0 & 15/15 (100\%) \\
+$w=500, \theta=0.7$ & \texttt{DSATUR+SA} & 6,451.88 $\pm$ 82.38 & 3,449.35 & 9,901.23 & 5/5 & 3/5 & 702.2 & \\
+$w=500, \theta=0.7$ & \texttt{ACO+SA} & 6,540.40 $\pm$ 14.33 & 3,445.41 & 9,985.80 & 5/5 & 3/5 & 701.6 & \\
+\midrule
+$w=500, \theta=0.9$ & \texttt{DSATUR} & 8,815.42 $\pm$ 216.40 & 1,405.96 & 10,221.39 & 5/5 & 2/5 & 702.2 & 15/15 (100\%) \\
+$w=500, \theta=0.9$ & \texttt{DSATUR+SA} & 6,500.69 $\pm$ 121.93 & 1,402.61 & 7,903.30 & 5/5 & 0/5 & 704.2 & \\
+$w=500, \theta=0.9$ & \texttt{ACO+SA} & 6,393.49 $\pm$ 96.21 & 1,401.24 & 7,794.73 & 5/5 & 2/5 & 703.2 & \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
-Removing the HLP (\texttt{HLP=0}) collapsed downstream Stage-2 feasibility on \texttt{UET\_242\_2} from 120/120 (100\%) to 15/60 (25\%, two-sided Fisher exact $p = 8.52 \times 10^{-30}$; \hyperref[tab:hlp_ablation]{Table~\ref{tab:hlp_ablation}}). Four top-performing Stage-1 trajectory solvers (\texttt{DSATUR+SA}, \texttt{DSATUR+GD}, \texttt{ACO+TS}, and \texttt{ACO+GD}) dropped to 0/5 Stage-2 feasible timetables ($p = 0.0003$ each) when unconstrained by slot utilization penalties (\hyperref[fig:uet242_2_hlp_ablation]{Figure~\ref{fig:uet242_2_hlp_ablation}}). Ten of the twelve algorithms suffered individually significant Stage-2 feasibility losses ($p \le 0.0220$). Across the 15 \texttt{HLP=0} runs that still passed Stage~2, mean opened rooms stayed near 701.5--703.5 with 6.00--6.50 extra campuses and 1,661.3--1,863.0 unused seats. Raw Stage-1 penalties under \texttt{HLP=0} are lower because $w_{\text{hlp}} = 0$ removes the HLP term from the objective and does not indicate better operational timetables.
+Disabling HLP ($w_{\text{hlp}} = 0$) collapsed Stage-2 room-packing feasibility on \texttt{UET\_242\_2} to 2/15 (13.3\%), with both trajectory optimizers (\texttt{DSATUR+SA} and \texttt{ACO+SA}) failing 5/5 runs while greedy \texttt{DSATUR} passed only 2/5 (\hyperref[tab:hlp_ablation]{Table~\ref{tab:hlp_ablation}}). Enabling even a small penalty ($w_{\text{hlp}} = 10$ at $\theta_{\text{hlp}} = 0.8$) raised pooled feasibility to 14/15 (93.3\%, two-sided Fisher exact $p = 2.19 \times 10^{-5}$). Every setting with $w_{\text{hlp}} \ge 50$ across all thresholds $\theta_{\text{hlp}} \in \{0.7, 0.8, 0.9\}$ achieved 100\% Stage-2 feasibility (90/90 pooled; $p = 1.75 \times 10^{-6}$ comparing $w_{\text{hlp}} = 500, \theta_{\text{hlp}} = 0.8$ against $w_{\text{hlp}} = 0$). Separating $F_{\text{prox}}$ from $F_{\text{hlp}}$ reveals a key property: $F_{\text{prox}}$ remained nearly invariant across the sweep (6,380--6,540 for \texttt{SA} hybrids and 8,778--8,846 for \texttt{DSATUR}), confirming that HLP eliminates downstream room-packing failures at negligible cost to student exam spacing (\hyperref[fig:uet242_2_hlp_ablation]{Figure~\ref{fig:uet242_2_hlp_ablation}}). Setting $\theta_{\text{hlp}} = 0.9$ reduced Stage-2 optimality certification on \texttt{DSATUR+SA} (0/5 \texttt{OPTIMAL}, 704.2 rooms vs.\ 701.8 rooms at $\theta_{\text{hlp}} = 0.8$), supporting $\theta_{\text{hlp}} = 0.8$ as a balanced default.
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/uet242_2_ablation_hlp_UET_242_2_stage2.pdf}
-\caption[Stage-2 room assignment under HLP ablation on \texttt{UET\_242\_2}.]{Impact of disabling HLP (\texttt{HLP=0}) vs.\ active regularization (\texttt{HLP=500}) on Stage-2 feasibility and room usage on \texttt{UET\_242\_2}. Groups with 0\% Stage-2 feasibility are marked explicitly.}
+\caption[Stage-2 feasibility and proximity trade-off across the 1D HLP sensitivity sweep on \texttt{UET\_242\_2}.]{Stage-2 room-packing feasibility and decoupled proximity penalty ($F_{\text{prox}}$) across the 1D HLP sensitivity sweep on \texttt{UET\_242\_2} ($w_{\text{hlp}} \in \{0, 10, 50, 100, 250, 500\}$ at $\theta_{\text{hlp}} = 0.8$; $\theta_{\text{hlp}} \in \{0.7, 0.8, 0.9\}$ at $w_{\text{hlp}} = 500$).}
 \label{fig:uet242_2_hlp_ablation}
 \end{figure}
+
+\subsection{Kempe-Chain Neighborhood Ablation}
+\label{subsec:4.5.2}
+
+\begin{table}[htbp]
+\centering
+\caption[$2 \times 2$ Kempe-chain ablation on \texttt{UET\_242\_2}.]{$2 \times 2$ Kempe-chain ablation on \texttt{UET\_242\_2} (90\,s budget, 10 paired seeds, $w_{\text{hlp}} = 500$), comparing $(w_1, w_2, w_K) = (0.5, 0.5, 0.0)$ against $(0.7, 0.15, 0.15)$. Exact paired Wilcoxon $p$-values are reported alongside $\hat{A}_{12}$ (favoring \texttt{with Kempe}). Minor differences between \texttt{DSATUR+SA (with Kempe)} and \hyperref[tab:uet_242_2_main]{Table~\ref{tab:uet_242_2_main}} reflect separate 90\,s wall-clock runs of time-indexed \texttt{SA} cooling.}
+\label{tab:kempe_ablation}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrrrrrrl@{}}
+\toprule
+Configuration & Best & Mean $\pm$ Std & Median & $\Delta$ Mean & Raw $p$ & $\hat{A}_{12}$ & Mean Iters & S2 Opt & Rooms \\
+\midrule
+\texttt{DSATUR+LS (no Kempe)} & 9,257.18 & 9,868.44 $\pm$ 391.02 & 9,855.16 & --- & --- & --- & 67.70M & 5/10 & 702.3 \\
+\texttt{DSATUR+LS (with Kempe)} & \textbf{9,166.75} & \textbf{9,808.79 $\pm$ 400.40} & 9,825.83 & $-59.64$ & 0.0273 & 0.550 & 41.56M & 5/10 & 701.9 \\
+\midrule
+\texttt{DSATUR+SA (no Kempe)} & 8,431.07 & 8,579.65 $\pm$ 123.80 & 8,568.49 & --- & --- & --- & 53.72M & 2/10 & 703.6 \\
+\texttt{DSATUR+SA (with Kempe)} & \textbf{8,279.75} & \textbf{8,426.55 $\pm$ 93.68} & 8,424.72 & $-153.10$ & 0.0273 & 0.860 & 35.32M & 5/10 & 702.6 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Enabling Kempe-chain moves at $w_K = 0.15$ reduced 90\,s iteration throughput by 38.6\% on \texttt{DSATUR+LS} (67.70M to 41.56M moves) and by 34.2\% on \texttt{DSATUR+SA} (53.72M to 35.32M moves), yet improved Stage-1 penalty on both improvers (\hyperref[tab:kempe_ablation]{Table~\ref{tab:kempe_ablation}}). On greedy \texttt{DSATUR+LS}, the gain was modest ($\Delta = -59.64$, raw Wilcoxon $p = 0.0273$, $\hat{A}_{12} = 0.550$). On \texttt{DSATUR+SA}, Kempe chains lowered mean penalty by 153.10 points ($8{,}579.65 \to 8{,}426.55$, raw $p = 0.0273$, Holm-adjusted $p = 0.0547$ across the two-test family, large stochastic dominance $\hat{A}_{12} = 0.860$), lowered standard deviation ($123.80 \to 93.68$), reduced opened rooms ($703.6 \to 702.6$), and raised Stage-2 \texttt{OPTIMAL} certification from 2/10 to 5/10.
 
 \section{Sensitivity Analyses}
 \label{sec:4.6}
@@ -313,52 +365,52 @@ Removing the HLP (\texttt{HLP=0}) collapsed downstream Stage-2 feasibility on \t
 
 \begin{table}[htbp]
 \centering
-\caption[Hybrid Stage-1a time-fraction sensitivity on \texttt{UET\_242\_2}.]{Hybrid Stage-1a time-fraction sensitivity on \texttt{UET\_242\_2} ($f=0.2, 0.8$: 5 seeds; $f=0.5$: 10 seeds; 90\,s total Stage-1 budget). Bold denotes the lowest Best and Mean Stage-1 penalties across all splits.}
+\caption[Hybrid Stage-1a time-fraction sensitivity on \texttt{UET\_242\_2}.]{Hybrid Stage-1a time-fraction sensitivity on \texttt{UET\_242\_2} ($f=0.2, 0.8$: 5 seeds; $f=0.5$: 10 seeds; 90\,s total Stage-1 budget). Gap vs.\ DSATUR denotes mean Stage-1 penalty relative to feasible \texttt{DSATUR} ($10{,}727.47$); Best values in $f=0.5$ reflect 10 seeds versus 5 seeds in $f=0.2$ and $f=0.8$. Bold denotes the lowest Best and Mean Stage-1 penalties across all splits.}
 \label{tab:hybrid_sensitivity}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}llrrrrrrrr@{}}
 \toprule
-Series & Algorithm & S1 Feas & Best & Mean $\pm$ Std & Median & Gap (\%) & S2 Feas (Opt) & Rooms & S2 Time (s) \\
+Series & Algorithm & S1 Feas & Best & Mean $\pm$ Std & Median & Gap vs.\ DSATUR & S2 Feas (Opt) & Rooms & S2 Time (s) \\
 \midrule
-$f=0.2$ (18\,s ACO) & \texttt{ACO+TS} & 5/5 & 8,855.54 & 9,214.72 $\pm$ 341.44 & 9,342.58 & $-60.77\%$ & 5/5 (2/5) & 702.6 & 6.26 \\
-$f=0.2$ (18\,s ACO) & \texttt{ACO+SA} & 5/5 & 8,359.24 & \textbf{8,498.90 $\pm$ 152.64} & 8,461.20 & $-63.82\%$ & 5/5 (2/5) & 704.0 & 11.31 \\
-$f=0.2$ (18\,s ACO) & \texttt{ACO+LAHC} & 5/5 & 8,442.22 & 8,634.33 $\pm$ 227.06 & 8,535.76 & $-63.24\%$ & 5/5 (2/5) & 701.6 & 7.82 \\
-$f=0.2$ (18\,s ACO) & \texttt{ACO+GD} & 5/5 & 8,370.42 & 8,512.90 $\pm$ 102.33 & 8,525.56 & $-63.76\%$ & 5/5 (3/5) & 702.2 & 7.52 \\
+$f=0.2$ (18\,s ACO) & \texttt{ACO+TS} & 5/5 & 8,632.88 & 8,957.45 $\pm$ 244.59 & 8,993.02 & $-16.5\%$ & 5/5 (3/5) & 703.4 & 11.15 \\
+$f=0.2$ (18\,s ACO) & \texttt{ACO+SA} & 5/5 & 8,339.38 & \textbf{8,408.95 $\pm$ 55.86} & 8,397.30 & $-21.6\%$ & 5/5 (4/5) & 701.6 & 8.76 \\
+$f=0.2$ (18\,s ACO) & \texttt{ACO+LAHC} & 5/5 & 8,310.22 & 8,578.81 $\pm$ 212.60 & 8,563.73 & $-20.0\%$ & 5/5 (4/5) & 702.4 & 9.21 \\
+$f=0.2$ (18\,s ACO) & \texttt{ACO+GD} & 5/5 & 8,346.84 & 8,424.54 $\pm$ 60.40 & 8,423.52 & $-21.5\%$ & 5/5 (4/5) & 702.6 & 14.12 \\
 \midrule
-$f=0.5$ (45\,s ACO) & \texttt{ACO+TS} & 10/10 & 8,710.92 & 9,376.22 $\pm$ 356.23 & 9,421.50 & $-60.08\%$ & 10/10 (2/10) & 703.0 & 7.77 \\
-$f=0.5$ (45\,s ACO) & \texttt{ACO+SA} & 10/10 & 8,338.53 & 8,502.10 $\pm$ 107.07 & 8,491.77 & $-63.81\%$ & 10/10 (2/10) & 702.2 & 8.73 \\
-$f=0.5$ (45\,s ACO) & \texttt{ACO+LAHC} & 10/10 & 8,408.07 & 8,701.86 $\pm$ 220.11 & 8,694.12 & $-62.96\%$ & 10/10 (5/10) & 702.0 & 7.05 \\
-$f=0.5$ (45\,s ACO) & \texttt{ACO+GD} & 10/10 & 8,475.87 & 8,583.74 $\pm$ 79.77 & 8,575.09 & $-63.46\%$ & 10/10 (3/10) & 702.8 & 9.10 \\
+$f=0.5$ (45\,s ACO) & \texttt{ACO+TS} & 10/10 & 8,557.60 & 8,905.51 $\pm$ 234.49 & 8,862.39 & $-17.0\%$ & 10/10 (2/10) & 703.3 & 23.12 \\
+$f=0.5$ (45\,s ACO) & \texttt{ACO+SA} & 10/10 & 8,315.58 & 8,429.89 $\pm$ 61.54 & 8,425.57 & $-21.4\%$ & 10/10 (7/10) & 702.6 & 11.10 \\
+$f=0.5$ (45\,s ACO) & \texttt{ACO+LAHC} & 10/10 & 8,288.44 & 8,475.36 $\pm$ 120.24 & 8,458.74 & $-21.0\%$ & 10/10 (7/10) & 702.5 & 11.21 \\
+$f=0.5$ (45\,s ACO) & \texttt{ACO+GD} & 10/10 & \textbf{8,239.23} & 8,482.07 $\pm$ 163.15 & 8,492.00 & $-20.9\%$ & 10/10 (3/10) & 702.8 & 17.83 \\
 \midrule
-$f=0.8$ (72\,s ACO) & \texttt{ACO+TS} & 5/5 & 8,892.10 & 9,321.95 $\pm$ 513.43 & 9,092.63 & $-60.32\%$ & 5/5 (0/5) & 702.4 & 9.82 \\
-$f=0.8$ (72\,s ACO) & \texttt{ACO+SA} & 5/5 & 8,461.53 & 8,651.89 $\pm$ 229.29 & 8,618.41 & $-63.17\%$ & 5/5 (0/5) & 703.6 & 9.72 \\
-$f=0.8$ (72\,s ACO) & \texttt{ACO+LAHC} & 5/5 & \textbf{8,267.73} & 8,686.05 $\pm$ 339.56 & 8,680.50 & $-63.02\%$ & 5/5 (2/5) & 703.0 & 8.48 \\
-$f=0.8$ (72\,s ACO) & \texttt{ACO+GD} & 5/5 & 8,488.16 & 8,768.37 $\pm$ 264.33 & 8,657.70 & $-62.67\%$ & 5/5 (1/5) & 702.2 & 7.07 \\
+$f=0.8$ (72\,s ACO) & \texttt{ACO+TS} & 5/5 & 8,748.90 & 8,976.25 $\pm$ 191.15 & 8,909.20 & $-16.3\%$ & 5/5 (2/5) & 702.6 & 13.17 \\
+$f=0.8$ (72\,s ACO) & \texttt{ACO+SA} & 5/5 & 8,345.12 & 8,488.30 $\pm$ 106.09 & 8,485.74 & $-20.9\%$ & 5/5 (4/5) & 701.4 & 10.76 \\
+$f=0.8$ (72\,s ACO) & \texttt{ACO+LAHC} & 5/5 & 8,355.54 & 8,517.53 $\pm$ 92.78 & 8,543.05 & $-20.6\%$ & 5/5 (3/5) & 702.4 & 14.70 \\
+$f=0.8$ (72\,s ACO) & \texttt{ACO+GD} & 5/5 & 8,445.39 & 8,499.82 $\pm$ 62.23 & 8,468.73 & $-20.8\%$ & 5/5 (5/5) & 702.0 & 8.96 \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
-Shifting Stage-1a budget toward shorter \texttt{ACO} warm-starts ($f = 0.2$, i.e., 18\,s construction plus 72\,s refinement) reduced final penalties across the pooled four-hybrid cohort (\hyperref[tab:hybrid_sensitivity]{Table~\ref{tab:hybrid_sensitivity}}). Over all $n = 20$ paired hybrid runs across seeds $\{42, \dots, 46\}$, $f = 0.2$ ($8{,}715.21$) outperformed both $f = 0.5$ ($8{,}823.33$, $\Delta = -108.12$, Holm $p = 0.0167$, $\hat{A}_{12} = 0.626$) and $f = 0.8$ ($8{,}857.06$, $\Delta = -141.85$, Holm $p = 0.0277$, $\hat{A}_{12} = 0.637$). In contrast, $f = 0.5$ and $f = 0.8$ did not differ significantly (Holm $p = 0.6397$, $\hat{A}_{12} = 0.532$). Individual per-algorithm contrasts ($n = 5$) were non-significant after Holm correction. Trajectory curves show \texttt{SA} and \texttt{GD} descending earlier and settling cleanly when released at $t = 18$\,s rather than waiting until $t = 72$\,s (\hyperref[fig:hybrid_sensitivity]{Figure~\ref{fig:hybrid_sensitivity}}).
+With incremental \texttt{ACO} running at 4.7~colony iterations/s, hybrid performance remained stable across Stage-1a budget fractions $f \in \{0.2, 0.5, 0.8\}$ (\hyperref[tab:hybrid_sensitivity]{Table~\ref{tab:hybrid_sensitivity}}). Setting $f = 0.2$ (18\,s \texttt{ACO} plus 72\,s Stage~1b) produced the lowest individual means for \texttt{ACO+SA} ($8{,}408.95 \pm 55.86$) and \texttt{ACO+GD} ($8{,}424.54 \pm 60.40$), as well as the lowest pooled mean across $n = 20$ paired runs on seeds $\{42, \dots, 46\}$ ($8{,}592.44$ vs.\ $8{,}617.40$ at $f = 0.5$ and $8{,}620.47$ at $f = 0.8$). However, all three pooled pairwise Wilcoxon contrasts were non-significant ($f = 0.2$ vs.\ $0.5$: raw $p = 0.5706$, Holm $p = 1.0000$; $f = 0.2$ vs.\ $0.8$: raw $p = 0.2611$, Holm $p = 0.7833$, $\hat{A}_{12} = 0.595$). Once \texttt{ACO} completes $\sim$86--215 iterations inside 18--45\,s, Stage~1b improvers converge to the same elite penalty band (\hyperref[fig:hybrid_sensitivity]{Figure~\ref{fig:hybrid_sensitivity}}).
 
 \subsection{Standalone ACO Time-Budget Scaling}
 \label{subsec:4.6.2}
 
-Extending standalone \texttt{ACO} on \texttt{UET\_242\_2} from 90\,s to 300\,s lowered mean Stage-1 penalty across 3 paired seeds ($\{42, 43, 44\}$) from $12{,}348.16 \pm 486.78$ (versus $12{,}661.51 \pm 390.93$ across all 10 seeds at 90\,s) down to $11{,}089.39 \pm 335.70$ (best $10{,}701.95$, Stage-2 rooms $701.7$, extra campuses $6.33$, unused seats $1{,}631.3$). Although 300\,s beat 90\,s on every paired seed ($\Delta = -1{,}258.77$, $\hat{A}_{12} = 1.000$), sample size $n = 3$ is statistically underpowered (exact Wilcoxon $p = 0.2500$). Even after 300\,s of pure colony construction, \texttt{ACO} remained higher in mean penalty than 0.08\,s greedy \texttt{DSATUR} ($10{,}727.47$) and all 90\,s trajectory hybrids (\hyperref[fig:aco_budget]{Figure~\ref{fig:aco_budget}}).
+Increasing standalone \texttt{ACO} runtime on \texttt{UET\_242\_2} reduced Stage-1 penalty monotonically across four wall-clock budgets: $12{,}284.98 \pm 285.09$ at 18\,s (86 iterations), $11{,}872.01 \pm 197.09$ at 45\,s (215 iterations), $11{,}567.99 \pm 75.13$ at 90\,s on paired seeds $\{42, 43, 44\}$ ($11{,}445.61 \pm 247.89$ over all 10 seeds, 423 iterations), and $11{,}024.52 \pm 211.13$ at 300\,s (1,424 iterations, best $10{,}884.27$). All three 300\,s runs certified Stage-2 \texttt{OPTIMAL} (702.7 rooms, 6.33 extra campuses, and 1,629.7 unused seats). Although 300\,s beat 90\,s on all 3 paired seeds ($\Delta = -543.47$, $\hat{A}_{12} = 1.000$), sample size $n = 3$ is statistically underpowered (exact Wilcoxon $p = 0.2500$). Even after 300\,s of pure colony construction, standalone \texttt{ACO} still trailed 0.02\,s greedy \texttt{DSATUR} ($10{,}727.47$), 90\,s \texttt{ACO-LS-Memetic} ($10{,}489.79$), and every 90\,s trajectory hybrid (\hyperref[fig:aco_budget]{Figure~\ref{fig:aco_budget}}).
 
 \begin{figure}[htbp]
 \centering
-\begin{subfigure}[t]{0.49\linewidth}
+\begin{subfigure}[t]{0.85\linewidth}
     \centering
     \includegraphics[width=\linewidth]{figures/uet242_2_hybrid_sensitivity_UET_242_2_convergence.pdf}
     \caption{Hybrid time-fraction sensitivity ($f \in \{0.2, 0.5, 0.8\}$).}
     \label{fig:hybrid_sensitivity}
 \end{subfigure}
-\hfill
-\begin{subfigure}[t]{0.49\linewidth}
+\par\medskip
+\begin{subfigure}[t]{0.85\linewidth}
     \centering
     \includegraphics[width=\linewidth]{figures/uet242_2_aco_budget_UET_242_2_convergence.pdf}
-    \caption{Standalone \texttt{ACO} budget scaling (90\,s vs.\ 300\,s).}
+    \caption{Standalone \texttt{ACO} budget scaling (18\,s to 300\,s).}
     \label{fig:aco_budget}
 \end{subfigure}
 \caption[Sensitivity of hybrid time split and \texttt{ACO} budget on \texttt{UET\_242\_2}.]{Stage-1 convergence under varying hybrid Stage-1a budgets (a) and extended standalone \texttt{ACO} runtime (b) on \texttt{UET\_242\_2}.}
@@ -370,61 +422,96 @@ Extending standalone \texttt{ACO} on \texttt{UET\_242\_2} from 90\,s to 300\,s l
 
 \begin{table}[htbp]
 \centering
-\caption[Synthetic scaling benchmark across \texttt{small}, \texttt{medium}, and \texttt{large} tiers.]{Synthetic scaling benchmark across \texttt{small}, \texttt{medium}, and \texttt{large} tiers (30\,s budget, 5 seeds, \texttt{HLP=500}; all runs achieved 5/5 Stage-1 and 5/5 optimal Stage-2 feasibility). Bold denotes the lowest Best and Mean Stage-1 penalties in each tier.}
+\caption[Synthetic scaling benchmark across \texttt{small}, \texttt{medium}, and \texttt{large} tiers.]{Synthetic scaling benchmark across \texttt{small}, \texttt{medium}, and \texttt{large} tiers with 20\% single-room oral sections (30\,s budget, 5 seeds, $w_{\text{hlp}} = 500$; all runs achieved 5/5 Stage-1 and 5/5 optimal Stage-2 feasibility, opening 44.0 rooms in 0.01\,s on \texttt{small} and 147.0 rooms in 0.05\,s on \texttt{medium} across all algorithms). Bold denotes the lowest Best and Mean Stage-1 penalties in each tier.}
 \label{tab:synthetic_scaling}
 \resizebox{\linewidth}{!}{%
-\begin{tabular}{@{}lrrrrrrrrrrrr@{}}
+\begin{tabular}{@{}lrrrrrrrr@{}}
 \toprule
-& \multicolumn{4}{c}{\texttt{synthetic\_small\_seed42} ($E=25$)} & \multicolumn{4}{c}{\texttt{synthetic\_medium\_seed42} ($E=80$)} & \multicolumn{4}{c}{\texttt{synthetic\_large\_seed42} ($E=180$)} \\
-\cmidrule(lr){2-5} \cmidrule(lr){6-9} \cmidrule(lr){10-13}
-Algorithm & Best & Mean $\pm$ Std & Rooms & S2 (s) & Best & Mean $\pm$ Std & Rooms & S2 (s) & Best & Mean $\pm$ Std & Rooms & S2 (s) \\
+& \multicolumn{2}{c}{\texttt{small} ($|E|=25$)} & \multicolumn{2}{c}{\texttt{medium} ($|E|=80$)} & \multicolumn{4}{c}{\texttt{large} ($|E|=180$)} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-9}
+Algorithm & Best & Mean $\pm$ Std & Best & Mean $\pm$ Std & Best & Mean $\pm$ Std & Rooms & S2 (s) \\
 \midrule
-\texttt{DSATUR} & 345.84 & 349.60 $\pm$ 3.99 & 44.0 & 0.01 & 2,250.24 & 2,283.54 $\pm$ 20.14 & 157.0 & 0.05 & 5,813.83 & 5,969.48 $\pm$ 92.02 & 471.8 & 0.27 \\
-\texttt{DSATUR+LS} & 333.81 & 338.94 $\pm$ 4.57 & 44.0 & 0.01 & 1,981.93 & 2,023.65 $\pm$ 31.58 & 157.2 & 0.05 & 5,240.18 & 5,300.47 $\pm$ 44.41 & 472.6 & 0.27 \\
-\texttt{DSATUR+TS} & \textbf{333.71} & 334.51 $\pm$ 0.73 & 44.0 & 0.01 & 1,953.76 & 1,958.29 $\pm$ 5.93 & 157.0 & 0.05 & 5,100.13 & 5,153.03 $\pm$ 44.67 & 472.6 & 0.32 \\
-\texttt{DSATUR+SA} & \textbf{333.71} & \textbf{333.71 $\pm$ 0.00} & 44.0 & 0.01 & \textbf{1,899.72} & \textbf{1,906.81 $\pm$ 10.63} & 157.0 & 0.05 & \textbf{4,664.80} & \textbf{4,691.88 $\pm$ 23.70} & 471.8 & 0.33 \\
-\texttt{DSATUR+LAHC} & \textbf{333.71} & 336.31 $\pm$ 4.05 & 44.0 & 0.01 & 1,906.64 & 1,920.81 $\pm$ 18.62 & 157.0 & 0.05 & 4,690.59 & 4,720.23 $\pm$ 26.36 & 471.4 & 0.28 \\
-\texttt{DSATUR+GD} & 335.05 & 335.12 $\pm$ 0.15 & 44.0 & 0.01 & 1,902.41 & 1,913.63 $\pm$ 11.65 & 157.0 & 0.05 & 4,668.79 & 4,695.01 $\pm$ 26.38 & 471.8 & 0.28 \\
+\texttt{DSATUR} & 345.84 & 349.23 $\pm$ 3.36 & 2,192.99 & 2,247.74 $\pm$ 30.80 & 5,761.18 & 5,824.17 $\pm$ 57.93 & 447.0 & 0.24 \\
+\texttt{DSATUR+LS} & 336.04 & 337.80 $\pm$ 1.38 & 1,933.78 & 1,961.87 $\pm$ 26.45 & 5,306.09 & 5,330.40 $\pm$ 31.68 & 447.0 & 0.23 \\
+\texttt{DSATUR+TS} & \textbf{333.71} & \textbf{334.51 $\pm$ 0.73} & 1,926.99 & 1,949.16 $\pm$ 36.52 & 5,074.76 & 5,157.28 $\pm$ 79.34 & 447.0 & 0.25 \\
+\texttt{DSATUR+SA} & \textbf{333.71} & 334.78 $\pm$ 0.63 & 1,894.98 & 1,900.38 $\pm$ 5.07 & 4,634.56 & 4,661.08 $\pm$ 16.47 & 447.0 & 0.23 \\
+\texttt{DSATUR+LAHC} & \textbf{333.71} & 337.08 $\pm$ 4.00 & \textbf{1,890.32} & 1,898.41 $\pm$ 8.23 & 4,637.04 & 4,705.73 $\pm$ 76.83 & 447.2 & 0.30 \\
+\texttt{DSATUR+GD} & \textbf{333.71} & 334.69 $\pm$ 0.82 & 1,892.26 & 1,898.90 $\pm$ 8.83 & 4,640.06 & \textbf{4,656.48 $\pm$ 18.45} & 447.0 & 0.23 \\
 \midrule
-\texttt{ACO} & 336.42 & 337.28 $\pm$ 0.73 & 44.0 & 0.01 & 2,119.83 & 2,142.19 $\pm$ 19.64 & 157.0 & 0.05 & 6,477.94 & 6,563.20 $\pm$ 89.73 & 471.0 & 0.25 \\
-\texttt{ACO+LS} & 335.39 & 337.08 $\pm$ 1.09 & 44.0 & 0.01 & 1,952.01 & 1,995.98 $\pm$ 33.28 & 157.0 & 0.05 & 5,040.13 & 5,172.15 $\pm$ 84.21 & 471.4 & 0.29 \\
-\texttt{ACO+TS} & 335.04 & 335.35 $\pm$ 0.34 & 44.0 & 0.01 & 1,931.08 & 1,955.49 $\pm$ 27.43 & 157.0 & 0.05 & 5,018.97 & 5,043.03 $\pm$ 28.49 & 471.2 & 0.24 \\
-\texttt{ACO+SA} & \textbf{333.71} & 334.58 $\pm$ 0.81 & 44.0 & 0.01 & \textbf{1,899.72} & 1,912.03 $\pm$ 13.11 & 157.0 & 0.05 & 4,679.07 & 4,703.71 $\pm$ 21.43 & 471.8 & 0.28 \\
-\texttt{ACO+LAHC} & 335.39 & 336.84 $\pm$ 0.91 & 44.0 & 0.01 & 1,906.22 & 1,925.59 $\pm$ 31.07 & 157.0 & 0.05 & 4,669.66 & 4,700.38 $\pm$ 26.81 & 471.4 & 0.31 \\
-\texttt{ACO+GD} & 335.04 & 335.32 $\pm$ 0.28 & 44.0 & 0.01 & 1,901.34 & 1,909.71 $\pm$ 9.91 & 157.0 & 0.05 & 4,671.85 & 4,714.75 $\pm$ 44.85 & 471.6 & 0.30 \\
+\texttt{ACO} & 336.97 & 339.06 $\pm$ 2.10 & 2,048.47 & 2,058.37 $\pm$ 5.67 & 5,857.56 & 5,934.49 $\pm$ 53.31 & 447.0 & 0.24 \\
+\texttt{ACO+LS} & 337.15 & 337.28 $\pm$ 0.10 & 1,974.79 & 1,985.96 $\pm$ 20.93 & 5,129.62 & 5,155.08 $\pm$ 33.20 & 447.2 & 0.27 \\
+\texttt{ACO+TS} & 335.04 & 335.35 $\pm$ 0.43 & 1,933.74 & 1,944.77 $\pm$ 14.23 & 4,919.65 & 5,002.47 $\pm$ 76.20 & 447.0 & 0.25 \\
+\texttt{ACO+SA} & \textbf{333.71} & 334.77 $\pm$ 0.60 & \textbf{1,890.32} & \textbf{1,892.74 $\pm$ 1.86} & 4,655.13 & 4,662.96 $\pm$ 6.09 & 447.0 & 0.24 \\
+\texttt{ACO+LAHC} & 335.82 & 336.67 $\pm$ 0.78 & 1,916.76 & 1,929.52 $\pm$ 15.52 & \textbf{4,617.96} & 4,657.90 $\pm$ 30.88 & 447.2 & 0.24 \\
+\texttt{ACO+GD} & 335.04 & 335.85 $\pm$ 1.05 & 1,902.74 & 1,917.88 $\pm$ 17.43 & 4,663.58 & 4,687.23 $\pm$ 21.67 & 447.2 & 0.25 \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
-\texttt{DSATUR+SA} produced the lowest mean Stage-1 penalty at every synthetic scale ($333.71 \pm 0.00$, $1{,}906.81 \pm 10.63$, and $4{,}691.88 \pm 23.70$), while every algorithm achieved 5/5 Stage-1 feasibility and 5/5 provably optimal Stage-2 room assignment within 0.01\,s (small), 0.05\,s (medium), and 0.24--0.33\,s (large) (\hyperref[tab:synthetic_scaling]{Table~\ref{tab:synthetic_scaling}}). On the 25-exam small tier, \texttt{DSATUR+SA}, \texttt{DSATUR+TS}, \texttt{DSATUR+LAHC}, and \texttt{ACO+SA} all reached $333.71$. Standalone \texttt{ACO} outperformed greedy \texttt{DSATUR} on small ($337.28$ vs.\ $349.60$) and medium ($2{,}142.19$ vs.\ $2{,}283.54$) tiers, then fell behind \texttt{DSATUR} on large ($6{,}563.20$ vs.\ $5{,}969.48$) under the 30\,s cap. For $n = 5$ seeds, individual post-hoc Wilcoxon contrasts remained non-significant after Holm correction (minimum raw $p = 0.0625$), despite Friedman omnibus significance ($p \le 5.96 \times 10^{-6}$). Convergence and variance patterns on \texttt{synthetic\_large\_seed42} (\hyperref[fig:synthetic_large_conv]{Figure~\ref{fig:synthetic_large_conv}} and \hyperref[fig:synthetic_large_box]{Figure~\ref{fig:synthetic_large_box}}) mirror \texttt{UET\_242\_2}, with \texttt{SA}, \texttt{GD}, and \texttt{LAHC} tightly clustered around 4,692--4,720 regardless of constructor.
+Across all three synthetic tiers incorporating 20\% single-room oral sections, every algorithm achieved 5/5 Stage-1 feasibility and 5/5 provably optimal Stage-2 room assignment in 0.01\,s (small, 44.0 rooms), 0.05\,s (medium, 147.0 rooms), and 0.23--0.30\,s (large, 447.0--447.2 rooms) (\hyperref[tab:synthetic_scaling]{Table~\ref{tab:synthetic_scaling}}). On the small and medium tiers, the top four solvers clustered tightly within 0.3 points ($334.51$--$334.78$, led by \texttt{DSATUR+TS}) and 8 points ($1{,}892.74$--$1{,}900.38$, led by \texttt{ACO+SA}), respectively. On the 180-exam large tier, \texttt{DSATUR+GD} ($4{,}656.48$), \texttt{ACO+LAHC} ($4{,}657.90$, overall best single run $4{,}617.96$), \texttt{DSATUR+SA} ($4{,}661.08$), and \texttt{ACO+SA} ($4{,}662.96$) clustered within 7 points. Standalone \texttt{ACO} outperformed greedy \texttt{DSATUR} on small ($339.06$ vs.\ $349.23$) and medium ($2{,}058.37$ vs.\ $2{,}247.74$) tiers before trailing \texttt{DSATUR} slightly on large ($5{,}934.49$ vs.\ $5{,}824.17$) at 12.65~iterations/s. For $n = 5$ seeds, individual post-hoc Wilcoxon contrasts remained non-significant after Holm correction despite strong Friedman omnibus significance ($p \le 7.63 \times 10^{-10}$). Convergence and variance patterns on \texttt{synthetic\_large} (\hyperref[fig:synthetic_large_conv]{Figure~\ref{fig:synthetic_large_conv}} and \hyperref[fig:synthetic_large_box]{Figure~\ref{fig:synthetic_large_box}}) mirror \texttt{UET\_242\_2}.
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.92\linewidth]{figures/synthetic_top4_synthetic_large_seed42_convergence.pdf}
-\caption[Anytime convergence of the leading four methods on \texttt{synthetic\_large\_seed42}.]{Mean $\pm$ std anytime convergence of the leading four methods on \texttt{synthetic\_large\_seed42} (30\,s budget, 5 seeds, log time axis).}
+\caption[Anytime convergence of the leading four methods on \texttt{synthetic\_large}.]{Mean $\pm$ std anytime convergence of the leading four methods on \texttt{synthetic\_large} (30\,s budget, 5 seeds, log time axis).}
 \label{fig:synthetic_large_conv}
 \end{figure}
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.95\linewidth]{figures/synthetic_all_synthetic_large_seed42_boxplot.pdf}
-\caption[Final Stage-1 penalty distributions on \texttt{synthetic\_large\_seed42}.]{Distribution of final Stage-1 penalty across 5 seeds for all 12 algorithms on \texttt{synthetic\_large\_seed42}.}
+\caption[Final Stage-1 penalty distributions on \texttt{synthetic\_large}.]{Distribution of final Stage-1 penalty across 5 seeds for all 12 algorithms on \texttt{synthetic\_large}.}
 \label{fig:synthetic_large_box}
 \end{figure}
 
-\section{Discussion}
+\section{External Validation on Capacitated Toronto Benchmarks}
 \label{sec:4.8}
 
-Under fixed single-threaded wall-clock budgets on large multi-campus CETP instances, horizon-guided trajectory metaheuristics (\texttt{SA}, \texttt{GD}, \texttt{LAHC}) consistently outperform standalone constructive search (\texttt{ACO}, \texttt{DSATUR}) and simpler neighborhood search (\texttt{LS}, \texttt{TS}). Pairing Kempe-chain moves with HLP regularization drives these gains while maintaining 100\% downstream CP-SAT room feasibility.
+\begin{table}[htbp]
+\centering
+\caption[Stage-1 validation on all 13 Capacitated Toronto instances.]{Stage-1 validation on all 13 Capacitated Toronto benchmarks~\cite{carter1996} (30\,s budget, 5 seeds, $D = 6.0$, Stage~2 disabled; 780 runs total). Penalties follow Carter's per-student proximity metric. Feasibility counts appear in parentheses; \texttt{---} indicates 0/5 feasible runs. Overall Best ranks solvers by highest feasibility count first, then lowest mean penalty (on \texttt{yor83}, \texttt{DSATUR+LAHC} scored 40.14 on its single feasible seed, 1/5).}
+\label{tab:toronto_summary}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrrllll@{}}
+\toprule
+Instance & $|E|$ & Students & $|\mathcal{T}|$ & Cap & \texttt{DSATUR} & \texttt{DSATUR+SA} & \texttt{ACO+SA} & Overall Best Mean (Best, Feas) \\
+\midrule
+\texttt{car91} & 682 & 16,925 & 51 & 1,550 & 2.66 $\pm$ 0.07 (5/5) & \textbf{2.19 $\pm$ 0.02} (5/5) & 2.27 $\pm$ 0.03 (5/5) & \texttt{DSATUR+SA}: 2.19 (2.16, 5/5) \\
+\texttt{car92} & 543 & 18,419 & 32 & 2,000 & 5.25 $\pm$ 0.24 (5/5) & \textbf{4.34 $\pm$ 0.08} (5/5) & 4.48 $\pm$ 0.09 (5/5) & \texttt{DSATUR+SA}: 4.34 (4.22, 5/5) \\
+\texttt{ear83} & 190 & 1,125 & 24 & 350 & 49.92 $\pm$ 1.88 (5/5) & 42.02 $\pm$ 0.36 (5/5) & 42.56 $\pm$ 0.98 (5/5) & \texttt{ACO+LAHC}: 41.88 (41.46, 5/5) \\
+\texttt{hec92} & 81 & 2,823 & 18 & 650 & --- (0/5) & --- (0/5) & --- (0/5) & All infeasible (0/60) \\
+\texttt{kfu93} & 461 & 5,349 & 20 & 1,955 & 17.60 $\pm$ 0.32 (5/5) & \textbf{13.91 $\pm$ 0.10} (5/5) & 14.23 $\pm$ 0.14 (5/5) & \texttt{DSATUR+SA}: 13.91 (13.75, 5/5) \\
+\texttt{lse91} & 381 & 2,726 & 18 & 635 & 14.91 $\pm$ 0.52 (5/5) & \textbf{12.24 $\pm$ 0.09} (5/5) & 12.35 $\pm$ 0.18 (5/5) & \texttt{DSATUR+SA}: 12.24 (12.11, 5/5) \\
+\texttt{pur93} & 2,419 & 30,032 & 42 & 5,000 & 5.27 $\pm$ 0.09 (5/5) & \textbf{4.85 $\pm$ 0.05} (5/5) & 5.18 $\pm$ 0.09 (5/5) & \texttt{DSATUR+SA}: 4.85 (4.78, 5/5) \\
+\texttt{rye93} & 486 & 11,483 & 23 & 2,055 & 13.66 $\pm$ 0.44 (5/5) & \textbf{10.13 $\pm$ 0.14} (5/5) & 10.28 $\pm$ 0.23 (5/5) & \texttt{DSATUR+SA}: 10.13 (10.01, 5/5) \\
+\texttt{sta83} & 139 & 611 & 13 & 465 & --- (0/5) & --- (0/5) & \textbf{168.02} (1/5) & \texttt{ACO+SA}: 168.02 (168.02, 1/5) \\
+\texttt{tre92} & 261 & 4,360 & 35 & 655 & 4.31 $\pm$ 0.07 (5/5) & 3.52 $\pm$ 0.06 (5/5) & 3.52 $\pm$ 0.06 (5/5) & \texttt{ACO+LAHC}: 3.49 (3.46, 5/5) \\
+\texttt{uta92} & 622 & 21,266 & 35 & 2,800 & 3.90 $\pm$ 0.16 (5/5) & \textbf{3.34 $\pm$ 0.04} (5/5) & 3.39 $\pm$ 0.02 (5/5) & \texttt{DSATUR+SA}: 3.34 (3.27, 5/5) \\
+\texttt{ute92} & 184 & 2,750 & 10 & 1,240 & 37.95 $\pm$ 0.86 (5/5) & \textbf{29.71 $\pm$ 0.20} (5/5) & 29.72 $\pm$ 0.16 (5/5) & \texttt{DSATUR+SA}: 29.71 (29.53, 5/5) \\
+\texttt{yor83} & 181 & 941 & 21 & 300 & 49.58 (1/5) & 40.79 (1/5) & 41.27 $\pm$ 0.34 (5/5) & \texttt{ACO+LAHC}: 40.46 (40.09, 5/5) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
 
-Three mechanisms explain these findings:
+Across the 13 Capacitated Toronto benchmarks (780 runs at 30\,s, \hyperref[tab:toronto_summary]{Table~\ref{tab:toronto_summary}}), our C++ Stage-1 engine achieved 100\% feasibility (60/60 runs per instance) on 10 instances, scaling smoothly up to \texttt{pur93} (2,419 exams, 30,032 students) where \texttt{DSATUR+SA} reached a Carter per-student penalty of $4.85 \pm 0.05$ (best $4.78$). Across the 12 solvable instances, \texttt{DSATUR+SA} achieved the lowest mean penalty on 8 instances (cutting \texttt{DSATUR}'s initial penalty by 7.9\%--25.9%), while \texttt{ACO+LAHC} led on 3 (\texttt{ear83}, \texttt{tre92}, \texttt{yor83}) and \texttt{ACO+SA} led on \texttt{sta83}.
+
+The three tightest capacitated instances show how the two constructors complement each other. On \texttt{yor83} (181 exams, 21 slots, 300 seats/slot), greedy \texttt{DSATUR} found a feasible coloring on only 1/5 seeds, whereas every \texttt{ACO} hybrid achieved 5/5 feasibility (\texttt{ACO+LAHC} mean $40.46$, best $40.09$). On \texttt{sta83} (139 exams, 13 slots, 465 seats/slot), \texttt{DSATUR} failed 5/5 seeds while all six \texttt{ACO} variants found a feasible timetable on 1/5 seeds (\texttt{ACO+SA} $168.02$). On \texttt{hec92} (81 exams, 18 slots, 650 seats/slot), neither constructor found a conflict-free coloring within the 18-slot capacitated bound (0/60 feasible), because our current Stage-1a construction enforces strict feasibility without backtracking or soft-conflict repair.
+
+\section{Discussion}
+\label{sec:4.9}
+
+Across 1,423 controlled runs spanning real multi-campus VNU-UET schedules, oral-constrained synthetic tiers, and Capacitated Toronto benchmarks, horizon-guided trajectory metaheuristics (\texttt{SA}, \texttt{GD}, \texttt{LAHC}) paired with Kempe-chain moves consistently outperformed standalone constructive search (\texttt{ACO}, \texttt{DSATUR}) and simpler local search (\texttt{LS}, \texttt{TS}). Pairing these improvers with quadratic HLP regularization achieved 100\% downstream CP-SAT room feasibility without embedding exact room packing inside Stage~1.
+
+Four mechanisms explain these results:
 \begin{enumerate}
-    \item \textbf{Incremental trajectory search versus full colony reconstruction.} On 180--238 exams, rebuilding $m = 10$ complete schedules per iteration slows \texttt{ACO} to $\sim$1.2~iterations/s ($\sim$0.84\,s/iteration) on \texttt{UET\_242\_2} and $\sim$10.2~iterations/s on \texttt{synthetic\_large\_seed42}. By contrast, single-sample trajectory improvers evaluate $\sim$393,000--755,000 incremental moves/s on \texttt{UET\_242\_2} (and \texttt{TS} runs $\sim$3,000--6,000 candidate-list iterations/s, evaluating up to 64 feasible candidates per step). This throughput gap explains both why standalone \texttt{ACO} falls behind greedy \texttt{DSATUR} at large scale under 30--90\,s limits and why shifting \texttt{ACO}'s Stage-1a budget share to $f = 0.2$ improved hybrid results. \texttt{ACO} still supplied helpful starting diversity for \texttt{GD} and \texttt{LAHC} on \texttt{UET\_242\_2}, whereas \texttt{SA}'s high-temperature early acceptance erased constructor differences without paying an \texttt{ACO} warm-start cost.
-    \item \textbf{Structural escape via Kempe chains and horizon cooling.} On dense conflict graphs, 1-Move and 2-Swap hit blocked slots and stall \texttt{LS} early. Kempe-chain reassignments shift coupled exam clusters cleanly, and tying \texttt{SA} temperature~\eqref{eq:sa-cooling} and \texttt{GD} water level to normalized wall-clock progress $p$ ensures smooth transition from exploration to intensification within the exact time limit.
-    \item \textbf{Cross-stage coupling via HLP.} While room-pool seat and room lower bounds are mathematically necessary for Stage-2 packing, the HLP ablation demonstrates that they are not sufficient on their own. Without $w_{\text{hlp}} = 500$, proximity minimizers crowd low-conflict exams into edge slots near 100\% utilization, causing CP-SAT packing to fail in 75\% of \texttt{UET\_242\_2} runs. Penalizing utilization quadratically above $\theta_{\text{hlp}} = 0.8$ preserves buffer headroom across every pool so OR-Tools CP-SAT packs every slot reliably.
+    \item \textbf{Incremental trajectory throughput versus colony reconstruction.} Even after optimizing \texttt{ACO}'s incremental construction to 4.7~iterations/s on \texttt{UET\_242\_2}, single-sample trajectory improvers still evaluate 392,000--458,000 incremental moves/s. This throughput gap explains why standalone \texttt{ACO} trailed \texttt{DSATUR} at 90--300\,s on \texttt{UET\_242\_2}, and why \texttt{ACO-LS-Memetic} substantially improved over standalone \texttt{ACO} yet still trailed two-phase \texttt{ACO+LS}. At the same time, faster \texttt{ACO} warm-starts lifted \texttt{ACO+SA}, \texttt{ACO+LAHC}, and \texttt{ACO+GD} into statistical parity with \texttt{DSATUR+SA} and removed sensitivity to the Stage-1a time split $f \in \{0.2, 0.5, 0.8\}$.
+    \item \textbf{Constructor complementarity on tight graphs.} While \texttt{DSATUR+SA} excels on standard-density graphs (leading \texttt{UET\_242\_1}, \texttt{UET\_242\_2}, and 8/12 solvable Toronto instances), \texttt{ACO}'s stochastic pheromone-guided construction provides critical feasibility diversity near the chromatic and capacity boundary, solving \texttt{yor83} 5/5 (vs.\ \texttt{DSATUR} 1/5) and \texttt{sta83} 1/5 (vs.\ \texttt{DSATUR} 0/5).
+    \item \textbf{Structural escape via Kempe chains and horizon schedules.} The $2 \times 2$ ablation confirms that although Kempe-chain moves reduce move throughput by 34.2\%--38.6\%, swapping coupled exam components yields a 153.10-point mean reduction and higher Stage-2 optimality certification on \texttt{DSATUR+SA}. Tying \texttt{SA} temperature~\eqref{eq:sa-cooling} and \texttt{GD} water level to normalized wall-clock progress $\phi$ ensures a smooth transition from exploration to intensification within the exact time limit.
+    \item \textbf{Low-overhead cross-stage regularization via HLP.} Room-pool seat and room lower bounds are mathematically necessary for Stage-2 packing, but the 1D HLP sweep demonstrates they are not sufficient alone: at $w_{\text{hlp}} = 0$, stronger proximity minimizers (\texttt{DSATUR+SA}, \texttt{ACO+SA}) pack edge slots near 100\% utilization and fail Stage~2 on 10/10 runs. Introducing quadratic HLP at $w_{\text{hlp}} \ge 50$ restores 100\% Stage-2 feasibility while leaving $F_{\text{prox}}$ essentially unchanged, enabling OR-Tools CP-SAT to certify optimality on 98.91\% of non-empty slots.
 \end{enumerate}
 
-These results align with and extend earlier examination timetabling studies. Thompson and Dowsland~\cite{thompson1998} and Van Bulck et al.~\cite{vanbulck2025} established that simulated annealing paired with Kempe-chain neighborhoods excels on constrained exam graphs, while Qu et al.~\cite{qu2009survey} noted that constructive population methods benefit from local trajectory refinement. Our results confirm this ranking under equal wall-clock budgets on real multi-campus data and show further that without explicit utilization regularization, stronger trajectory optimizers fail downstream room packing more often than greedy baselines (0/5 feasible for \texttt{DSATUR+SA} and \texttt{DSATUR+GD} under \texttt{HLP=0}).
+These results align with and extend earlier examination timetabling studies. Thompson and Dowsland~\cite{thompson1998} and Van Bulck et al.~\cite{vanbulck2025} established that simulated annealing paired with Kempe-chain neighborhoods excels on constrained exam graphs, while Qu et al.~\cite{qu2009survey} noted that constructive population methods benefit from local trajectory refinement. Our results confirm this ranking under equal wall-clock budgets across real multi-campus, synthetic oral-constrained, and Capacitated Toronto benchmarks, and quantify both the Kempe throughput-vs-escape trade-off and the near-zero proximity cost of cross-stage HLP regularization.
 
-Several threats to validity bound these findings (with broader operational limitations detailed in \hyperref[sec:5.3]{Section~\ref{sec:5.3}}): official VNU-UET timetables reflect undocumented manual holds not captured in registration exports; hyperparameters remained at canonical defaults rather than per-instance tuned values; secondary campaigns ($n = 5$ and $n = 3$) restrict pairwise Wilcoxon power; and single-threaded timing left the C++ OpenMP pool idle. Fast incremental trajectory search with Kempe chains, guided by normalized wall-clock horizons and cross-stage HLP regularization, yields reliable, conflict-free, room-feasible university timetables without coupling exact bin packing into the Stage-1 loop.
+These conclusions are bounded by unmodeled administrative holds in official schedules, fixed default hyperparameters, and smaller seed counts on secondary studies (detailed in \hyperref[sec:5.3]{Section~\ref{sec:5.3}}). Fast incremental trajectory search with Kempe chains, guided by normalized wall-clock horizons and cross-stage HLP regularization, yields reliable, conflict-free, room-feasible university timetables without coupling exact room packing into the Stage-1 loop.
