@@ -121,4 +121,29 @@ auto improve(
   );
 }
 
+auto improve_in_place(
+    SlotState& state,
+    NeighborhoodSampler& sampler,
+    const Params& params,
+    SearchBudget budget,
+    uint64_t base_seed
+) -> bool {
+  params.validate_stopping(budget, false);
+  return run_trajectory_search_in_place(
+      state,
+      sampler,
+      budget,
+      base_seed,
+      DEFAULT_TRAJECTORY_POLLING,
+      [&params](
+          SlotState& current_state,
+          NeighborhoodSampler& current_sampler,
+          std::mt19937& random_engine,
+          SearchRun& run
+      ) -> void {
+        run_local_search_loop(current_state, current_sampler, params, random_engine, run);
+      }
+  );
+}
+
 }  // namespace cetp::slots::local_search

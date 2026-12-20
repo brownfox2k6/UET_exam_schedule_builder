@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, get_args
 
 from .cetp_solvers import (
@@ -25,59 +25,14 @@ from .cetp_solvers import (
     TabuSearch,
     assign_rooms,
     construct_slots,
-    construct_slots_memetic_aco,
     improve_slots,
     validate_stopping_condition,
 )
 
 DEFAULT_BASE_SEED = 42
-DEFAULT_MEMETIC_LOCAL_SEARCH_MAX_IMPROVEMENTS = 50
-DEFAULT_MEMETIC_LOCAL_SEARCH_PATIENCE = 200
 
 ProgressCallback = Callable[[int, float, float], bool | None]
-
-
-def _default_memetic_local_search() -> LocalSearch:
-    return LocalSearch(
-        max_improvements=DEFAULT_MEMETIC_LOCAL_SEARCH_MAX_IMPROVEMENTS,
-        patience=DEFAULT_MEMETIC_LOCAL_SEARCH_PATIENCE,
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class MemeticAntColonyOptimization:
-    """Pipeline-level memetic SMMAS ACO intensifying each iteration-best with LocalSearch."""
-
-    ant_colony: AntColonyOptimization = field(default_factory=AntColonyOptimization)
-    local_search: LocalSearch = field(default_factory=_default_memetic_local_search)
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.ant_colony, AntColonyOptimization):
-            raise TypeError(
-                f"ant_colony must be AntColonyOptimization, got {type(self.ant_colony).__name__}"
-            )
-        if not isinstance(self.local_search, LocalSearch):
-            raise TypeError(
-                f"local_search must be LocalSearch, got {type(self.local_search).__name__}"
-            )
-        object.__setattr__(self, "ant_colony", copy.copy(self.ant_colony))
-        object.__setattr__(self, "local_search", copy.copy(self.local_search))
-
-    def __copy__(self) -> MemeticAntColonyOptimization:
-        return MemeticAntColonyOptimization(
-            ant_colony=copy.copy(self.ant_colony),
-            local_search=copy.copy(self.local_search),
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        """Return a JSON-serializable dictionary representation."""
-        return {
-            "ant_colony": self.ant_colony.to_dict(),
-            "local_search": self.local_search.to_dict(),
-        }
-
-
-SlotConstructorConfig = DsaturConstruction | AntColonyOptimization | MemeticAntColonyOptimization
+SlotConstructorConfig = DsaturConstruction | AntColonyOptimization
 SlotImproverConfig = LocalSearch | TabuSearch | SimulatedAnnealing | LateAcceptance | GreatDeluge
 
 
@@ -239,15 +194,7 @@ class TimetablePlan:
         return copy.copy(self._stage_1a_budget)
 
     def _validate_stopping(self, has_callback: bool) -> None:
-        if isinstance(self._constructor, MemeticAntColonyOptimization):
-            validate_stopping_condition(
-                self._constructor.ant_colony, self._stage_1a_budget, has_callback
-            )
-            validate_stopping_condition(
-                self._constructor.local_search, self._stage_1a_budget, False
-            )
-        else:
-            validate_stopping_condition(self._constructor, self._stage_1a_budget, has_callback)
+        validate_stopping_condition(self._constructor, self._stage_1a_budget, has_callback)
         if self._improver is not None:
             stage_1b_budget = (
                 self._improver_budget if self._improver_budget is not None else self._budget
@@ -290,25 +237,14 @@ class TimetablePlan:
             return forward
 
         stage_1a_callback = make_stage_callback(0, 0.0)
-        if isinstance(self._constructor, MemeticAntColonyOptimization):
-            slot_result = construct_slots_memetic_aco(
-                problem,
-                self._constructor.ant_colony,
-                self._constructor.local_search,
-                self._evaluation_params,
-                budget=self._stage_1a_budget,
-                base_seed=base_seed,
-                callback=stage_1a_callback,
-            )
-        else:
-            slot_result = construct_slots(
-                problem,
-                self._constructor,
-                self._evaluation_params,
-                budget=self._stage_1a_budget,
-                base_seed=base_seed,
-                callback=stage_1a_callback,
-            )
+        slot_result = construct_slots(
+            problem,
+            self._constructor,
+            self._evaluation_params,
+            budget=self._stage_1a_budget,
+            base_seed=base_seed,
+            callback=stage_1a_callback,
+        )
 
         if slot_result.found and self._improver is not None and not cancelled:
             if self._improver_budget is not None:

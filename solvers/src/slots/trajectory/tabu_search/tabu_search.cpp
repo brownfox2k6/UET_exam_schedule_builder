@@ -290,4 +290,27 @@ auto improve(
   );
 }
 
+auto improve_in_place(
+    SlotState& state,
+    NeighborhoodSampler& sampler,
+    const Params& params,
+    SearchBudget budget,
+    uint64_t base_seed
+) -> bool {
+  params.validate_stopping(budget, false);
+  return run_trajectory_search_in_place(
+      state,
+      sampler,
+      budget,
+      base_seed,
+      {.clock_check_mask = 0, .callback_poll_mask = CALLBACK_POLL_MASK},
+      [&params](
+          SlotState& current_state,
+          NeighborhoodSampler& current_sampler,
+          std::mt19937& random_engine,
+          SearchRun& run
+      ) -> void { TabuSolver(current_state, current_sampler, params, random_engine, run).run(); }
+  );
+}
+
 }  // namespace cetp::slots::tabu_search

@@ -2376,27 +2376,45 @@ def test_aco_cached_proximity_delta_matches_exact_evaluation_across_retries():
     )
 
 
+@pytest.mark.parametrize(
+    "intensifier",
+    [
+        solvers.LocalSearch(max_improvements=50, patience=200),
+        solvers.TabuSearch(num_iterations=10, candidate_list_size=16),
+        solvers.SimulatedAnnealing(num_iterations=250, initial_temp=10.0, cooling_rate=None),
+        solvers.LateAcceptance(num_iterations=250, history_length=50),
+        solvers.GreatDeluge(num_iterations=250, initial_level_factor=1.05),
+    ],
+    ids=["ls", "ts", "sa", "lahc", "gd"],
+)
 def test_memetic_aco_improves_over_pure_aco_deterministically_and_keeps_pure_aco_isolated(
     large_problem_data,
+    intensifier,
 ):
     exams, _, rooms, _ = large_problem_data
     problem = solvers.ProblemData(exams, rooms)
 
     pure_aco = solvers.AntColonyOptimization(num_iterations=12, num_ants=8, num_workers=1)
-    assert not hasattr(pure_aco, "local_search")
+    assert pure_aco.intensifier is None
 
-    memetic_aco = solvers.MemeticAntColonyOptimization(
-        ant_colony=pure_aco,
-        local_search=solvers.LocalSearch(max_improvements=50, patience=200),
+    memetic_aco = solvers.AntColonyOptimization(
+        num_iterations=12,
+        num_ants=8,
+        num_workers=1,
+        intensifier=intensifier,
     )
     evaluation_params = solvers.EvaluationParams()
 
     pure_result = solvers.solve_slots(problem, pure_aco, evaluation_params, base_seed=42)
+    memetic_direct = solvers.construct_slots(problem, memetic_aco, evaluation_params, base_seed=42)
     memetic_first = solvers.solve_slots(problem, memetic_aco, evaluation_params, base_seed=42)
     memetic_second = solvers.solve_slots(problem, memetic_aco, evaluation_params, base_seed=42)
 
     assert pure_result.found is True
+    assert memetic_direct.found is True
     assert memetic_first.found is True
+    assert memetic_direct.schedule == memetic_first.schedule
+    assert memetic_direct.penalty == pytest.approx(memetic_first.penalty, abs=1e-12)
     assert memetic_first.schedule == memetic_second.schedule
     assert memetic_first.penalty == pytest.approx(memetic_second.penalty, abs=1e-12)
     assert memetic_first.penalty < pure_result.penalty
@@ -2406,13 +2424,13 @@ def test_memetic_aco_improves_over_pure_aco_deterministically_and_keeps_pure_aco
     assert memetic_first.penalty == pytest.approx(exact_memetic_penalty, abs=1e-9)
 
     # Memetic ACO honors shared SearchBudget when num_iterations is unbounded.
-    budgeted = solvers.solve_slots(
+    budgeted = solvers.construct_slots(
         problem,
-        solvers.MemeticAntColonyOptimization(
-            ant_colony=solvers.AntColonyOptimization(
-                num_iterations=None, num_ants=4, num_workers=1
-            ),
-            local_search=solvers.LocalSearch(max_improvements=20, patience=100),
+        solvers.AntColonyOptimization(
+            num_iterations=None,
+            num_ants=4,
+            num_workers=1,
+            intensifier=intensifier,
         ),
         evaluation_params,
         budget=solvers.SearchBudget(time_limit=0.05),
@@ -2420,3 +2438,140 @@ def test_memetic_aco_improves_over_pure_aco_deterministically_and_keeps_pure_aco
     )
     assert budgeted.found is True
     assert budgeted.stopped_early is True
+
+    # Memetic ACO honors callback cancellation after the first iteration.
+    seen_iterations: list[int] = []
+
+    def stop_after_first(iteration: int, _elapsed_seconds: float, _penalty: float) -> bool:
+        seen_iterations.append(iteration)
+        return False
+
+    cancelled = solvers.construct_slots(
+        problem,
+        solvers.AntColonyOptimization(
+            num_iterations=10,
+            num_ants=4,
+            num_workers=1,
+            intensifier=intensifier,
+        ),
+        evaluation_params,
+        base_seed=42,
+        callback=stop_after_first,
+    )
+    assert cancelled.found is True
+    assert cancelled.stopped_early is True
+    assert seen_iterations == [1]
+
+
+@pytest.mark.parametrize(
+    "unbounded_intensifier",
+    [
+        solvers.LocalSearch(max_improvements=None, patience=None),
+        solvers.LocalSearch(max_improvements=10, patience=None),
+        solvers.TabuSearch(num_iterations=None),
+        solvers.SimulatedAnnealing(num_iterations=None),
+        solvers.LateAcceptance(num_iterations=None),
+        solvers.GreatDeluge(num_iterations=None),
+    ],
+    ids=["ls_both_none", "ls_patience_none", "ts", "sa", "lahc", "gd"],
+)
+def test_aco_rejects_unbounded_intensifier_even_with_budget_or_callback(
+    large_problem_data,
+    unbounded_intensifier,
+):
+    exams, _, rooms, _ = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    aco = solvers.AntColonyOptimization(
+        num_iterations=2,
+        num_ants=2,
+        num_workers=1,
+        intensifier=unbounded_intensifier,
+    )
+    budget = solvers.SearchBudget(time_limit=1.0)
+
+    with pytest.raises(ValueError, match=r"ACO\.intensifier"):
+        solvers.cetp_solvers.validate_stopping_condition(aco, budget, True)
+    with pytest.raises(ValueError, match=r"ACO\.intensifier"):
+        solvers.prepare_timetable_plan(aco, budget=budget, has_callback=True)
+    with pytest.raises(ValueError, match=r"ACO\.intensifier"):
+        solvers.construct_slots(
+            problem,
+            aco,
+            solvers.EvaluationParams(),
+            budget=budget,
+            base_seed=42,
+            callback=lambda _iteration, _elapsed_seconds, _penalty: True,
+        )
+
+
+def test_aco_accepts_zero_max_improvements_local_search_intensifier(large_problem_data):
+    exams, _, rooms, _ = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    evaluation_params = solvers.EvaluationParams()
+    pure_aco = solvers.AntColonyOptimization(num_iterations=2, num_ants=2, num_workers=1)
+    aco = solvers.AntColonyOptimization(
+        num_iterations=2,
+        num_ants=2,
+        num_workers=1,
+        intensifier=solvers.LocalSearch(max_improvements=0, patience=None),
+    )
+    pure_result = solvers.construct_slots(problem, pure_aco, evaluation_params, base_seed=42)
+    result = solvers.construct_slots(problem, aco, evaluation_params, base_seed=42)
+    assert result.found is True
+    assert result.schedule == pure_result.schedule
+    assert result.penalty == pytest.approx(pure_result.penalty, abs=1e-12)
+
+
+def test_aco_in_place_intensifier_restores_best_incumbent_after_uphill_walk(large_problem_data):
+    exams, _, rooms, _ = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    evaluation_params = solvers.EvaluationParams()
+    pure_aco = solvers.AntColonyOptimization(num_iterations=1, num_ants=1, num_workers=1)
+    uphill_aco = solvers.AntColonyOptimization(
+        num_iterations=1,
+        num_ants=1,
+        num_workers=1,
+        intensifier=solvers.SimulatedAnnealing(
+            num_iterations=200,
+            initial_temp=1e9,
+            min_temp=1e8,
+            cooling_rate=0.9999,
+        ),
+    )
+
+    pure_result = solvers.construct_slots(problem, pure_aco, evaluation_params, base_seed=42)
+    result = solvers.construct_slots(problem, uphill_aco, evaluation_params, base_seed=42)
+
+    assert pure_result.found is True
+    assert result.found is True
+    assert result.penalty <= pure_result.penalty + 1e-9
+    exact_penalty = solvers.evaluate_schedule(problem, result.schedule, evaluation_params)
+    assert result.penalty == pytest.approx(exact_penalty, abs=1e-9)
+
+
+def test_aco_in_place_intensifier_propagates_budget_expiry_inside_intensifier(large_problem_data):
+    exams, _, rooms, _ = large_problem_data
+    problem = solvers.ProblemData(exams, rooms)
+    evaluation_params = solvers.EvaluationParams()
+    aco = solvers.AntColonyOptimization(
+        num_iterations=1,
+        num_ants=1,
+        num_workers=1,
+        intensifier=solvers.SimulatedAnnealing(
+            num_iterations=10_000_000,
+            initial_temp=10.0,
+            cooling_rate=None,
+        ),
+    )
+
+    result = solvers.construct_slots(
+        problem,
+        aco,
+        evaluation_params,
+        budget=solvers.SearchBudget(time_limit=0.05),
+        base_seed=42,
+    )
+
+    assert result.found is True
+    assert result.stopped_early is True
+    assert result.iterations == 1

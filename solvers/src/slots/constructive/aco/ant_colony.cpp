@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <optional>
 #include <random>
+#include <type_traits>
+#include <variant>
 
 #include "domain/problem_data.hpp"
 #include "domain/types.hpp"
@@ -14,10 +16,16 @@
 #include "evaluation/slot_evaluator.hpp"
 #include "slots/constructive/aco/params.hpp"
 #include "slots/constructive/dsatur/dsatur.hpp"
+#include "slots/core/neighborhood.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_result.hpp"
 #include "slots/core/slot_state.hpp"
+#include "slots/trajectory/great_deluge/great_deluge.hpp"                // IWYU pragma: keep
+#include "slots/trajectory/late_acceptance/late_acceptance.hpp"          // IWYU pragma: keep
+#include "slots/trajectory/local_search/local_search.hpp"                // IWYU pragma: keep
+#include "slots/trajectory/simulated_annealing/simulated_annealing.hpp"  // IWYU pragma: keep
+#include "slots/trajectory/tabu_search/tabu_search.hpp"                  // IWYU pragma: keep
 #include "utils/matrix.hpp"
 #include "utils/random.hpp"
 #include "utils/span.hpp"
@@ -75,18 +83,15 @@ private:
 
 class AntColony {
 public:
-  AntColony(
-      const evaluation::SlotEvaluator& evaluator,
-      const Params& params,
-      uint64_t base_seed,
-      const IterationBestIntensifier& intensifier
-  )
+  AntColony(const evaluation::SlotEvaluator& evaluator, const Params& params, uint64_t base_seed)
       : problem_(evaluator.problem()),
         evaluator_(evaluator),
         params_(params),
         pheromone_(problem_.num_exams, problem_.num_slots, params_.tau_max()),
-        intensifier_(&intensifier),
         intensifier_seed_engine_(make_random_engine(base_seed, INTENSIFIER_STREAM_ID)) {
+    if (params_.has_intensifier()) {
+      sampler_.emplace(problem_);
+    }
     const int num_ants = params_.num_ants();
     workers_.reserve(num_ants);
     for (int ant = 0; ant < num_ants; ++ant) {
@@ -130,7 +135,7 @@ private:
   Params params_;
   Matrix<double> pheromone_;
   Vector<AntWorker> workers_;
-  const IterationBestIntensifier* intensifier_ = nullptr;
+  std::optional<NeighborhoodSampler> sampler_;
   std::mt19937 intensifier_seed_engine_;
 
   [[nodiscard]] auto next_intensifier_seed() -> uint64_t {
@@ -138,6 +143,21 @@ private:
     const auto high = uint64_t(intensifier_seed_engine_());
     const auto low = uint64_t(intensifier_seed_engine_());
     return (high << UINT32_BIT_WIDTH) | low;
+  }
+
+  [[nodiscard]] auto intensify_state(SlotState& state, SearchBudget remaining_budget) -> bool {
+    const uint64_t seed = next_intensifier_seed();
+    return std::visit(
+        [&](const auto& intensifier_params) -> bool {
+          using ParamsType = std::decay_t<decltype(intensifier_params)>;
+          if constexpr (std::is_same_v<ParamsType, std::monostate>) {
+            return false;
+          } else {
+            return improve_in_place(state, *sampler_, intensifier_params, remaining_budget, seed);
+          }
+        },
+        params_.intensifier()
+    );
   }
 
   // Updates cached incremental proximity deltas for all unassigned conflicting neighbors of `exam`
@@ -335,18 +355,12 @@ private:
       return {.improved = false, .budget_expired = expired};
     }
 
-    if (*intensifier_ && !expired) {
+    if (params_.has_intensifier() && !expired) {
       const std::optional<double> remaining = run.clock().remaining_seconds();
-      if (remaining.has_value() && *remaining <= 0.0) {
+      if ((remaining.has_value() && *remaining <= 0.0)
+          || intensify_state(best_worker->state, SearchBudget(remaining))
+          || run.clock().is_expired()) {
         expired = true;
-      } else {
-        const IterationBestContext context{
-            .seed = next_intensifier_seed(),
-            .remaining_budget = SearchBudget(remaining),
-        };
-        if ((*intensifier_)(best_worker->state, context) || run.clock().is_expired()) {
-          expired = true;
-        }
       }
     }
 
@@ -366,13 +380,12 @@ auto solve(
     evaluation::Params evaluation_params,
     SearchBudget budget,
     uint64_t base_seed,
-    const SlotProgressCallback& callback,
-    const IterationBestIntensifier& intensifier
+    const SlotProgressCallback& callback
 ) -> SlotResult {
   params.validate_stopping(budget, bool(callback));
   const evaluation::SlotEvaluator evaluator(problem, evaluation_params);
   SearchRun run(budget, callback);
-  return AntColony(evaluator, params, base_seed, intensifier).run(run);
+  return AntColony(evaluator, params, base_seed).run(run);
 }
 
 }  // namespace cetp::slots::aco

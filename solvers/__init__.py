@@ -38,9 +38,6 @@ except ImportError as exc:
     ) from exc
 
 from .pipeline import (
-    DEFAULT_MEMETIC_LOCAL_SEARCH_MAX_IMPROVEMENTS,
-    DEFAULT_MEMETIC_LOCAL_SEARCH_PATIENCE,
-    MemeticAntColonyOptimization,
     ProgressCallback,
     SlotConstructorConfig,
     SlotImproverConfig,
@@ -53,8 +50,6 @@ from .pipeline import (
 )
 
 __all__ = [
-    "DEFAULT_MEMETIC_LOCAL_SEARCH_MAX_IMPROVEMENTS",
-    "DEFAULT_MEMETIC_LOCAL_SEARCH_PATIENCE",
     "AntColonyOptimization",
     "DsaturConstruction",
     "EvaluationParams",
@@ -63,7 +58,6 @@ __all__ = [
     "GreatDeluge",
     "LateAcceptance",
     "LocalSearch",
-    "MemeticAntColonyOptimization",
     "ProblemData",
     "ProgressCallback",
     "ProgressPoint",

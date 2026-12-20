@@ -218,8 +218,8 @@ def _prepare_algorithm_plan(
         raise ValueError("algorithm.name must be a non-empty string")
     if algorithm.constructor is None:
         raise ValueError(
-            "algorithm.constructor must be DsaturConstruction, AntColonyOptimization, "
-            "or MemeticAntColonyOptimization, got NoneType"
+            "algorithm.constructor must be DsaturConstruction or AntColonyOptimization, "
+            "got NoneType"
         )
     plan = solvers.prepare_timetable_plan(
         algorithm.constructor,
@@ -231,11 +231,11 @@ def _prepare_algorithm_plan(
         stage_1a_time_fraction=algorithm.stage_1a_time_fraction,
         has_callback=False,
     )
-    constructor_num_workers: int | None = None
-    if isinstance(plan.constructor, solvers.AntColonyOptimization):
-        constructor_num_workers = plan.constructor.num_workers
-    elif isinstance(plan.constructor, solvers.MemeticAntColonyOptimization):
-        constructor_num_workers = plan.constructor.ant_colony.num_workers
+    constructor_num_workers = (
+        plan.constructor.num_workers
+        if isinstance(plan.constructor, solvers.AntColonyOptimization)
+        else None
+    )
     if (
         run_config.enforce_single_thread
         and constructor_num_workers is not None

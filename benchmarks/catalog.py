@@ -10,6 +10,8 @@ if TYPE_CHECKING:
     import solvers
 
 DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION = 0.5
+DEFAULT_MEMETIC_LOCAL_SEARCH_MAX_IMPROVEMENTS = 50
+DEFAULT_MEMETIC_LOCAL_SEARCH_PATIENCE = 200
 
 ConstructorKind = Literal["dsatur", "ant_colony", "memetic_ant_colony"]
 ImproverKind = Literal[
@@ -169,8 +171,18 @@ def build_standard_algorithms(
             return solvers.AntColonyOptimization(num_iterations=None, num_workers=1)
         return solvers.AntColonyOptimization(num_workers=1)
 
-    def make_memetic_ant_colony() -> solvers.MemeticAntColonyOptimization:
-        return solvers.MemeticAntColonyOptimization(ant_colony=make_ant_colony())
+    def make_memetic_ant_colony() -> solvers.AntColonyOptimization:
+        local_search = solvers.LocalSearch(
+            max_improvements=DEFAULT_MEMETIC_LOCAL_SEARCH_MAX_IMPROVEMENTS,
+            patience=DEFAULT_MEMETIC_LOCAL_SEARCH_PATIENCE,
+        )
+        if time_budgeted:
+            return solvers.AntColonyOptimization(
+                num_iterations=None,
+                num_workers=1,
+                intensifier=local_search,
+            )
+        return solvers.AntColonyOptimization(num_workers=1, intensifier=local_search)
 
     constructor_factories: dict[ConstructorKind, Callable[[], solvers.SlotConstructorConfig]] = {
         "dsatur": solvers.DsaturConstruction,
@@ -326,6 +338,8 @@ def select_kempe_ablation_algorithms(
 
 __all__ = [
     "DEFAULT_HYBRID_STAGE_1A_TIME_FRACTION",
+    "DEFAULT_MEMETIC_LOCAL_SEARCH_MAX_IMPROVEMENTS",
+    "DEFAULT_MEMETIC_LOCAL_SEARCH_PATIENCE",
     "KEMPE_ABLATION_ALGORITHM_NAMES",
     "KEMPE_ABLATION_NO_KEMPE_WEIGHTS",
     "KEMPE_ABLATION_WITH_KEMPE_WEIGHTS",

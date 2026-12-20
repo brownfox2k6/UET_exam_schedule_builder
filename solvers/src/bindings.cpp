@@ -2,13 +2,16 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
+#include <variant>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/nb_defs.h>
 #include <nanobind/stl/detail/nb_list.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/variant.h>
 
 #include "domain/exam.hpp"
 #include "domain/problem_data.hpp"
@@ -27,7 +30,6 @@
 #include "slots/constructive/dsatur/params.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/slot_result.hpp"
-#include "slots/core/slot_state.hpp"
 #include "slots/trajectory/great_deluge/great_deluge.hpp"
 #include "slots/trajectory/great_deluge/params.hpp"
 #include "slots/trajectory/late_acceptance/late_acceptance.hpp"
@@ -548,6 +550,23 @@ void bind_construction_params(nb::module_& module) {
   bound.def_prop_rw("max_retries", &Params::max_retries, &Params::set_max_retries);
 }
 
+auto intensifier_to_object(const aco::IntensifierParams& intensifier) -> nb::object {
+  return std::visit(
+      [](const auto& params) -> nb::object {
+        if constexpr (std::is_same_v<std::decay_t<decltype(params)>, std::monostate>) {
+          return nb::none();
+        } else {
+          const nb::object bound_params = nb::cast(params);
+          nb::dict result;
+          result["type"] = bound_params.type().attr("__name__");
+          result["params"] = bound_params.attr("to_dict")();
+          return result;
+        }
+      },
+      intensifier
+  );
+}
+
 void bind_aco_params(nb::module_& module) {
   using Params = aco::Params;
   const Params defaults;
@@ -564,6 +583,7 @@ void bind_aco_params(nb::module_& module) {
         result["tau_max"] = self.tau_max();
         result["max_retries"] = self.max_retries();
         result["num_workers"] = self.num_workers();
+        result["intensifier"] = intensifier_to_object(self.intensifier());
         return result;
       }
   );
@@ -579,7 +599,8 @@ void bind_aco_params(nb::module_& module) {
              double tau_max,
              int max_retries,
              int num_workers,
-             double heuristic_smoothing) -> Params {
+             double heuristic_smoothing,
+             const aco::IntensifierParams& intensifier) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
             params.set_num_iterations(num_iterations);
@@ -591,6 +612,7 @@ void bind_aco_params(nb::module_& module) {
             params.set_max_retries(max_retries);
             params.set_num_workers(num_workers);
             params.set_heuristic_smoothing(heuristic_smoothing);
+            params.set_intensifier(intensifier);
             return params;
           }
       ),
@@ -603,7 +625,8 @@ void bind_aco_params(nb::module_& module) {
       "tau_max"_a = defaults.tau_max(),
       "max_retries"_a = defaults.max_retries(),
       "num_workers"_a = defaults.num_workers(),
-      "heuristic_smoothing"_a = defaults.heuristic_smoothing()
+      "heuristic_smoothing"_a = defaults.heuristic_smoothing(),
+      "intensifier"_a.none() = defaults.intensifier()
   );
   bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw("num_ants", &Params::num_ants, &Params::set_num_ants);
@@ -617,6 +640,12 @@ void bind_aco_params(nb::module_& module) {
   bound.def_prop_rw("tau_max", &Params::tau_max, &Params::set_tau_max);
   bound.def_prop_rw("max_retries", &Params::max_retries, &Params::set_max_retries);
   bound.def_prop_rw("num_workers", &Params::num_workers, &Params::set_num_workers);
+  bound.def_prop_rw(
+      "intensifier",
+      &Params::intensifier,
+      &Params::set_intensifier,
+      nb::for_setter(nb::arg().none())
+  );
   bound.def("set_tau_bounds", &Params::set_tau_bounds, "tau_min"_a, "tau_max"_a);
 }
 
@@ -877,12 +906,12 @@ void bind_params(nb::module_& module) {
   bind_evaluation_params(module);
   bind_search_budget(module);
   bind_construction_params(module);
-  bind_aco_params(module);
   bind_local_search_params(module);
   bind_tabu_params(module);
   bind_simulated_annealing_params(module);
   bind_late_acceptance_params(module);
   bind_great_deluge_params(module);
+  bind_aco_params(module);
   bind_room_params(module);
 }
 
@@ -1039,85 +1068,11 @@ void bind_results(nb::module_& module) {
   );
 }
 
-auto solve_pure_aco(
-    const cetp::ProblemData& problem,
-    aco::Params params,
-    evaluation::Params evaluation_params,
-    slots::SearchBudget budget,
-    uint64_t base_seed,
-    const slots::SlotProgressCallback& callback
-) -> slots::SlotResult {
-  return aco::solve(problem, params, evaluation_params, budget, base_seed, callback);
-}
-
-auto solve_memetic_aco(
-    const cetp::ProblemData& problem,
-    aco::Params ant_colony_params,
-    local_search::Params local_search_params,
-    evaluation::Params evaluation_params,
-    slots::SearchBudget budget,
-    uint64_t base_seed,
-    const slots::SlotProgressCallback& callback
-) -> slots::SlotResult {
-  local_search_params.validate_stopping(budget, false);
-  const aco::IterationBestIntensifier intensifier =
-      [&problem, local_search_params, evaluation_params](
-          slots::SlotState& state, const aco::IterationBestContext& context
-      ) -> bool {
-    const slots::SlotResult improved = local_search::improve(
-        problem,
-        state.assigned_slots(),
-        local_search_params,
-        evaluation_params,
-        context.remaining_budget,
-        context.seed
-    );
-    if (improved.found() && improved.penalty < state.penalty()) {
-      state.load(improved.schedule);
-    }
-    return improved.stopped_early;
-  };
-  return aco::solve(
-      problem, ant_colony_params, evaluation_params, budget, base_seed, callback, intensifier
-  );
-}
-
 void bind_solvers(nb::module_& module) {
   bind_slot_constructor<slots::ConstructionParams>(
       module, &slots::construct_slots, "construction_params", true
   );
-  bind_slot_constructor<aco::Params>(module, &solve_pure_aco, "ant_colony_params", false);
-
-  module.def(
-      "construct_slots_memetic_aco",
-      [](const cetp::ProblemData& problem,
-         aco::Params ant_colony_params,
-         local_search::Params local_search_params,
-         evaluation::Params evaluation_params,
-         slots::SearchBudget budget,
-         uint64_t base_seed,
-         const nb::object& python_callback) -> slots::SlotResult {
-        slots::SlotProgressCallback callback = make_progress_callback(python_callback);
-        nb::gil_scoped_release release;
-        return solve_memetic_aco(
-            problem,
-            ant_colony_params,
-            local_search_params,
-            evaluation_params,
-            budget,
-            base_seed,
-            callback
-        );
-      },
-      "problem"_a,
-      "ant_colony_params"_a = aco::Params{},
-      "local_search_params"_a = local_search::Params{},
-      "evaluation_params"_a = evaluation::Params{},
-      nb::kw_only(),
-      "budget"_a = slots::SearchBudget(),
-      "base_seed"_a = DEFAULT_BASE_SEED,
-      "callback"_a = nb::none()
-  );
+  bind_slot_constructor<aco::Params>(module, &aco::solve, "ant_colony_params", false);
 
   bind_slot_improver<local_search::Params>(
       module, &local_search::improve, "local_search_params", true

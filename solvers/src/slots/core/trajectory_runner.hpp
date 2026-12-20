@@ -77,6 +77,34 @@ template <
   return run.finalize();
 }
 
+/**
+ * Intensifies a pre-validated `SlotState` in place using caller-owned `sampler` (zero setup
+ * allocation), leaves `state` at the best incumbent discovered, and returns whether `budget`
+ * expired.
+ */
+template <
+    std::invocable<SlotState&, NeighborhoodSampler&, std::mt19937&, SearchRun&> SearchFunction>
+[[nodiscard]] auto run_trajectory_search_in_place(
+    SlotState& state,
+    NeighborhoodSampler& sampler,
+    const SearchBudget& budget,
+    uint64_t base_seed,
+    PollingOptions polling,
+    SearchFunction&& execute_search
+) -> bool {
+  (void)state.recompute_exact_penalty_breakdown();
+  std::mt19937 random_engine = make_random_engine(base_seed);
+  const SlotProgressCallback no_callback;
+  SearchRun run(budget, no_callback, polling);
+  run.record_initial(state);
+
+  std::forward<SearchFunction>(execute_search)(state, sampler, random_engine, run);
+  if (run.has_incumbent() && state.assigned_slots() != run.best_schedule()) {
+    state.load(run.best_schedule());
+  }
+  return run.stopped_early();
+}
+
 namespace detail {
 
 template <typename Policy>
@@ -196,6 +224,40 @@ template <std::invocable<SingleSampleInitialState> PolicyFactory>
       ) -> void {
         detail::run_single_sample_loop(
             state, sampler, random_engine, run, options, std::forward<PolicyFactory>(make_policy)
+        );
+      }
+  );
+}
+
+/** In-place counterpart of `run_single_sample_trajectory` reusing `state` and `sampler`. */
+template <std::invocable<SingleSampleInitialState> PolicyFactory>
+[[nodiscard]] auto run_single_sample_trajectory_in_place(
+    SlotState& state,
+    NeighborhoodSampler& sampler,
+    const SearchBudget& budget,
+    uint64_t base_seed,
+    const SingleSampleOptions& options,
+    PolicyFactory&& make_policy
+) -> bool {
+  return run_trajectory_search_in_place(
+      state,
+      sampler,
+      budget,
+      base_seed,
+      DEFAULT_TRAJECTORY_POLLING,
+      [&options, &make_policy](
+          SlotState& current_state,
+          NeighborhoodSampler& current_sampler,
+          std::mt19937& random_engine,
+          SearchRun& run
+      ) -> void {
+        detail::run_single_sample_loop(
+            current_state,
+            current_sampler,
+            random_engine,
+            run,
+            options,
+            std::forward<PolicyFactory>(make_policy)
         );
       }
   );

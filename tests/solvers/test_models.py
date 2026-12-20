@@ -72,7 +72,8 @@ def test_solver_param_defaults_and_public_exports():
         aco_params.max_retries,
         aco_params.num_workers,
         aco_params.heuristic_smoothing,
-    ) == (100, 10, 1.0, 2.0, 0.1, 0.01, 1.0, 100, 1, 0.1)
+        aco_params.intensifier,
+    ) == (100, 10, 1.0, 2.0, 0.1, 0.01, 1.0, 100, 1, 0.1, None)
     assert (
         local_search_params.weight_1_move,
         local_search_params.weight_kempe,
@@ -442,7 +443,6 @@ def test_renamed_stage1_config_classes_have_no_legacy_aliases():
     expected_names = {
         "DsaturConstruction",
         "AntColonyOptimization",
-        "MemeticAntColonyOptimization",
         "LocalSearch",
         "TabuSearch",
         "SimulatedAnnealing",
@@ -453,6 +453,10 @@ def test_renamed_stage1_config_classes_have_no_legacy_aliases():
         "SearchBudget",
     }
     assert expected_names.issubset(solvers.__all__)
+    assert not hasattr(solvers, "MemeticAntColonyOptimization")
+    assert not hasattr(solvers, "DEFAULT_MEMETIC_LOCAL_SEARCH_MAX_IMPROVEMENTS")
+    assert not hasattr(solvers, "DEFAULT_MEMETIC_LOCAL_SEARCH_PATIENCE")
+    assert not hasattr(solvers.cetp_solvers, "construct_slots_memetic_aco")
 
 
 def test_config_classes_support_repr_eq_and_json_to_dict():
@@ -483,17 +487,13 @@ def test_config_classes_support_repr_eq_and_json_to_dict():
         (
             solvers.AntColonyOptimization(),
             solvers.AntColonyOptimization(
-                num_iterations=25, tau_min=0.05, tau_max=2.0, heuristic_smoothing=0.25
+                num_iterations=25,
+                tau_min=0.05,
+                tau_max=2.0,
+                heuristic_smoothing=0.25,
+                intensifier=solvers.LocalSearch(max_improvements=10, patience=40),
             ),
             "AntColonyOptimization",
-        ),
-        (
-            solvers.MemeticAntColonyOptimization(),
-            solvers.MemeticAntColonyOptimization(
-                ant_colony=solvers.AntColonyOptimization(num_iterations=25),
-                local_search=solvers.LocalSearch(max_improvements=10, patience=40),
-            ),
-            "MemeticAntColonyOptimization",
         ),
         (
             solvers.LocalSearch(),
@@ -745,3 +745,56 @@ def test_slot_result_decomposes_proximity_and_high_load_penalty() -> None:
             else:
                 assert result.high_load_penalty > 0.0
                 assert result.proximity_penalty > 0.0
+
+
+@pytest.mark.parametrize(
+    "intensifier",
+    [
+        solvers.LocalSearch(max_improvements=5, patience=20),
+        solvers.TabuSearch(num_iterations=10, candidate_list_size=8),
+        solvers.SimulatedAnnealing(num_iterations=25, initial_temp=10.0),
+        solvers.LateAcceptance(num_iterations=25, history_length=10),
+        solvers.GreatDeluge(num_iterations=25, initial_level_factor=1.1),
+    ],
+    ids=["ls", "ts", "sa", "lahc", "gd"],
+)
+def test_aco_intensifier_copy_isolation_equality_and_serialization(intensifier):
+    pure = solvers.AntColonyOptimization()
+    assert pure.intensifier is None
+    assert pure.to_dict()["intensifier"] is None
+
+    aco = solvers.AntColonyOptimization(intensifier=intensifier)
+    assert aco != pure
+    assert aco.intensifier == intensifier
+
+    copied = copy.copy(aco)
+    deep_copied = copy.deepcopy(aco)
+    assert copied == aco
+    assert deep_copied == aco
+
+    intensifier.set_move_weights(1.0, 0.0, 0.0)
+    assert aco.intensifier != intensifier
+    assert copied == aco
+    assert copied.intensifier is not None
+    assert aco.intensifier is not None
+    assert copied.intensifier.to_dict() == aco.intensifier.to_dict()
+
+    aco.intensifier = None
+    assert aco.intensifier is None
+    assert copied.intensifier is not None
+
+    payload = copied.to_dict()
+    assert json.loads(json.dumps(payload, allow_nan=False)) == payload
+    assert payload["intensifier"] == {
+        "type": type(copied.intensifier).__name__,
+        "params": copied.intensifier.to_dict(),
+    }
+
+
+def test_aco_rejects_invalid_intensifier_types():
+    with pytest.raises(TypeError):
+        solvers.AntColonyOptimization(intensifier="not-an-intensifier")  # type: ignore[arg-type]
+
+    aco = solvers.AntColonyOptimization()
+    with pytest.raises(TypeError):
+        aco.intensifier = solvers.DsaturConstruction()  # type: ignore[assignment]

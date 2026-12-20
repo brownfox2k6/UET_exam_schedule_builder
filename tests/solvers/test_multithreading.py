@@ -142,6 +142,22 @@ def _gil_construct_slots_ant_colony(problem, _schedule):
     assert result.found
 
 
+def _gil_construct_slots_memetic_ant_colony(problem, _schedule):
+    result = solvers.construct_slots(
+        problem,
+        solvers.AntColonyOptimization(
+            num_iterations=100_000,
+            num_ants=4,
+            num_workers=1,
+            intensifier=solvers.LocalSearch(max_improvements=50, patience=200),
+        ),
+        solvers.EvaluationParams(),
+        budget=solvers.SearchBudget(time_limit=0.1),
+        base_seed=42,
+    )
+    assert result.found
+
+
 def _gil_assign_rooms(problem, schedule):
     result = solvers.assign_rooms(problem, schedule, solvers.RoomAssignmentParams(num_workers=1))
     assert result.found
@@ -194,6 +210,9 @@ def _gil_solve_timetable(problem, _schedule):
     [
         pytest.param(_gil_construct_slots_dsatur, id="construct_slots_dsatur"),
         pytest.param(_gil_construct_slots_ant_colony, id="construct_slots_ant_colony"),
+        pytest.param(
+            _gil_construct_slots_memetic_ant_colony, id="construct_slots_memetic_ant_colony"
+        ),
         pytest.param(_gil_assign_rooms, id="assign_rooms"),
         pytest.param(_gil_evaluate_schedule, id="evaluate_schedule"),
         pytest.param(_gil_validate_schedule, id="validate_schedule"),

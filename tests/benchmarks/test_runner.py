@@ -88,15 +88,15 @@ def test_build_standard_algorithms_covers_pure_and_hybrid_suite():
     for algorithm in algorithms:
         if isinstance(algorithm.constructor, solvers.AntColonyOptimization):
             assert algorithm.constructor.num_workers == 1
-        if isinstance(algorithm.constructor, solvers.MemeticAntColonyOptimization):
-            assert algorithm.name == "ACO-LS-Memetic"
-            assert algorithm.constructor.ant_colony.num_workers == 1
-            assert algorithm.improver is None
-            assert (
-                algorithm.constructor.local_search.weight_1_move,
-                algorithm.constructor.local_search.weight_2_swap,
-                algorithm.constructor.local_search.weight_kempe,
-            ) == pytest.approx(KEMPE_ABLATION_WITH_KEMPE_WEIGHTS)
+            if algorithm.constructor.intensifier is not None:
+                assert algorithm.name == "ACO-LS-Memetic"
+                assert algorithm.improver is None
+                assert isinstance(algorithm.constructor.intensifier, solvers.LocalSearch)
+                assert (
+                    algorithm.constructor.intensifier.weight_1_move,
+                    algorithm.constructor.intensifier.weight_2_swap,
+                    algorithm.constructor.intensifier.weight_kempe,
+                ) == pytest.approx(KEMPE_ABLATION_WITH_KEMPE_WEIGHTS)
         if algorithm.improver is not None:
             assert (
                 algorithm.improver.weight_1_move,
@@ -1383,9 +1383,11 @@ def test_runner_enforce_single_thread_rejects_multithreaded_memetic_aco(tmp_path
     instance, _planted = _make_small_fixture_bundle(seed=17)
     memetic_parallel = AlgorithmConfig(
         name="ACO-LS-Memetic",
-        constructor=solvers.MemeticAntColonyOptimization(
-            ant_colony=solvers.AntColonyOptimization(num_iterations=2, num_ants=2, num_workers=2),
-            local_search=solvers.LocalSearch(max_improvements=5, patience=10),
+        constructor=solvers.AntColonyOptimization(
+            num_iterations=2,
+            num_ants=2,
+            num_workers=2,
+            intensifier=solvers.LocalSearch(max_improvements=5, patience=10),
         ),
     )
     with pytest.raises(ValueError, match="enforce_single_thread=True"):
