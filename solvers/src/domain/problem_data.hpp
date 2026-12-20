@@ -83,7 +83,7 @@ struct ProblemData {
   int num_exams = 0;
   int num_slots = 0;
   int num_rooms = 0;
-  int num_locations = 0;
+  int num_campuses = 0;
   int num_room_pools = 0;
   int num_sections = 0;
   int num_students = 0;
@@ -116,8 +116,8 @@ struct ProblemData {
   // --- Rooms metadata ---
   Vector<std::string> room_codes;
   Vector<int> room_capacities;
-  Vector<std::string> location_names;
-  Vector<CampusId> room_location_ids;
+  Vector<std::string> campus_names;
+  Vector<CampusId> room_campus_ids;
 
   // --- Stage-1 capacity pools (pool 0 = global, pools 1+ = restricted room subsets) ---
   Vector<CapacityLimit> pool_limits;

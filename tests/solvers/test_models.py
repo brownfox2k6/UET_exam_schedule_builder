@@ -36,12 +36,12 @@ def test_room_initialization_and_properties():
     default_room = solvers.Room("201-G2", 40)
     assert default_room.code == "201-G2"
     assert default_room.capacity == 40
-    assert default_room.location == "default"
+    assert default_room.campus == "default"
     assert not hasattr(default_room, "type")
 
     room = solvers.Room("101-T", 80, "Ton That Thuyet")
     assert room.code == "101-T"
-    assert room.location == "Ton That Thuyet"
+    assert room.campus == "Ton That Thuyet"
     assert room.capacity == 80
 
 
@@ -354,14 +354,14 @@ def test_returned_collections_are_defensive_copies():
     problem.exam_codes.clear()
     problem.section_codes.clear()
     problem.room_codes.clear()
-    problem.location_names.clear()
+    problem.campus_names.clear()
     problem.student_codes.clear()
     problem.slot_timestamps.clear()
     problem.section_to_exam.clear()
     assert problem.exam_codes == ["E0"]
     assert problem.section_codes == ["S0"]
     assert problem.room_codes == ["R0", "R1"]
-    assert problem.location_names == ["default"]
+    assert problem.campus_names == ["default"]
     assert problem.student_codes == ["a", "b"]
     assert problem.slot_timestamps == [0, DAY]
     assert problem.section_to_exam == [0]
@@ -375,7 +375,7 @@ def test_problem_dimensions_and_capacity_pool_metadata(large_problem_data):
     assert problem.num_exams == 120
     assert problem.num_sections == 120
     assert problem.num_rooms == 8
-    assert problem.num_locations == 2
+    assert problem.num_campuses == 2
     assert problem.num_room_pools == 1
     assert problem.total_room_capacity == sum(room.capacity for room in rooms)
     assert problem.num_slots == 20
@@ -384,7 +384,7 @@ def test_problem_dimensions_and_capacity_pool_metadata(large_problem_data):
     assert problem.exam_codes == [exam.code for exam in exams]
     assert problem.section_codes == [f"UET{i:03d}_SEC1" for i in range(120)]
     assert problem.room_codes == [room.code for room in rooms]
-    assert problem.location_names == ["Ton That Thuyet", "Xuan Thuy"]
+    assert problem.campus_names == ["Ton That Thuyet", "Xuan Thuy"]
     assert len(problem.student_codes) == problem.num_students
     assert problem.student_codes == sorted(problem.student_codes)
     assert problem.slot_timestamps == timestamps

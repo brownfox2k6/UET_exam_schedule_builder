@@ -16,7 +16,7 @@ _SINGLE_THREAD_ENV = os.environ.get("OMP_NUM_THREADS") == "1"
 def _build_problem(num_exams: int = 80, num_slots: int = 16, num_rooms: int = 20):
     timestamps = [DAY * (slot + 1) for slot in range(num_slots)]
     rooms = [
-        solvers.Room(f"R{index:02d}", 40 + index * 2, f"Building{index % 4}")
+        solvers.Room(f"R{index:02d}", 40 + index * 2, f"Campus{index % 4}")
         for index in range(num_rooms)
     ]
     room_codes = [room.code for room in rooms]
@@ -104,7 +104,7 @@ def test_assign_rooms_executes_across_multiple_cpu_threads():
     assert par_result.found
     assert par_result.status == seq_result.status
     assert par_result.room_count == seq_result.room_count
-    assert par_result.extra_locations == seq_result.extra_locations
+    assert par_result.extra_campuses == seq_result.extra_campuses
     assert par_result.unused_capacity == seq_result.unused_capacity
     assert wall > 0.0
     assert cpu / wall > 1.2, (
@@ -253,7 +253,7 @@ def test_concurrent_python_threads_share_problem_data_deterministically(
             ls_res.penalty,
             room_res.status,
             room_res.room_count,
-            room_res.extra_locations,
+            room_res.extra_campuses,
             room_res.unused_capacity,
             [room_res.rooms_for_section(i) for i in range(problem.num_sections)],
         )
@@ -353,7 +353,7 @@ def test_concurrent_solve_timetable_pipelines_are_deterministic(
             events,
             timetable.rooms.status,
             timetable.rooms.room_count,
-            timetable.rooms.extra_locations,
+            timetable.rooms.extra_campuses,
             timetable.rooms.unused_capacity,
             [
                 timetable.rooms.rooms_for_section(section_index)

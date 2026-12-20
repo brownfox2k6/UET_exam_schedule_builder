@@ -156,7 +156,7 @@ auto room_assignment_fields(const rooms::RoomAssignment& self, bool json_safe) -
   fields["found"] = self.found();
   fields["status"] = json_safe ? nb::cast(status_name(self.status)) : nb::cast(self.status);
   fields["room_count"] = self.room_count();
-  fields["extra_locations"] = self.extra_locations;
+  fields["extra_campuses"] = self.extra_campuses;
   fields["unused_capacity"] = self.unused_capacity;
   fields["elapsed_seconds"] =
       json_safe ? finite_or_none(self.elapsed_seconds) : nb::cast(self.elapsed_seconds);
@@ -186,7 +186,7 @@ auto room_assignment_diagnostics_fields(
 ) -> nb::dict {
   nb::dict fields;
   fields["room_count"] = self.room_count;
-  fields["extra_locations"] = self.extra_locations;
+  fields["extra_campuses"] = self.extra_campuses;
   fields["unused_capacity"] = self.unused_capacity;
   fields["shared_room_conflicts"] = self.shared_room_conflicts;
   fields["unassigned_sections"] = self.unassigned_sections;
@@ -434,11 +434,11 @@ void bind_models(nb::module_& module) {
 
   auto room = nb::class_<cetp::Room>(module, "Room");
   room.def(
-      nb::init<std::string, int, std::string>(), "code"_a, "capacity"_a, "location"_a = "default"
+      nb::init<std::string, int, std::string>(), "code"_a, "capacity"_a, "campus"_a = "default"
   );
   room.def_prop_ro("code", &cetp::Room::code);
   room.def_prop_ro("capacity", &cetp::Room::capacity);
-  room.def_prop_ro("location", &cetp::Room::location);
+  room.def_prop_ro("campus", &cetp::Room::campus);
 
   auto problem = nb::class_<cetp::ProblemData>(module, "ProblemData");
   problem.def(
@@ -447,7 +447,7 @@ void bind_models(nb::module_& module) {
   problem.def_ro("num_exams", &cetp::ProblemData::num_exams);
   problem.def_ro("num_slots", &cetp::ProblemData::num_slots);
   problem.def_ro("num_rooms", &cetp::ProblemData::num_rooms);
-  problem.def_ro("num_locations", &cetp::ProblemData::num_locations);
+  problem.def_ro("num_campuses", &cetp::ProblemData::num_campuses);
   problem.def_ro("num_room_pools", &cetp::ProblemData::num_room_pools);
   problem.def_ro("num_sections", &cetp::ProblemData::num_sections);
   problem.def_ro("num_students", &cetp::ProblemData::num_students);
@@ -456,7 +456,7 @@ void bind_models(nb::module_& module) {
   problem.def_ro("exam_codes", &cetp::ProblemData::exam_codes);
   problem.def_ro("section_codes", &cetp::ProblemData::section_codes);
   problem.def_ro("room_codes", &cetp::ProblemData::room_codes);
-  problem.def_ro("location_names", &cetp::ProblemData::location_names);
+  problem.def_ro("campus_names", &cetp::ProblemData::campus_names);
   problem.def_ro("student_codes", &cetp::ProblemData::student_codes);
   problem.def_ro("slot_timestamps", &cetp::ProblemData::slot_timestamps);
   problem.def_ro("section_to_exam", &cetp::ProblemData::section_to_exam);
@@ -961,7 +961,7 @@ void bind_results(nb::module_& module) {
   room_assignment.def_prop_ro("found", &rooms::RoomAssignment::found);
   room_assignment.def_ro("status", &rooms::RoomAssignment::status);
   room_assignment.def_prop_ro("room_count", &rooms::RoomAssignment::room_count);
-  room_assignment.def_ro("extra_locations", &rooms::RoomAssignment::extra_locations);
+  room_assignment.def_ro("extra_campuses", &rooms::RoomAssignment::extra_campuses);
   room_assignment.def_ro("unused_capacity", &rooms::RoomAssignment::unused_capacity);
   room_assignment.def_ro("elapsed_seconds", &rooms::RoomAssignment::elapsed_seconds);
   room_assignment.def_ro("non_empty_slot_count", &rooms::RoomAssignment::non_empty_slot_count);
@@ -980,7 +980,7 @@ void bind_results(nb::module_& module) {
   auto room_diagnostics =
       nb::class_<rooms::RoomAssignmentDiagnostics>(module, "RoomAssignmentDiagnostics");
   room_diagnostics.def_ro("room_count", &rooms::RoomAssignmentDiagnostics::room_count);
-  room_diagnostics.def_ro("extra_locations", &rooms::RoomAssignmentDiagnostics::extra_locations);
+  room_diagnostics.def_ro("extra_campuses", &rooms::RoomAssignmentDiagnostics::extra_campuses);
   room_diagnostics.def_ro("unused_capacity", &rooms::RoomAssignmentDiagnostics::unused_capacity);
   room_diagnostics.def_ro(
       "shared_room_conflicts", &rooms::RoomAssignmentDiagnostics::shared_room_conflicts

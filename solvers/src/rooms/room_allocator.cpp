@@ -33,7 +33,7 @@ namespace sat = operations_research::sat;
 constexpr uint64_t SEED_MASK = 0x7fffffffULL;
 constexpr int SINGLE_SEARCH_WORKER = 1;
 constexpr int FULL_LINEARIZATION_LEVEL = 2;
-constexpr int UNSET_LOCATION = -1;
+constexpr int UNSET_CAMPUS_INDEX = -1;
 
 // Pairs a candidate room ID with the 0/1 variable deciding whether a section uses that room.
 struct RoomUse {
@@ -42,8 +42,8 @@ struct RoomUse {
 };
 
 // Pairs a campus ID with a section's 0/1 indicator that the section is placed at that campus.
-struct LocationIndicator {
-  CampusId location = 0;
+struct CampusIndicator {
+  CampusId campus = 0;
   sat::BoolVar indicator;
 };
 
@@ -85,7 +85,7 @@ public:
   SlotSolver(const ProblemData& problem, Span<const ExamId> slot_exams)
       : problem_(problem),
         slot_exams_(slot_exams),
-        section_location_indices_(problem.num_locations, UNSET_LOCATION) {}
+        section_campus_indices_(problem.num_campuses, UNSET_CAMPUS_INDEX) {}
 
   [[nodiscard]] auto solve(double time_limit, int solver_seed) -> SlotSolution {
     build_model();
@@ -137,19 +137,19 @@ private:
     const int section_count = int(exam_sections.size());
     const bool multi_section = section_count > 1;
     if (multi_section) {
-      exam_location_indicators_.clear();
+      exam_campus_indicators_.clear();
     }
     for (SectionId section : exam_sections) {
       add_section_constraints(section, multi_section);
     }
     if (multi_section) {
-      add_exam_location_penalty(section_count);
+      add_exam_campus_penalty(section_count);
     }
   }
 
-  void add_section_constraints(SectionId section, bool track_exam_locations) {
-    section_location_variables_.clear();
-    std::ranges::fill(section_location_indices_, UNSET_LOCATION);
+  void add_section_constraints(SectionId section, bool track_exam_campuses) {
+    section_campus_variables_.clear();
+    std::ranges::fill(section_campus_indices_, UNSET_CAMPUS_INDEX);
 
     sat::LinearExpr section_capacity;
     sat::LinearExpr section_rooms;
@@ -167,27 +167,25 @@ private:
       room_count_ += choice;
 
       // Lazily create one 0/1 variable per campus reachable by this section.
-      // `AddImplication(choice, location_variable)` forces the campus flag to 1 when room is used.
-      const CampusId location = problem_.room_location_ids[room];
-      int& location_index = section_location_indices_[location];
-      if (location_index == UNSET_LOCATION) {
-        location_index = section_location_variables_.size();
-        const sat::BoolVar location_variable = model_.NewBoolVar();
-        section_location_variables_.push_back(location_variable);
-        if (track_exam_locations) {
-          exam_location_indicators_.push_back(
-              {.location = location, .indicator = location_variable}
-          );
+      // `AddImplication(choice, campus_variable)` forces the campus flag to 1 when room is used.
+      const CampusId campus = problem_.room_campus_ids[room];
+      int& campus_index = section_campus_indices_[campus];
+      if (campus_index == UNSET_CAMPUS_INDEX) {
+        campus_index = section_campus_variables_.size();
+        const sat::BoolVar campus_variable = model_.NewBoolVar();
+        section_campus_variables_.push_back(campus_variable);
+        if (track_exam_campuses) {
+          exam_campus_indicators_.push_back({.campus = campus, .indicator = campus_variable});
         }
       }
-      model_.AddImplication(choice, section_location_variables_[location_index]);
+      model_.AddImplication(choice, section_campus_variables_[campus_index]);
     }
 
     // Hard section constraints:
     // - AddExactlyOne: sum(campus flags) == 1, keeping all rooms of this section on one campus.
     // - Single-room (e.g. oral) sections occupy exactly 1 room regardless of student count.
     // - Seated sections enforce `section_rooms >= min_rooms` and `section_capacity >= students`.
-    model_.AddExactlyOne(section_location_variables_.std_vector());
+    model_.AddExactlyOne(section_campus_variables_.std_vector());
     if (problem_.section_single_room[section]) {
       model_.AddEquality(section_rooms, 1);
     } else {
@@ -197,40 +195,40 @@ private:
   }
 
   // Penalizes distinct campuses spanned by a multi-section exam.
-  // For each campus shared by 2+ sections, creates `exam_location` with
-  // `indicator => exam_location` (no reverse implication is needed because minimizing
-  // `used_locations_` drives unused flags to 0). Since each exam uses >= 1 campus, minimizing
-  // `used_locations_` equals minimizing `extra_locations` (= distinct_campuses - 1 per exam).
-  void add_exam_location_penalty(int section_count) {
-    assert(!exam_location_indicators_.empty());
-    std::ranges::stable_sort(exam_location_indicators_, {}, &LocationIndicator::location);
-    if (exam_location_indicators_.front().location == exam_location_indicators_.back().location) {
+  // For each campus shared by 2+ sections, creates `exam_campus` with
+  // `indicator => exam_campus` (no reverse implication is needed because minimizing
+  // `used_campuses_` drives unused flags to 0). Since each exam uses >= 1 campus, minimizing
+  // `used_campuses_` equals minimizing `extra_campuses` (= distinct_campuses - 1 per exam).
+  void add_exam_campus_penalty(int section_count) {
+    assert(!exam_campus_indicators_.empty());
+    std::ranges::stable_sort(exam_campus_indicators_, {}, &CampusIndicator::campus);
+    if (exam_campus_indicators_.front().campus == exam_campus_indicators_.back().campus) {
       return;
     }
 
-    int eligible_locations = 0;
-    for (int begin = 0; begin < exam_location_indicators_.size();) {
-      const CampusId location = exam_location_indicators_[begin].location;
+    int eligible_campuses = 0;
+    for (int begin = 0; begin < exam_campus_indicators_.size();) {
+      const CampusId campus = exam_campus_indicators_[begin].campus;
       int end = begin + 1;
-      while (end < exam_location_indicators_.size()
-             && exam_location_indicators_[end].location == location) {
+      while (end < exam_campus_indicators_.size()
+             && exam_campus_indicators_[end].campus == campus) {
         ++end;
       }
       if (end - begin == 1) {
         // Only one section can use this campus, so its section flag directly serves as exam flag.
-        used_locations_ += exam_location_indicators_[begin].indicator;
+        used_campuses_ += exam_campus_indicators_[begin].indicator;
       } else {
-        const sat::BoolVar exam_location = model_.NewBoolVar();
+        const sat::BoolVar exam_campus = model_.NewBoolVar();
         for (int index = begin; index < end; ++index) {
-          model_.AddImplication(exam_location_indicators_[index].indicator, exam_location);
+          model_.AddImplication(exam_campus_indicators_[index].indicator, exam_campus);
         }
-        used_locations_ += exam_location;
+        used_campuses_ += exam_campus;
       }
-      ++eligible_locations;
+      ++eligible_campuses;
       begin = end;
     }
-    // An exam can span at most `min(section_count, eligible_locations)` campuses (-1 for baseline).
-    max_extra_locations_ += std::min(section_count, eligible_locations) - 1;
+    // An exam can span at most `min(section_count, eligible_campuses)` campuses (-1 for baseline).
+    max_extra_campuses_ += std::min(section_count, eligible_campuses) - 1;
   }
 
   // Enforces hard room exclusivity: each room serves at most one section in this slot.
@@ -259,16 +257,14 @@ private:
   }
 
   // Encodes strict 3-level lexicographic priority into one linear objective (like place values):
-  // - `location_weight = max_slot_capacity + 1`: saving 1 campus split beats any seat-waste delta.
-  // - `room_weight = location_weight * (max_extra_locations_ + 1)`: saving 1 room beats the worst
+  // - `campus_weight = max_slot_capacity + 1`: saving 1 campus split beats any seat-waste delta.
+  // - `room_weight = campus_weight * (max_extra_campuses_ + 1)`: saving 1 room beats the worst
   //   combined penalty of campus splits and seat capacity.
   // Minimizing `total_capacity_` is equivalent to minimizing `unused_capacity` (demand is fixed).
   void set_weighted_objective(int64_t max_slot_capacity) {
-    const int64_t location_weight = max_slot_capacity + 1;
-    const int64_t room_weight = location_weight * (max_extra_locations_ + 1);
-    model_.Minimize(
-        room_count_ * room_weight + used_locations_ * location_weight + total_capacity_
-    );
+    const int64_t campus_weight = max_slot_capacity + 1;
+    const int64_t room_weight = campus_weight * (max_extra_campuses_ + 1);
+    model_.Minimize(room_count_ * room_weight + used_campuses_ * campus_weight + total_capacity_);
   }
 
   // Reads chosen rooms from `response` in the exact order `room_choices_` was populated
@@ -314,13 +310,13 @@ private:
   // Linear expressions combined into the weighted lexicographic objective.
   sat::LinearExpr room_count_;
   sat::LinearExpr total_capacity_;
-  sat::LinearExpr used_locations_;
-  int64_t max_extra_locations_ = 0;
+  sat::LinearExpr used_campuses_;
+  int64_t max_extra_campuses_ = 0;
 
   // Reusable per-section / per-exam scratch buffers to avoid repeated allocations.
-  Vector<int> section_location_indices_;
-  Vector<sat::BoolVar> section_location_variables_;
-  Vector<LocationIndicator> exam_location_indicators_;
+  Vector<int> section_campus_indices_;
+  Vector<sat::BoolVar> section_campus_variables_;
+  Vector<CampusIndicator> exam_campus_indicators_;
 };
 
 // Groups exams by assigned time slot via counting sort into a flat JaggedArray (one row per slot).
@@ -421,7 +417,7 @@ private:
   return {
       .status = overall_status,
       .rooms_by_section = std::move(rooms_by_section),
-      .extra_locations = diagnostics.extra_locations,
+      .extra_campuses = diagnostics.extra_campuses,
       .unused_capacity = diagnostics.unused_capacity,
       .non_empty_slot_count = non_empty_slot_count,
       .optimal_slot_count = optimal_slot_count,

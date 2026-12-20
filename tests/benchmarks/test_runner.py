@@ -245,7 +245,7 @@ def test_repeated_runs_with_same_seed_are_deterministic():
     assert first.stage_2 is not None
     assert second.stage_2 is not None
     assert first.stage_2["room_count"] == second.stage_2["room_count"]
-    assert first.stage_2["extra_locations"] == second.stage_2["extra_locations"]
+    assert first.stage_2["extra_campuses"] == second.stage_2["extra_campuses"]
     assert first.stage_2["unused_capacity"] == second.stage_2["unused_capacity"]
 
 

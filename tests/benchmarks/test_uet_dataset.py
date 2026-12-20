@@ -32,9 +32,9 @@ def _make_synthetic_payload(*, include_actual_rooms: bool = True) -> dict[str, A
             {"timestamp": DAY, "datetime": "2025-06-02T08:00+07:00"},
         ],
         "rooms": [
-            {"code": "R_HL", "capacity": 40, "location": "Hoa Lac", "room_type": "classroom"},
-            {"code": "R_XT_B", "capacity": 35, "location": "Xuan Thuy", "room_type": "classroom"},
-            {"code": "R_XT_A", "capacity": 30, "location": "Xuan Thuy", "room_type": "classroom"},
+            {"code": "R_HL", "capacity": 40, "campus": "Hoa Lac", "room_type": "classroom"},
+            {"code": "R_XT_B", "capacity": 35, "campus": "Xuan Thuy", "room_type": "classroom"},
+            {"code": "R_XT_A", "capacity": 30, "campus": "Xuan Thuy", "room_type": "classroom"},
         ],
         "sections": [
             {
@@ -200,7 +200,7 @@ def test_official_baseline_uet_242_1_matches_solver_evaluator(grouping: ExamGrou
     assert baseline.room_count == 137
     assert baseline.shared_room_conflicts == 6
     assert baseline.unused_capacity == 1192
-    assert baseline.extra_locations == (2 if grouping == "by_exam_and_timestamp" else 0)
+    assert baseline.extra_campuses == (2 if grouping == "by_exam_and_timestamp" else 0)
     assert json.loads(json.dumps(baseline.to_dict())) == baseline.to_dict()
 
 
@@ -220,13 +220,13 @@ def test_official_baseline_uet_242_2_handles_conflicts_without_crashing():
     )
     assert grouped_baseline.room_count == 780
     assert grouped_baseline.shared_room_conflicts == 20
-    assert grouped_baseline.extra_locations == 8
+    assert grouped_baseline.extra_campuses == 8
     assert grouped_baseline.unused_capacity == 5933
 
     assert section_baseline.stage1_feasible is False
     assert section_baseline.student_conflicts == 13
     assert section_baseline.student_conflict_pairs == 8
-    assert section_baseline.extra_locations == 4
+    assert section_baseline.extra_campuses == 4
     assert section_baseline.proximity_penalty == pytest.approx(
         grouped_baseline.proximity_penalty, rel=1e-9, abs=1e-9
     )
@@ -248,7 +248,7 @@ def test_synthetic_fixture_exact_stage1_and_stage2_baseline_metrics(tmp_path: Pa
     # - Stage 2:
     #     Unique (slot, room): (0, R_HL), (0, R_XT_A), (1, R_XT_A) -> room_count = 3.
     #     Shared (slot, room): (0, R_XT_A) used by CS101 1 & CONFLICT1 1 -> 1 shared conflict.
-    #     extra_locations: CS101 spans Hoa Lac + Xuan Thuy -> 1.
+    #     extra_campuses: CS101 spans Hoa Lac + Xuan Thuy -> 1.
     #     unused_capacity: unique seated rooms (R_HL=40, R_XT_A=30 -> 70 seats) minus
     #     seated students (2 + 2 + 2 = 6) = 64 (ORAL1 contributes 0).
     baseline_default = evaluate_official_baseline(dataset)
@@ -259,7 +259,7 @@ def test_synthetic_fixture_exact_stage1_and_stage2_baseline_metrics(tmp_path: Pa
     assert baseline_default.stage1_feasible is False
     assert baseline_default.room_count == 3
     assert baseline_default.shared_room_conflicts == 1
-    assert baseline_default.extra_locations == 1
+    assert baseline_default.extra_campuses == 1
     assert baseline_default.unused_capacity == 64
 
     baseline_base4 = evaluate_official_baseline(
@@ -295,7 +295,7 @@ def test_synthetic_fixture_without_actual_rooms_sets_stage2_metrics_to_none(tmp_
     assert baseline.student_conflicts == 1
     assert baseline.room_count is None
     assert baseline.shared_room_conflicts is None
-    assert baseline.extra_locations is None
+    assert baseline.extra_campuses is None
     assert baseline.unused_capacity is None
 
 
@@ -303,7 +303,7 @@ def test_synthetic_fixture_detects_pool_violation(tmp_path: Path):
     payload = {
         "metadata": {"dataset": "POOL_OVERFLOW"},
         "slots": [{"timestamp": 0, "datetime": "2025-06-01T08:00+07:00"}],
-        "rooms": [{"code": "R1", "capacity": 30, "location": "XT", "room_type": "classroom"}],
+        "rooms": [{"code": "R1", "capacity": 30, "campus": "XT", "room_type": "classroom"}],
         "sections": [
             {
                 "code": "E1 1",

@@ -23,7 +23,7 @@ def _snapshot_instance(instance: SyntheticInstance) -> dict[str, Any]:
     return {
         "slot_timestamps": instance.slot_timestamps,
         "planted_schedule": instance.planted_schedule,
-        "rooms": [(room.code, room.capacity, room.location) for room in instance.rooms],
+        "rooms": [(room.code, room.capacity, room.campus) for room in instance.rooms],
         "exams": [
             (
                 exam.code,
@@ -47,13 +47,13 @@ def _snapshot_instance(instance: SyntheticInstance) -> dict[str, Any]:
             "num_students": instance.problem.num_students,
             "num_enrollments": instance.problem.num_enrollments,
             "num_rooms": instance.problem.num_rooms,
-            "num_locations": instance.problem.num_locations,
+            "num_campuses": instance.problem.num_campuses,
             "num_room_pools": instance.problem.num_room_pools,
             "num_slots": instance.problem.num_slots,
             "exam_codes": list(instance.problem.exam_codes),
             "section_codes": list(instance.problem.section_codes),
             "room_codes": list(instance.problem.room_codes),
-            "location_names": list(instance.problem.location_names),
+            "campus_names": list(instance.problem.campus_names),
             "student_codes": list(instance.problem.student_codes),
             "slot_timestamps": list(instance.problem.slot_timestamps),
         },
@@ -107,8 +107,8 @@ def test_named_tiers_structural_properties_and_stage1_feasibility(tier: Syntheti
     assert instance.metadata.seed == 42
     assert instance.problem.num_exams == config.num_exams
     assert instance.problem.num_slots == config.num_slots
-    assert instance.problem.num_locations == config.num_campuses
-    assert instance.problem.num_locations >= 2
+    assert instance.problem.num_campuses == config.num_campuses
+    assert instance.problem.num_campuses >= 2
     assert instance.problem.num_room_pools >= 2
     assert instance.metadata.num_multi_section_exams >= 1
     assert any(len(exam.sections) >= 2 for exam in instance.exams)
@@ -169,7 +169,7 @@ def _assert_stage2_planted_feasibility(instance: SyntheticInstance) -> None:
             eligible_codes = set(section.feasible_rooms)
             assigned_rooms = [rooms_by_index[index] for index in assigned_indices]
             assert all(room.code in eligible_codes for room in assigned_rooms)
-            assert len({room.location for room in assigned_rooms}) == 1
+            assert len({room.campus for room in assigned_rooms}) == 1
             assert slot_rooms.isdisjoint(assigned_indices)
             slot_rooms.update(assigned_indices)
             if section.single_room:
@@ -273,7 +273,7 @@ def test_metadata_is_json_serializable_and_immutable():
     assert payload["num_students"] == instance.problem.num_students
     assert payload["num_enrollments"] == instance.problem.num_enrollments
     assert payload["num_rooms"] == instance.problem.num_rooms
-    assert payload["num_campuses"] == instance.problem.num_locations
+    assert payload["num_campuses"] == instance.problem.num_campuses
     assert payload["num_slots"] == instance.problem.num_slots
     assert payload["num_oral_sections"] == instance.metadata.num_oral_sections
 

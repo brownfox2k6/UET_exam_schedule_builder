@@ -532,7 +532,7 @@ def test_slot_improver_composes_with_solve_timetable(spec, make_constructor, lar
         timetable.slots.schedule,
         exams,
         [room.capacity for room in rooms],
-        [room.location for room in rooms],
+        [room.campus for room in rooms],
         [room.code for room in rooms],
     )
 

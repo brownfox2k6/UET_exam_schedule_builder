@@ -102,7 +102,7 @@ def _make_record(
             "found": stage_2_found,
             "status": "OPTIMAL" if stage_2_found else "INFEASIBLE",
             "room_count": 10 if stage_2_found else 0,
-            "extra_locations": 0,
+            "extra_campuses": 0,
             "unused_capacity": 50 if stage_2_found else 0,
             "elapsed_seconds": 0.1,
         },

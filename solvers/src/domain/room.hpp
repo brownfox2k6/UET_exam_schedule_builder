@@ -12,29 +12,29 @@ namespace cetp {
  */
 class Room {
 public:
-  Room(std::string code, int capacity, std::string location) {
+  Room(std::string code, int capacity, std::string campus) {
     if (code.empty()) {
       throw invalid_argument("Room code cannot be empty");
     }
     if (capacity <= 0) {
-      throw invalid_argument("Room capacity must be positive");
+      throw invalid_argument("Room '{}': capacity must be positive (got: {})", code, capacity);
     }
-    if (location.empty()) {
-      throw invalid_argument("Room location cannot be empty");
+    if (campus.empty()) {
+      throw invalid_argument("Room '{}': campus cannot be empty", code);
     }
     code_ = std::move(code);
     capacity_ = capacity;
-    location_ = std::move(location);
+    campus_ = std::move(campus);
   }
 
   [[nodiscard]] auto code() const noexcept -> const std::string& { return code_; }
   [[nodiscard]] auto capacity() const noexcept -> int { return capacity_; }
-  [[nodiscard]] auto location() const noexcept -> const std::string& { return location_; }
+  [[nodiscard]] auto campus() const noexcept -> const std::string& { return campus_; }
 
 private:
   std::string code_;
   int capacity_ = 0;
-  std::string location_;
+  std::string campus_;
 };  // class Room
 
 }  // namespace cetp

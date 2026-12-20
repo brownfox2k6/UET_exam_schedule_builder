@@ -652,7 +652,7 @@ def test_solve_timetable_is_deterministic_at_64bit_seed_boundaries(
         first.slots.schedule,
         exams,
         [r.capacity for r in rooms],
-        [r.location for r in rooms],
+        [r.campus for r in rooms],
         codes,
     )
 
@@ -694,7 +694,7 @@ def test_construct_then_tabu_improve_and_assign_rooms_pipeline(large_problem_dat
         improved.schedule,
         exams,
         [room.capacity for room in rooms],
-        [room.location for room in rooms],
+        [room.campus for room in rooms],
         [room.code for room in rooms],
     )
 
@@ -897,7 +897,7 @@ def test_solve_timetable_composes_all_constructors_and_improvers(
         timetable.slots.schedule,
         exams,
         [room.capacity for room in rooms],
-        [room.location for room in rooms],
+        [room.campus for room in rooms],
         [room.code for room in rooms],
     )
 
@@ -1280,7 +1280,7 @@ def test_solve_timetable_shares_stage1_budget_and_runs_rooms_when_stage_1b_skipp
         skipped_timetable.slots.schedule,
         exams,
         [room.capacity for room in rooms],
-        [room.location for room in rooms],
+        [room.campus for room in rooms],
         [room.code for room in rooms],
     )
 

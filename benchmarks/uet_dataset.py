@@ -89,7 +89,7 @@ class OfficialBaseline:
     stage1_feasible: bool
     room_count: int | None
     shared_room_conflicts: int | None
-    extra_locations: int | None
+    extra_campuses: int | None
     unused_capacity: int | None
 
     def to_dict(self) -> dict[str, Any]:
@@ -151,14 +151,14 @@ def _parse_rooms(
         if not isinstance(entry, dict):
             raise ValueError(f"Room at index {index} must be an object")
         code = entry.get("code")
-        campus = entry.get("location")
+        campus = entry.get("campus")
         raw_capacity = entry.get("capacity")
         if not isinstance(code, str) or not code:
             raise ValueError(f"Room at index {index} must have a non-empty string 'code'")
         if code in seen_codes:
             raise ValueError(f"Duplicate room code '{code}'")
         if not isinstance(campus, str) or not campus:
-            raise ValueError(f"Room '{code}' must have a non-empty string 'location'")
+            raise ValueError(f"Room '{code}' must have a non-empty string 'campus'")
         capacity = (
             room_capacity
             if room_capacity is not None
@@ -413,7 +413,7 @@ def evaluate_official_baseline(
     )
     room_count: int | None = None
     shared_room_conflicts: int | None = None
-    extra_locations: int | None = None
+    extra_campuses: int | None = None
     unused_capacity: int | None = None
 
     if has_actual_rooms:
@@ -432,7 +432,7 @@ def evaluate_official_baseline(
         )
         room_count = room_diagnostics.room_count
         shared_room_conflicts = room_diagnostics.shared_room_conflicts
-        extra_locations = room_diagnostics.extra_locations
+        extra_campuses = room_diagnostics.extra_campuses
         unused_capacity = room_diagnostics.unused_capacity
 
     return OfficialBaseline(
@@ -445,6 +445,6 @@ def evaluate_official_baseline(
         stage1_feasible=diagnostics.stage_1_feasible,
         room_count=room_count,
         shared_room_conflicts=shared_room_conflicts,
-        extra_locations=extra_locations,
+        extra_campuses=extra_campuses,
         unused_capacity=unused_capacity,
     )

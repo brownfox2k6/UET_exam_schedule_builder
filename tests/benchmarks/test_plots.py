@@ -42,7 +42,7 @@ def _make_record(
     stage_2_found: bool | None = True,
     stage_2_status: str = "OPTIMAL",
     room_count: int = 10,
-    extra_locations: int = 0,
+    extra_campuses: int = 0,
     unused_capacity: int = 25,
     stage_2_time: float = 0.2,
     baseline: dict[str, Any] | None = None,
@@ -56,7 +56,7 @@ def _make_record(
             "found": True,
             "status": stage_2_status,
             "room_count": room_count,
-            "extra_locations": extra_locations,
+            "extra_campuses": extra_campuses,
             "unused_capacity": unused_capacity,
             "elapsed_seconds": stage_2_time,
             "rooms_by_section": [[0]],
@@ -66,7 +66,7 @@ def _make_record(
             "found": False,
             "status": stage_2_status,
             "room_count": 0,
-            "extra_locations": 0,
+            "extra_campuses": 0,
             "unused_capacity": 0,
             "elapsed_seconds": stage_2_time,
         }
@@ -235,7 +235,7 @@ def test_render_and_save_all_figure_types_including_infeasible_and_skipped_stage
         "stage1_feasible": True,
         "room_count": 20,
         "shared_room_conflicts": 2,
-        "extra_locations": 1,
+        "extra_campuses": 1,
         "unused_capacity": 40,
     }
     records = [
@@ -247,7 +247,7 @@ def test_render_and_save_all_figure_types_including_infeasible_and_skipped_stage
             stage_1_time=1.0,
             history=[{"elapsed_seconds": 0.0, "penalty": 140.0}],
             room_count=16,
-            extra_locations=0,
+            extra_campuses=0,
             unused_capacity=30,
             baseline=baseline,
         ),
@@ -262,7 +262,7 @@ def test_render_and_save_all_figure_types_including_infeasible_and_skipped_stage
                 {"elapsed_seconds": 1.0, "penalty": 110.0},
             ],
             room_count=14,
-            extra_locations=0,
+            extra_campuses=0,
             unused_capacity=20,
             baseline=baseline,
         ),
@@ -277,7 +277,7 @@ def test_render_and_save_all_figure_types_including_infeasible_and_skipped_stage
                 {"elapsed_seconds": 1.5, "penalty": 100.0},
             ],
             room_count=15,
-            extra_locations=1,
+            extra_campuses=1,
             unused_capacity=25,
             baseline=baseline,
         ),
@@ -403,7 +403,7 @@ def test_plots_cli_labeled_inputs_filtering_errors_and_module_entrypoint(
         "stage1_feasible": True,
         "room_count": 18,
         "shared_room_conflicts": 4,
-        "extra_locations": 2,
+        "extra_campuses": 2,
         "unused_capacity": 45,
     }
     no_high_load_baseline = {
@@ -413,7 +413,7 @@ def test_plots_cli_labeled_inputs_filtering_errors_and_module_entrypoint(
         "stage1_feasible": True,
         "room_count": 18,
         "shared_room_conflicts": 4,
-        "extra_locations": 2,
+        "extra_campuses": 2,
         "unused_capacity": 45,
     }
 
@@ -432,7 +432,7 @@ def test_plots_cli_labeled_inputs_filtering_errors_and_module_entrypoint(
                     {"elapsed_seconds": 2.0, "penalty": penalty},
                 ],
                 room_count=16,
-                extra_locations=1,
+                extra_campuses=1,
                 unused_capacity=30,
                 baseline=high_load_baseline,
                 evaluation_params={
@@ -682,7 +682,7 @@ def test_stage2_figure_deduplicates_identical_baselines_and_formats_infeasible_d
         "stage1_feasible": True,
         "room_count": 18,
         "shared_room_conflicts": 4,
-        "extra_locations": 2,
+        "extra_campuses": 2,
         "unused_capacity": 45,
     }
     no_high_load_baseline = {
@@ -692,7 +692,7 @@ def test_stage2_figure_deduplicates_identical_baselines_and_formats_infeasible_d
         "stage1_feasible": True,
         "room_count": 18,
         "shared_room_conflicts": 4,
-        "extra_locations": 2,
+        "extra_campuses": 2,
         "unused_capacity": 45,
     }
     ablation_records = [

@@ -12,7 +12,7 @@ namespace cetp::rooms {
 struct RoomAssignmentDiagnostics {
   // NOLINTBEGIN(*-non-private-*)
   int room_count = 0;
-  int64_t extra_locations = 0;
+  int64_t extra_campuses = 0;
   int64_t unused_capacity = 0;
   int shared_room_conflicts = 0;
   int unassigned_sections = 0;

@@ -13,7 +13,7 @@ A student cohort and its set of eligible rooms belonging to one exam; a section'
 _Avoid_: Class, group, sub-exam
 
 **Room**:
-A physical examination venue characterized by a seat capacity and a campus location; at most one exam section may occupy a room in a given time slot.
+A physical examination venue characterized by a seat capacity and a campus; at most one exam section may occupy a room in a given time slot.
 _Avoid_: Hall, venue, classroom
 
 **Campus**:

@@ -83,32 +83,32 @@ def assert_empty_assignment(assignment, status):
     assert not assignment.found
     assert assignment.status == status
     assert assignment.room_count == 0
-    assert assignment.extra_locations == 0
+    assert assignment.extra_campuses == 0
     assert assignment.unused_capacity == 0
     assert assignment.elapsed_seconds >= 0.0
     with pytest.raises(IndexError):
         assignment.rooms_for_section(0)
 
 
-def assert_allocation(assignment, schedule, exams, capacities, locations=None, room_codes=None):
+def assert_allocation(assignment, schedule, exams, capacities, campuses=None, room_codes=None):
     assert assignment.found
     codes = room_codes if room_codes is not None else [room_code(i) for i in range(len(capacities))]
     occupied = set()
     room_count = 0
     unused = 0
-    extra_locations = 0
+    extra_campuses = 0
     section_id = 0
     for exam_id, exam in enumerate(exams):
-        exam_locations = set()
+        exam_campuses = set()
         for section in exam.sections:
             selected = assignment.rooms_for_section(section_id)
             assert selected
             assert len(selected) == len(set(selected))
             assert {codes[room] for room in selected} <= set(section.feasible_rooms)
-            if locations is not None:
-                section_locations = {locations[room] for room in selected}
-                assert len(section_locations) == 1
-                exam_locations.update(section_locations)
+            if campuses is not None:
+                section_campuses = {campuses[room] for room in selected}
+                assert len(section_campuses) == 1
+                exam_campuses.update(section_campuses)
             seats = sum(capacities[room] for room in selected)
             assert seats >= len(section.students)
             for room in selected:
@@ -118,10 +118,10 @@ def assert_allocation(assignment, schedule, exams, capacities, locations=None, r
             room_count += len(selected)
             unused += seats - len(section.students)
             section_id += 1
-        if locations is not None:
-            extra_locations += len(exam_locations) - 1
+        if campuses is not None:
+            extra_campuses += len(exam_campuses) - 1
     assert assignment.room_count == room_count
-    assert assignment.extra_locations == extra_locations
+    assert assignment.extra_campuses == extra_campuses
     assert assignment.unused_capacity == unused
 
 

@@ -20,9 +20,9 @@ struct MoveProbabilities {
   // NOLINTEND(*-non-private-*)
 
   void set(MoveProbabilities candidate, std::string_view owner_label) {
-    if (!std::isfinite(candidate.weight_1_move) || !std::isfinite(candidate.weight_2_swap)
-        || !std::isfinite(candidate.weight_kempe) || candidate.weight_1_move < 0.0
-        || candidate.weight_2_swap < 0.0 || candidate.weight_kempe < 0.0) {
+    if (!std::isfinite(candidate.weight_1_move) || candidate.weight_1_move < 0.0
+        || !std::isfinite(candidate.weight_2_swap) || candidate.weight_2_swap < 0.0
+        || !std::isfinite(candidate.weight_kempe) || candidate.weight_kempe < 0.0) {
       throw invalid_argument(
           "{} move weights must be finite and non-negative "
           "(got weight_1_move={}, weight_2_swap={}, weight_kempe={})",

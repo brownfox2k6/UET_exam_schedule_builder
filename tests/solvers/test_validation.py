@@ -366,22 +366,22 @@ def test_room_assignment_rejects_invalid_parameters_without_mutating(field, valu
 
 
 @pytest.mark.parametrize(
-    ("code", "capacity", "location", "match"),
+    ("code", "capacity", "campus", "match"),
     [
         ("", 10, "campus", "code"),
         ("R", 0, "campus", "capacity"),
         ("R", -5, "campus", "capacity"),
-        ("R", 10, "", "location"),
+        ("R", 10, "", "campus"),
     ],
 )
-def test_room_rejects_invalid_constructor_arguments(code, capacity, location, match):
+def test_room_rejects_invalid_constructor_arguments(code, capacity, campus, match):
     with pytest.raises(ValueError, match=match):
-        solvers.Room(code, capacity, location)
+        solvers.Room(code, capacity, campus)
 
 
 @pytest.mark.parametrize(
     ("field", "value"),
-    [("code", "R2"), ("capacity", 20), ("location", "other")],
+    [("code", "R2"), ("capacity", 20), ("campus", "other")],
 )
 def test_room_properties_are_read_only(field, value):
     room = solvers.Room("R", 10, "campus")

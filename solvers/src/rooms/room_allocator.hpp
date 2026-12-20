@@ -9,7 +9,7 @@
 
 namespace cetp::rooms {
 
-/** Validates a fixed schedule and minimizes room count, extra locations, then unused capacity. */
+/** Validates a fixed schedule and minimizes room count, extra campuses, then unused capacity. */
 [[nodiscard]] auto assign_rooms(
     const ProblemData& problem,
     const Schedule& schedule,

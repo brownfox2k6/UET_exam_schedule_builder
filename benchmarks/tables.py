@@ -303,8 +303,7 @@ def _baseline_from_record(
         stage_1_feasible=stage_1_feasible,
         room_count=_optional_int(baseline_payload.get("room_count")),
         shared_room_conflicts=_optional_int(baseline_payload.get("shared_room_conflicts")),
-        # JSONL schema stores `extra_locations` from OfficialBaseline.to_dict() / C++.
-        extra_campuses=_optional_int(baseline_payload.get("extra_locations")),
+        extra_campuses=_optional_int(baseline_payload.get("extra_campuses")),
         unused_capacity=_optional_int(baseline_payload.get("unused_capacity")),
     )
 
@@ -399,8 +398,7 @@ def _summarize_group(
                 if stage_2.get("status") == "OPTIMAL":
                     stage_2_optimal_runs += 1
                 room_count = finite_float(stage_2.get("room_count"))
-                # JSONL schema stores `extra_locations` from RoomAssignment.to_dict().
-                campus_splits = finite_float(stage_2.get("extra_locations"))
+                campus_splits = finite_float(stage_2.get("extra_campuses"))
                 unused_seat_count = finite_float(stage_2.get("unused_capacity"))
                 if room_count is not None:
                     room_counts.append(room_count)

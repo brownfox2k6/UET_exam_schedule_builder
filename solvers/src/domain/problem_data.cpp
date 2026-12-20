@@ -198,21 +198,21 @@ void populate_rooms(ProblemData& data, const Vector<Room>& rooms) {
   data.room_codes.reserve(data.num_rooms);
   data.room_capacities.reserve(data.num_rooms);
 
-  Vector<std::string_view> unique_locations;
-  unique_locations.reserve(data.num_rooms);
+  Vector<std::string_view> unique_campuses;
+  unique_campuses.reserve(data.num_rooms);
   for (const Room& room : rooms) {
     data.room_codes.emplace_back(room.code());
     data.room_capacities.push_back(room.capacity());
     data.total_room_capacity += int64_t(room.capacity());
-    unique_locations.push_back(room.location());
+    unique_campuses.push_back(room.campus());
   }
 
-  data.location_names = deduplicate_strings(unique_locations);
-  data.num_locations = data.location_names.size();
+  data.campus_names = deduplicate_strings(unique_campuses);
+  data.num_campuses = data.campus_names.size();
 
-  data.room_location_ids.reserve(data.num_rooms);
+  data.room_campus_ids.reserve(data.num_rooms);
   for (const Room& room : rooms) {
-    data.room_location_ids.push_back(find_sorted_index(data.location_names, room.location()));
+    data.room_campus_ids.push_back(find_sorted_index(data.campus_names, room.campus()));
   }
 }
 
@@ -297,8 +297,8 @@ auto prune_and_bound_section_rooms(
   }
 
   std::ranges::sort(scratch.section_rooms, [&data](RoomId left_room, RoomId right_room) -> bool {
-    const CampusId left_campus = data.room_location_ids[left_room];
-    const CampusId right_campus = data.room_location_ids[right_room];
+    const CampusId left_campus = data.room_campus_ids[left_room];
+    const CampusId right_campus = data.room_campus_ids[right_room];
     return (left_campus != right_campus) ? (left_campus < right_campus) : (left_room < right_room);
   });
 
@@ -308,10 +308,10 @@ auto prune_and_bound_section_rooms(
 
   int campus_begin = 0;
   while (campus_begin < scratch.section_rooms.size()) {
-    const CampusId campus = data.room_location_ids[scratch.section_rooms[campus_begin]];
+    const CampusId campus = data.room_campus_ids[scratch.section_rooms[campus_begin]];
     int campus_end = campus_begin + 1;
     while (campus_end < scratch.section_rooms.size()
-           && data.room_location_ids[scratch.section_rooms[campus_end]] == campus) {
+           && data.room_campus_ids[scratch.section_rooms[campus_end]] == campus) {
       ++campus_end;
     }
 

@@ -56,7 +56,7 @@ public:
         slot_room_occupants_(problem.num_slots, problem.num_rooms, 0),
         seated_opened_rooms_(problem.num_slots, problem.num_rooms, 0),
         seen_room_stamp_(problem.num_rooms, UNSET_STAMP),
-        exam_location_stamp_(problem.num_locations, UNSET_STAMP) {}
+        exam_campus_stamp_(problem.num_campuses, UNSET_STAMP) {}
 
   [[nodiscard]] auto compute(const JaggedArray<RoomId>& rooms_by_section)
       -> RoomAssignmentDiagnostics {
@@ -70,16 +70,16 @@ public:
 private:
   void accumulate_exam(ExamId exam, const JaggedArray<RoomId>& rooms_by_section) {
     const SlotId slot = schedule_[exam];
-    int exam_distinct_locations = 0;
+    int exam_distinct_campuses = 0;
     for (SectionId section : problem_.sections_of_exam(exam)) {
       accumulate_section(
           {.exam = exam, .slot = slot, .section = section},
           rooms_by_section[section],
-          exam_distinct_locations
+          exam_distinct_campuses
       );
     }
-    if (exam_distinct_locations > 1) {
-      diagnostics_.extra_locations += exam_distinct_locations - 1;
+    if (exam_distinct_campuses > 1) {
+      diagnostics_.extra_campuses += exam_distinct_campuses - 1;
     }
   }
 
@@ -92,7 +92,7 @@ private:
   void accumulate_section(
       SectionContext context,
       Span<const RoomId> assigned_rooms,
-      int& exam_distinct_locations
+      int& exam_distinct_campuses
   ) {
     const bool single_room = problem_.section_single_room[context.section];
     if (!single_room) {
@@ -104,7 +104,7 @@ private:
     }
 
     const SectionSummary summary =
-        inspect_section_rooms(context, assigned_rooms, single_room, exam_distinct_locations);
+        inspect_section_rooms(context, assigned_rooms, single_room, exam_distinct_campuses);
 
     if (summary.spans_multiple_campuses) {
       ++diagnostics_.multi_campus_sections;
@@ -127,7 +127,7 @@ private:
       SectionContext context,
       Span<const RoomId> assigned_rooms,
       bool single_room,
-      int& exam_distinct_locations
+      int& exam_distinct_campuses
   ) -> SectionSummary {
     SectionSummary summary;
     std::optional<CampusId> first_campus;
@@ -146,15 +146,15 @@ private:
         ++diagnostics_.infeasible_room_assignments;
       }
 
-      const CampusId campus = problem_.room_location_ids[room];
+      const CampusId campus = problem_.room_campus_ids[room];
       if (!first_campus.has_value()) {
         first_campus = campus;
       } else if (campus != *first_campus) {
         summary.spans_multiple_campuses = true;
       }
-      if (exam_location_stamp_[campus] != context.exam) {
-        exam_location_stamp_[campus] = context.exam;
-        ++exam_distinct_locations;
+      if (exam_campus_stamp_[campus] != context.exam) {
+        exam_campus_stamp_[campus] = context.exam;
+        ++exam_distinct_campuses;
       }
 
       int& occupants = slot_room_occupants_[context.slot, room];
@@ -180,7 +180,7 @@ private:
   Matrix<int> slot_room_occupants_;
   Matrix<uint8_t> seated_opened_rooms_;
   Vector<int> seen_room_stamp_;
-  Vector<int> exam_location_stamp_;
+  Vector<int> exam_campus_stamp_;
   int64_t seated_opened_capacity_ = 0;
   int64_t seated_students_ = 0;
   RoomAssignmentDiagnostics diagnostics_;
