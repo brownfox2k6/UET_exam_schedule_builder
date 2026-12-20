@@ -15,6 +15,7 @@
 
 #include "domain/exam.hpp"
 #include "domain/room.hpp"
+#include "domain/types.hpp"
 #include "utils/csr_matrix.hpp"
 #include "utils/exception.hpp"
 #include "utils/jagged_array.hpp"
@@ -27,7 +28,7 @@ namespace cetp {
 namespace {
 
 auto validate_input(const Vector<Exam>& exams, const Vector<Room>& rooms)
-    -> std::unordered_map<std::string_view, int> {
+    -> std::unordered_map<std::string_view, RoomId> {
   if (exams.empty()) {
     throw invalid_argument("ProblemData: exams must not be empty");
   }
@@ -37,9 +38,9 @@ auto validate_input(const Vector<Exam>& exams, const Vector<Room>& rooms)
 
   const int num_rooms = rooms.size();
 
-  std::unordered_map<std::string_view, int> room_ids;
+  std::unordered_map<std::string_view, RoomId> room_ids;
   room_ids.reserve(size_t(num_rooms));
-  for (int room_id = 0; room_id < num_rooms; ++room_id) {
+  for (RoomId room_id = 0; room_id < num_rooms; ++room_id) {
     const std::string_view code = rooms[room_id].code();
     if (!room_ids.emplace(code, room_id).second) {
       throw invalid_argument("Duplicate room code '{}'", code);
@@ -105,27 +106,25 @@ void populate_students(ProblemData& data, const Vector<Exam>& exams) {
   all_enrollments.reserve(data.num_enrollments);
   for (const Exam& exam : exams) {
     for (const ExamSection& section : exam.sections()) {
-      for (std::string_view student : section.students()) {
-        all_enrollments.push_back(student);
-      }
+      all_enrollments.append_range(section.students());
     }
   }
   data.student_codes = deduplicate_strings(all_enrollments);
   data.num_students = data.student_codes.size();
 }
 
-auto populate_sections(ProblemData& data, const Vector<Exam>& exams) -> JaggedArray<int> {
+auto populate_sections(ProblemData& data, const Vector<Exam>& exams) -> JaggedArray<StudentId> {
   data.exam_section_offsets.reserve(data.num_exams + 1);
   data.section_to_exam.reserve(data.num_sections);
   data.section_codes.reserve(data.num_sections);
   data.section_student_counts.reserve(data.num_sections);
   data.section_single_room.reserve(data.num_sections);
 
-  JaggedArray<int> section_students;
+  JaggedArray<StudentId> section_students;
   section_students.reserve_num_rows(data.num_sections);
   section_students.reserve_num_elements(data.num_enrollments);
 
-  int exam_index = 0;
+  ExamId exam_index = 0;
   for (const Exam& exam : exams) {
     data.exam_section_offsets.push_back(data.section_to_exam.size());
     for (const ExamSection& section : exam.sections()) {
@@ -144,22 +143,22 @@ auto populate_sections(ProblemData& data, const Vector<Exam>& exams) -> JaggedAr
   return section_students;
 }
 
-auto build_exams_by_student(const ProblemData& data, const JaggedArray<int>& section_students)
-    -> JaggedArray<int> {
+auto build_exams_by_student(const ProblemData& data, const JaggedArray<StudentId>& section_students)
+    -> JaggedArray<ExamId> {
   Vector<int> offsets(data.num_students + 1, 0);
-  for (int section : data.sections()) {
-    for (int student : section_students[section]) {
+  for (SectionId section : data.sections()) {
+    for (StudentId student : section_students[section]) {
       ++offsets[student + 1];
     }
   }
-  for (int student : data.students()) {
+  for (StudentId student : data.students()) {
     offsets[student + 1] += offsets[student];
   }
-  Vector<int> values(data.num_enrollments);
+  Vector<ExamId> values(data.num_enrollments);
   Vector<int> cursor = offsets;
-  for (int exam : data.exams()) {
-    for (int section : data.sections_of_exam(exam)) {
-      for (int student : section_students[section]) {
+  for (ExamId exam : data.exams()) {
+    for (SectionId section : data.sections_of_exam(exam)) {
+      for (StudentId student : section_students[section]) {
         values[cursor[student]++] = exam;
       }
     }
@@ -167,16 +166,16 @@ auto build_exams_by_student(const ProblemData& data, const JaggedArray<int>& sec
   return {std::move(values), std::move(offsets)};
 }
 
-void populate_conflicts(ProblemData& data, const JaggedArray<int>& section_students) {
-  const JaggedArray<int> exams_by_student = build_exams_by_student(data, section_students);
+void populate_conflicts(ProblemData& data, const JaggedArray<StudentId>& section_students) {
+  const JaggedArray<ExamId> exams_by_student = build_exams_by_student(data, section_students);
 
   data.conflicts_matrix = Matrix<int>(data.num_exams, data.num_exams, 0);
-  for (int student : data.students()) {
+  for (StudentId student : data.students()) {
     const auto exams = exams_by_student[student];
-    for (int i = 0; i < exams.size(); ++i) {
-      for (int j = i + 1; j < exams.size(); ++j) {
-        ++data.conflicts_matrix[exams[i], exams[j]];
-        ++data.conflicts_matrix[exams[j], exams[i]];
+    for (int first_index = 0; first_index < exams.size(); ++first_index) {
+      for (int second_index = first_index + 1; second_index < exams.size(); ++second_index) {
+        ++data.conflicts_matrix[exams[first_index], exams[second_index]];
+        ++data.conflicts_matrix[exams[second_index], exams[first_index]];
       }
     }
   }
@@ -184,7 +183,7 @@ void populate_conflicts(ProblemData& data, const JaggedArray<int>& section_stude
   data.conflicts_csr = CsrMatrix<int>(data.conflicts_matrix);
 
   data.weighted_conflict_degrees.reserve(data.num_exams);
-  for (int exam : data.exams()) {
+  for (ExamId exam : data.exams()) {
     const auto row = data.conflicts_csr[exam].values;
     const int count = std::accumulate(row.begin(), row.end(), 0);
     data.weighted_conflict_degrees.push_back(count);
@@ -222,12 +221,10 @@ void populate_timestamps(ProblemData& data, const Vector<Exam>& exams) {
   for (const Exam& exam : exams) {
     count += exam.feasible_timestamps().size();
   }
-  Vector<int64_t> timestamps;
+  Vector<Timestamp> timestamps;
   timestamps.reserve(count);
   for (const Exam& exam : exams) {
-    for (int64_t timestamp : exam.feasible_timestamps()) {
-      timestamps.push_back(timestamp);
-    }
+    timestamps.append_range(exam.feasible_timestamps());
   }
   std::ranges::sort(timestamps);
   const auto [first, last] = std::ranges::unique(timestamps);
@@ -245,7 +242,7 @@ void populate_feasible_slots(ProblemData& data, const Vector<Exam>& exams) {
   data.feasible_slots_by_exam.reserve_num_rows(data.num_exams);
   data.feasible_slots_by_exam.reserve_num_elements(total_num_feasible_slots);
   for (const Exam& exam : exams) {
-    for (int64_t timestamp : exam.feasible_timestamps()) {
+    for (Timestamp timestamp : exam.feasible_timestamps()) {
       data.feasible_slots_by_exam.append(find_sorted_index(data.slot_timestamps, timestamp));
     }
     data.feasible_slots_by_exam.finish_row();
@@ -258,38 +255,38 @@ struct SectionBounds {
 };
 
 struct SectionRoomScratch {
-  Vector<int> section_rooms;
-  Vector<int> pruned_rooms;
+  Vector<RoomId> section_rooms;
+  Vector<RoomId> pruned_rooms;
   Vector<int> campus_capacities;
 };
 
 struct SectionDemands {
   Vector<int> seat_demands;
-  Vector<int> restricted_sections;
+  Vector<SectionId> restricted_sections;
 };
 
 struct SectionPoolInfo {
-  Vector<int> pool_ids;
+  Vector<PoolId> pool_ids;
   Vector<int> seat_demands;
-  JaggedArray<int> superset_pools;
+  JaggedArray<PoolId> superset_pools;
 };
 
 auto bound_single_room_section(const ProblemData& data, SectionRoomScratch& scratch)
     -> SectionBounds {
   int min_capacity = INT_MAX;
-  for (int room : scratch.section_rooms) {
+  for (RoomId room : scratch.section_rooms) {
     const int capacity = data.room_capacities[room];
     assert(capacity > 0);
     min_capacity = std::min(min_capacity, capacity);
   }
-  scratch.pruned_rooms.assign(scratch.section_rooms.begin(), scratch.section_rooms.end());
+  scratch.pruned_rooms.assign_range(scratch.section_rooms);
   std::ranges::sort(scratch.pruned_rooms);
   return {.min_rooms = 1, .seat_demand = min_capacity};
 }
 
 auto prune_and_bound_section_rooms(
     const ProblemData& data,
-    int section,
+    SectionId section,
     SectionRoomScratch& scratch
 ) -> SectionBounds {
   assert(!scratch.section_rooms.empty());
@@ -299,10 +296,10 @@ auto prune_and_bound_section_rooms(
     return bound_single_room_section(data, scratch);
   }
 
-  std::ranges::sort(scratch.section_rooms, [&data](int left_room, int right_room) -> bool {
-    const int left_campus = data.room_location_ids[left_room];
-    const int right_campus = data.room_location_ids[right_room];
-    return left_campus != right_campus ? left_campus < right_campus : left_room < right_room;
+  std::ranges::sort(scratch.section_rooms, [&data](RoomId left_room, RoomId right_room) -> bool {
+    const CampusId left_campus = data.room_location_ids[left_room];
+    const CampusId right_campus = data.room_location_ids[right_room];
+    return (left_campus != right_campus) ? (left_campus < right_campus) : (left_room < right_room);
   });
 
   const int students = data.section_student_counts[section];
@@ -311,7 +308,7 @@ auto prune_and_bound_section_rooms(
 
   int campus_begin = 0;
   while (campus_begin < scratch.section_rooms.size()) {
-    const int campus = data.room_location_ids[scratch.section_rooms[campus_begin]];
+    const CampusId campus = data.room_location_ids[scratch.section_rooms[campus_begin]];
     int campus_end = campus_begin + 1;
     while (campus_end < scratch.section_rooms.size()
            && data.room_location_ids[scratch.section_rooms[campus_end]] == campus) {
@@ -344,7 +341,7 @@ auto prune_and_bound_section_rooms(
   }
 
   if (scratch.pruned_rooms.empty()) {
-    const int exam = data.section_to_exam[section];
+    const ExamId exam = data.section_to_exam[section];
     throw invalid_argument(
         "Exam '{}', section '{}': no single campus can accommodate {} students",
         data.exam_codes[exam],
@@ -360,7 +357,7 @@ auto prune_and_bound_section_rooms(
 auto populate_feasible_rooms_and_demands(
     ProblemData& data,
     const Vector<Exam>& exams,
-    const std::unordered_map<std::string_view, int>& room_ids
+    const std::unordered_map<std::string_view, RoomId>& room_ids
 ) -> SectionDemands {
   int total_num_feasible_rooms = 0;
   for (const Exam& exam : exams) {
@@ -373,12 +370,12 @@ auto populate_feasible_rooms_and_demands(
   data.section_min_rooms.resize(data.num_sections);
 
   Vector<int> section_seat_demands(data.num_sections, 0);
-  Vector<int> restricted_sections;
+  Vector<SectionId> restricted_sections;
   restricted_sections.reserve(data.num_sections);
 
   SectionRoomScratch scratch;
 
-  int section_index = 0;
+  SectionId section_index = 0;
   for (const Exam& exam : exams) {
     for (const ExamSection& section : exam.sections()) {
       scratch.section_rooms.clear();
@@ -407,19 +404,21 @@ auto populate_feasible_rooms_and_demands(
   };
 }
 
-auto build_superset_pools(const ProblemData& data, const Vector<int>& pool_representative_sections)
-    -> JaggedArray<int> {
+auto build_superset_pools(
+    const ProblemData& data,
+    const Vector<SectionId>& pool_representative_sections
+) -> JaggedArray<PoolId> {
   // Propagate each restricted pool's demand to every restricted superset pool containing it,
   // enforcing Hall-type necessary capacity bounds across nested room pools (e.g., computer labs
   // inside a campus room pool).
-  JaggedArray<int> superset_pools;
+  JaggedArray<PoolId> superset_pools;
   superset_pools.reserve_num_rows(data.num_room_pools);
   superset_pools.reserve_num_elements(data.num_room_pools - 1);
   superset_pools.finish_row();
 
-  for (int pool = 1; pool < data.num_room_pools; ++pool) {
+  for (PoolId pool = FIRST_RESTRICTED_POOL; pool < data.num_room_pools; ++pool) {
     const auto subset_rooms = data.feasible_rooms_by_section[pool_representative_sections[pool]];
-    for (int candidate = 1; candidate < data.num_room_pools; ++candidate) {
+    for (PoolId candidate = FIRST_RESTRICTED_POOL; candidate < data.num_room_pools; ++candidate) {
       if (candidate == pool) {
         superset_pools.append(candidate);
         continue;
@@ -438,24 +437,27 @@ auto build_superset_pools(const ProblemData& data, const Vector<int>& pool_repre
 
 auto populate_section_pools(ProblemData& data, SectionDemands section_demands) -> SectionPoolInfo {
   auto& [section_seat_demands, restricted_sections] = section_demands;
-  Vector<int> section_pool_ids(data.num_sections, 0);
+  Vector<PoolId> section_pool_ids(data.num_sections, GLOBAL_POOL);
   data.pool_limits.push_back({.seats = data.total_room_capacity, .rooms = data.num_rooms});
 
-  std::ranges::sort(restricted_sections, [&data](int left_section, int right_section) -> bool {
-    const auto left_rooms = data.feasible_rooms_by_section[left_section];
-    const auto right_rooms = data.feasible_rooms_by_section[right_section];
-    return std::ranges::lexicographical_compare(left_rooms, right_rooms);
-  });
+  std::ranges::sort(
+      restricted_sections, [&data](SectionId left_section, SectionId right_section) -> bool {
+        return std::ranges::lexicographical_compare(
+            data.feasible_rooms_by_section[left_section],
+            data.feasible_rooms_by_section[right_section]
+        );
+      }
+  );
 
-  Vector<int> pool_representative_sections = {-1};
-  int current_pool = 0;
-  Span<const int> previous_rooms;
-  for (int section : restricted_sections) {
+  Vector<SectionId> pool_representative_sections = {INVALID_SECTION};
+  PoolId current_pool = GLOBAL_POOL;
+  Span<const RoomId> previous_rooms;
+  for (SectionId section : restricted_sections) {
     const auto rooms = data.feasible_rooms_by_section[section];
     if (previous_rooms.empty() || !std::ranges::equal(rooms, previous_rooms)) {
       ++current_pool;
       int64_t pool_capacity = 0;
-      for (int room : rooms) {
+      for (RoomId room : rooms) {
         pool_capacity += int64_t(data.room_capacities[room]);
       }
       data.pool_limits.push_back({.seats = pool_capacity, .rooms = rooms.size()});
@@ -478,19 +480,19 @@ void populate_exam_pool_demands(ProblemData& data, const SectionPoolInfo& sectio
   Vector<PoolDemand> restricted_demands;
   Vector<PoolDemand> merged_demands;
 
-  for (int exam : data.exams()) {
+  for (ExamId exam : data.exams()) {
     int exam_seat_demand = 0;
     int min_rooms = 0;
     restricted_demands.clear();
-    for (int section : data.sections_of_exam(exam)) {
+    for (SectionId section : data.sections_of_exam(exam)) {
       const int seat_demand = section_pools.seat_demands[section];
       exam_seat_demand += seat_demand;
       min_rooms += data.section_min_rooms[section];
-      const int pool = section_pools.pool_ids[section];
-      if (pool == 0) {
+      const PoolId pool = section_pools.pool_ids[section];
+      if (pool == GLOBAL_POOL) {
         continue;
       }
-      for (int target_pool : section_pools.superset_pools[pool]) {
+      for (PoolId target_pool : section_pools.superset_pools[pool]) {
         restricted_demands.push_back({
             .pool = target_pool,
             .load = {.students = seat_demand, .min_rooms = data.section_min_rooms[section]},
@@ -501,7 +503,7 @@ void populate_exam_pool_demands(ProblemData& data, const SectionPoolInfo& sectio
     std::ranges::sort(restricted_demands, {}, &PoolDemand::pool);
     merged_demands.clear();
     merged_demands.push_back({
-        .pool = 0,
+        .pool = GLOBAL_POOL,
         .load = {.students = exam_seat_demand, .min_rooms = min_rooms},
     });
     for (const PoolDemand& demand : restricted_demands) {
@@ -526,7 +528,7 @@ ProblemData::ProblemData(const Vector<Exam>& exams, const Vector<Room>& rooms) {
   const auto room_ids = validate_input(exams, rooms);
   populate_exams(*this, exams);
   populate_students(*this, exams);
-  const JaggedArray<int> section_students = populate_sections(*this, exams);
+  const JaggedArray<StudentId> section_students = populate_sections(*this, exams);
   populate_conflicts(*this, section_students);
   populate_rooms(*this, rooms);
   populate_timestamps(*this, exams);
@@ -535,11 +537,10 @@ ProblemData::ProblemData(const Vector<Exam>& exams, const Vector<Room>& rooms) {
   populate_capacity_pools(*this, std::move(section_demands));
 }
 
-auto ProblemData::sections_of_exam(int exam) const noexcept -> std::ranges::iota_view<int, int> {
+auto ProblemData::sections_of_exam(ExamId exam) const noexcept
+    -> std::ranges::iota_view<SectionId, SectionId> {
   assert(exam >= 0 && exam < num_exams);
-  const int begin = exam_section_offsets[exam];
-  const int end = exam_section_offsets[exam + 1];
-  return std::views::iota(begin, end);
+  return std::views::iota(exam_section_offsets[exam], exam_section_offsets[exam + 1]);
 }
 
 }  // namespace cetp

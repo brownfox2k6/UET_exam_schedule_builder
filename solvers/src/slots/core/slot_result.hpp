@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 
+#include "domain/types.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp::slots {
@@ -16,16 +17,14 @@ struct ProgressPoint {
   friend auto operator==(const ProgressPoint&, const ProgressPoint&) noexcept -> bool = default;
 };
 
-/**
- * Reports `(iteration, elapsed_seconds, best_penalty)`.
- * Returning `false` requests early cancellation.
- */
-using SlotProgressCallback = std::function<bool(int64_t, double, double)>;
+/** Progress callback; returning `false` requests early cancellation. */
+using SlotProgressCallback =
+    std::function<bool(int64_t iteration, double elapsed_seconds, double best_penalty)>;
 
 /** Output and benchmark telemetry of a slot-scheduling search or local-search run. */
 struct SlotResult {
   // NOLINTBEGIN(*-non-private-*)
-  Vector<int> schedule;
+  Schedule schedule;
   double penalty = INFINITY;
   double proximity_penalty = INFINITY;
   double high_load_penalty = INFINITY;

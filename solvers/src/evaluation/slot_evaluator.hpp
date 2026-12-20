@@ -3,11 +3,11 @@
 #include <cstdint>
 
 #include "domain/problem_data.hpp"
+#include "domain/types.hpp"
 #include "evaluation/params.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/matrix.hpp"
 #include "utils/span.hpp"
-#include "utils/vector.hpp"
 
 namespace cetp::evaluation {
 
@@ -30,13 +30,13 @@ struct PenaltyBreakdown {
 
 /** Read-only view of an active Stage-1 schedule paired with its precomputed slot loads. */
 struct SlotScheduleView {
-  Span<const int> schedule;
+  ScheduleView schedule;
   const Matrix<SlotLoad>* slot_loads = nullptr;
 };
 
 /** Net `SlotLoad` change applied to the destination slot (and negated on the source slot). */
 struct PoolLoadDelta {
-  int pool = -1;
+  PoolId pool = INVALID_POOL;
   SlotLoad delta;
 };
 
@@ -45,8 +45,8 @@ struct PoolLoadDelta {
  * `SlotEvaluator::delta_symmetric_reassignments`.
  */
 struct SymmetricReassignment {
-  Span<const int> exams;
-  Span<const int> new_slots;
+  Span<const ExamId> exams;
+  Span<const SlotId> new_slots;
   Span<const uint8_t> in_subset;
   Span<const PoolLoadDelta> pool_deltas;
 };
@@ -66,12 +66,12 @@ public:
   [[nodiscard]] auto problem() const noexcept -> const ProblemData& { return *problem_; }
 
   /** Returns precomputed proximity decay penalties from `slot` to every slot. */
-  [[nodiscard]] auto proximity_penalty_row(int slot) const -> Span<const double> {
+  [[nodiscard]] auto proximity_penalty_row(SlotId slot) const -> Span<const double> {
     return proximity_penalties_.row(slot);
   }
 
   /** Returns static conflict weights aligned with `problem().conflicts_csr[exam]`. */
-  [[nodiscard]] auto conflict_weights(int exam) const -> Span<const double> {
+  [[nodiscard]] auto conflict_weights(ExamId exam) const -> Span<const double> {
     return conflict_weights_[exam];
   }
 
@@ -88,14 +88,19 @@ public:
   [[nodiscard]] auto evaluate_schedule(SlotScheduleView state) const -> double;
 
   /** Computes the total Stage-1 penalty change of assigning or moving `exam` to `new_slot`. */
-  [[nodiscard]] auto delta_move(SlotScheduleView state, int exam, int new_slot) const -> double;
-
-  /** Computes the soft high-load penalty change of assigning or moving `exam` to `new_slot`. */
-  [[nodiscard]] auto delta_high_load_move(SlotScheduleView state, int exam, int new_slot) const
+  [[nodiscard]] auto delta_move(SlotScheduleView state, ExamId exam, SlotId new_slot) const
       -> double;
 
+  /** Computes the soft high-load penalty change of assigning or moving `exam` to `new_slot`. */
+  [[nodiscard]] auto delta_high_load_move(
+      SlotScheduleView state,
+      ExamId exam,
+      SlotId new_slot
+  ) const -> double;
+
   /** Computes the total Stage-1 penalty change of swapping the slots of `exam_1` and `exam_2`. */
-  [[nodiscard]] auto delta_swap(SlotScheduleView state, int exam_1, int exam_2) const -> double;
+  [[nodiscard]] auto delta_swap(SlotScheduleView state, ExamId exam_1, ExamId exam_2) const
+      -> double;
 
   /**
    * Computes the total Stage-1 penalty change of a two-slot symmetric reassignment (such as a
@@ -109,37 +114,40 @@ public:
 private:
   friend auto diagnose_schedule(
       const ProblemData& problem,
-      const Vector<int>& schedule,
+      const Schedule& schedule,
       const Params& params
   ) -> ScheduleDiagnostics;
 
   struct SingleMoveQuery {
-    int exam = -1;
-    int new_slot = -1;
-    int ignore_exam = -1;
+    ExamId exam = INVALID_EXAM;
+    SlotId new_slot = UNASSIGNED_SLOT;
+    ExamId ignore_exam = INVALID_EXAM;
   };
 
   [[nodiscard]] auto has_high_load_penalty() const noexcept -> bool {
     return high_load_penalty_weight_ > 0.0;
   }
 
-  [[nodiscard]] auto pool_load_penalty(int pool, SlotLoad load) const noexcept -> double;
+  [[nodiscard]] auto pool_load_penalty(PoolId pool, SlotLoad load) const noexcept -> double;
 
   [[nodiscard]] auto pool_load_delta(
       const Matrix<SlotLoad>& slot_loads,
-      int slot,
-      int pool,
+      SlotId slot,
+      PoolId pool,
       SlotLoad delta
   ) const noexcept -> double;
 
-  [[nodiscard]] auto evaluate_proximity_penalty(Span<const int> schedule) const -> double;
+  [[nodiscard]] auto evaluate_proximity_penalty(ScheduleView schedule) const -> double;
 
   [[nodiscard]] auto evaluate_high_load_penalty(const Matrix<SlotLoad>& slot_loads) const -> double;
 
-  [[nodiscard]] auto delta_single(Span<const int> schedule, SingleMoveQuery query) const -> double;
+  [[nodiscard]] auto delta_single(ScheduleView schedule, SingleMoveQuery query) const -> double;
 
-  [[nodiscard]] auto delta_swap_high_load(SlotScheduleView state, int exam_1, int exam_2) const
-      -> double;
+  [[nodiscard]] auto delta_swap_high_load(
+      SlotScheduleView state,
+      ExamId exam_1,
+      ExamId exam_2
+  ) const -> double;
 
   [[nodiscard]] auto delta_symmetric_high_load(
       SlotScheduleView state,
@@ -186,14 +194,14 @@ struct ScheduleDiagnostics {
  */
 [[nodiscard]] auto diagnose_schedule(
     const ProblemData& problem,
-    const Vector<int>& schedule,
+    const Schedule& schedule,
     const Params& params
 ) -> ScheduleDiagnostics;
 
 /** Validates `schedule` against Stage-1 rules and returns its exact Stage-1 penalty. */
 [[nodiscard]] auto evaluate_schedule(
     const ProblemData& problem,
-    const Vector<int>& schedule,
+    const Schedule& schedule,
     const Params& params
 ) -> double;
 

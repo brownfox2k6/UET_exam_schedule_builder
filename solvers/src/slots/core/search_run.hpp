@@ -1,12 +1,14 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <optional>
 #include <utility>
 
+#include "domain/types.hpp"
 #include "evaluation/slot_evaluator.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/slot_result.hpp"
@@ -51,15 +53,15 @@ public:
         callback_(&callback),
         polling_(polling) {
     assert(polling_.clock_check_mask >= 0);
-    assert((polling_.clock_check_mask & (polling_.clock_check_mask + 1)) == 0);
+    assert(std::has_single_bit(unsigned(polling_.clock_check_mask) + 1U));
     assert(polling_.callback_poll_mask >= 0);
-    assert((polling_.callback_poll_mask & (polling_.callback_poll_mask + 1)) == 0);
+    assert(std::has_single_bit(unsigned(polling_.callback_poll_mask) + 1U));
   }
 
   SearchRun(const SearchBudget&, const SlotProgressCallback&&, PollingOptions = {}) = delete;
 
   [[nodiscard]] auto clock() const noexcept -> const SearchClock& { return clock_; }
-  [[nodiscard]] auto best_schedule() const noexcept -> const Vector<int>& { return best_schedule_; }
+  [[nodiscard]] auto best_schedule() const noexcept -> const Schedule& { return best_schedule_; }
   [[nodiscard]] auto best_penalty() const noexcept -> double { return best_penalty_; }
   [[nodiscard]] auto has_incumbent() const noexcept -> bool { return !std::isinf(best_penalty_); }
   [[nodiscard]] auto iterations() const noexcept -> int64_t { return iterations_; }
@@ -114,12 +116,7 @@ public:
    * already synchronized by `SlotState::load`.
    */
   void record_initial(const SlotState& state) {
-    const evaluation::PenaltyBreakdown breakdown = state.exact_penalty_breakdown();
-    best_schedule_ = state.assigned_slots();
-    best_penalty_ = breakdown.total();
-    best_proximity_penalty_ = breakdown.proximity_penalty;
-    best_high_load_penalty_ = breakdown.high_load_penalty;
-    history_.push_back({.elapsed_seconds = clock_.elapsed_seconds(), .penalty = best_penalty_});
+    set_incumbent(state, state.exact_penalty_breakdown());
   }
 
   /**
@@ -133,15 +130,10 @@ public:
       return false;
     }
     const evaluation::PenaltyBreakdown breakdown = state.recompute_exact_penalty_breakdown();
-    const double exact_penalty = breakdown.total();
-    if (!is_first_incumbent && exact_penalty >= best_penalty_ - tolerance) {
+    if (!is_first_incumbent && breakdown.total() >= best_penalty_ - tolerance) {
       return false;
     }
-    best_schedule_ = state.assigned_slots();
-    best_penalty_ = exact_penalty;
-    best_proximity_penalty_ = breakdown.proximity_penalty;
-    best_high_load_penalty_ = breakdown.high_load_penalty;
-    history_.push_back({.elapsed_seconds = clock_.elapsed_seconds(), .penalty = best_penalty_});
+    set_incumbent(state, breakdown);
     return true;
   }
 
@@ -176,11 +168,19 @@ public:
   }
 
 private:
+  void set_incumbent(const SlotState& state, evaluation::PenaltyBreakdown breakdown) {
+    best_schedule_ = state.assigned_slots();
+    best_penalty_ = breakdown.total();
+    best_proximity_penalty_ = breakdown.proximity_penalty;
+    best_high_load_penalty_ = breakdown.high_load_penalty;
+    history_.push_back({.elapsed_seconds = clock_.elapsed_seconds(), .penalty = best_penalty_});
+  }
+
   SearchClock clock_;
   const SlotProgressCallback* callback_ = nullptr;
   PollingOptions polling_;
 
-  Vector<int> best_schedule_;
+  Schedule best_schedule_;
   double best_penalty_ = INFINITY;
   double best_proximity_penalty_ = INFINITY;
   double best_high_load_penalty_ = INFINITY;

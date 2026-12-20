@@ -7,6 +7,7 @@
 
 #include "domain/exam.hpp"
 #include "domain/room.hpp"
+#include "domain/types.hpp"
 #include "utils/csr_matrix.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/matrix.hpp"
@@ -63,9 +64,9 @@ struct CapacityLimit {
   }
 };
 
-/** Demand placed by an exam on one room pool (`pool == 0` is always the global pool). */
+/** Demand placed by an exam on one room pool (`pool == GLOBAL_POOL` is the global pool). */
 struct PoolDemand {
-  int pool = 0;
+  PoolId pool = GLOBAL_POOL;
   SlotLoad load;
 };
 
@@ -97,7 +98,7 @@ struct ProblemData {
   // `exam_section_offsets[i]` tells the first section index of exam `i`.
   // It has size `num_exams + 1` with `exam_section_offsets[num_exams] = num_sections`
   Vector<int> exam_section_offsets;
-  Vector<int> section_to_exam;
+  Vector<ExamId> section_to_exam;
 
   // --- Exams metadata ---
   Vector<std::string> exam_codes;
@@ -110,13 +111,13 @@ struct ProblemData {
   Vector<bool> section_single_room;
 
   // --- Time slots metadata ---
-  Vector<int64_t> slot_timestamps;
+  Vector<Timestamp> slot_timestamps;
 
   // --- Rooms metadata ---
   Vector<std::string> room_codes;
   Vector<int> room_capacities;
   Vector<std::string> location_names;
-  Vector<int> room_location_ids;
+  Vector<CampusId> room_location_ids;
 
   // --- Stage-1 capacity pools (pool 0 = global, pools 1+ = restricted room subsets) ---
   Vector<CapacityLimit> pool_limits;
@@ -144,31 +145,35 @@ struct ProblemData {
 
   // --- Initial exam feasibility constraints ---
 
-  // `feasible_slots_by_exam[i]` contains slots IDs eligible for exam `i`
-  JaggedArray<int> feasible_slots_by_exam;
+  // `feasible_slots_by_exam[i]` contains slot IDs eligible for exam `i`.
+  JaggedArray<SlotId> feasible_slots_by_exam;
 
   // `feasible_rooms_by_section[i]` contains room IDs eligible for section `i`.
-  JaggedArray<int> feasible_rooms_by_section;
+  JaggedArray<RoomId> feasible_rooms_by_section;
 
   // NOLINTEND(*-non-private-member-*)
 
   ProblemData(const Vector<Exam>& exams, const Vector<Room>& rooms);
 
-  [[nodiscard]] auto exams() const noexcept -> std::ranges::iota_view<int, int> {
+  [[nodiscard]] auto exams() const noexcept -> std::ranges::iota_view<ExamId, ExamId> {
     return std::views::iota(0, num_exams);
   }
-  [[nodiscard]] auto sections() const noexcept -> std::ranges::iota_view<int, int> {
+  [[nodiscard]] auto sections() const noexcept -> std::ranges::iota_view<SectionId, SectionId> {
     return std::views::iota(0, num_sections);
   }
-  [[nodiscard]] auto students() const noexcept -> std::ranges::iota_view<int, int> {
+  [[nodiscard]] auto students() const noexcept -> std::ranges::iota_view<StudentId, StudentId> {
     return std::views::iota(0, num_students);
   }
-  [[nodiscard]] auto slots() const noexcept -> std::ranges::iota_view<int, int> {
+  [[nodiscard]] auto slots() const noexcept -> std::ranges::iota_view<SlotId, SlotId> {
     return std::views::iota(0, num_slots);
   }
+  [[nodiscard]] auto room_pools() const noexcept -> std::ranges::iota_view<PoolId, PoolId> {
+    return std::views::iota(0, num_room_pools);
+  }
 
-  // Returns section indices belonging to the given `exam`
-  [[nodiscard]] auto sections_of_exam(int exam) const noexcept -> std::ranges::iota_view<int, int>;
+  // Returns section indices belonging to the given `exam`.
+  [[nodiscard]] auto sections_of_exam(ExamId exam) const noexcept
+      -> std::ranges::iota_view<SectionId, SectionId>;
 };  // struct ProblemData
 
 /**
@@ -177,19 +182,23 @@ struct ProblemData {
  * `false`.
  */
 template <typename Callback>
-auto for_each_swap_pool_delta(const ProblemData& problem, int exam_1, int exam_2, Callback callback)
-    -> bool {
+auto for_each_swap_pool_delta(
+    const ProblemData& problem,
+    ExamId exam_1,
+    ExamId exam_2,
+    Callback callback
+) -> bool {
   const Span<const PoolDemand> demands_1 = problem.exam_pool_demands[exam_1];
   const Span<const PoolDemand> demands_2 = problem.exam_pool_demands[exam_2];
   int index_1 = 0;
   int index_2 = 0;
 
   while (index_1 < demands_1.size() || index_2 < demands_2.size()) {
-    const int pool_1 =
+    const PoolId pool_1 =
         index_1 < demands_1.size() ? demands_1[index_1].pool : problem.num_room_pools;
-    const int pool_2 =
+    const PoolId pool_2 =
         index_2 < demands_2.size() ? demands_2[index_2].pool : problem.num_room_pools;
-    const int pool = std::min(pool_1, pool_2);
+    const PoolId pool = std::min(pool_1, pool_2);
     const SlotLoad outgoing_load = pool_1 == pool ? demands_1[index_1++].load : SlotLoad{};
     const SlotLoad incoming_load = pool_2 == pool ? demands_2[index_2++].load : SlotLoad{};
     if (!callback(pool, incoming_load - outgoing_load)) {

@@ -5,6 +5,7 @@
 #include <random>
 
 #include "domain/problem_data.hpp"
+#include "domain/types.hpp"
 #include "evaluation/slot_evaluator.hpp"
 #include "slots/core/move_probabilities.hpp"
 #include "slots/core/slot_state.hpp"
@@ -47,13 +48,13 @@ private:
       -> std::optional<NeighborhoodMove>;
   [[nodiscard]] auto sample_kempe_move(const SlotState& state, std::mt19937& random_engine)
       -> std::optional<NeighborhoodMove>;
-  [[nodiscard]] auto build_kempe_chain(const SlotState& state, int seed_exam, int target_slot)
+  [[nodiscard]] auto build_kempe_chain(const SlotState& state, ExamId seed_exam, SlotId target_slot)
       -> bool;
 
   Vector<ExamTransition> transitions_;
   Vector<uint8_t> in_chain_;
-  Vector<int> kempe_exams_;
-  Vector<int> kempe_destination_slots_;
+  Vector<ExamId> kempe_exams_;
+  Vector<SlotId> kempe_destination_slots_;
   Vector<int> pool_delta_index_;
   Vector<evaluation::PoolLoadDelta> touched_pool_deltas_;
 };

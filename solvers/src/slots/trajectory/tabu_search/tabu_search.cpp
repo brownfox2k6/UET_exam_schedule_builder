@@ -8,6 +8,7 @@
 #include <random>
 
 #include "domain/problem_data.hpp"
+#include "domain/types.hpp"
 #include "evaluation/params.hpp"
 #include "slots/core/neighborhood.hpp"
 #include "slots/core/search_budget.hpp"
@@ -27,8 +28,8 @@ constexpr int CALLBACK_POLL_MASK = 63;
 constexpr int MAX_SAMPLE_ATTEMPT_MULTIPLIER = 4;
 
 struct TabuAssignment {
-  int exam = -1;
-  int slot = -1;
+  ExamId exam = INVALID_EXAM;
+  SlotId slot = UNASSIGNED_SLOT;
 };
 
 [[nodiscard]] auto saturating_multiply(int value, int multiplier) noexcept -> int {
@@ -67,7 +68,7 @@ public:
 private:
   void assign(const NeighborhoodMove& candidate) {
     delta_ = candidate.delta;
-    transitions_.assign(candidate.transitions.begin(), candidate.transitions.end());
+    transitions_.assign_range(candidate.transitions);
   }
 
   Vector<ExamTransition> transitions_;
@@ -264,7 +265,7 @@ private:
 
 auto improve(
     const ProblemData& problem,
-    const Vector<int>& schedule,
+    const Schedule& schedule,
     Params params,
     evaluation::Params evaluation_params,
     SearchBudget budget,

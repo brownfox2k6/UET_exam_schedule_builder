@@ -5,6 +5,7 @@
 #include <random>
 
 #include "domain/problem_data.hpp"
+#include "domain/types.hpp"
 #include "evaluation/params.hpp"
 #include "slots/core/neighborhood.hpp"
 #include "slots/core/search_budget.hpp"
@@ -13,7 +14,6 @@
 #include "slots/core/slot_state.hpp"
 #include "slots/core/trajectory_runner.hpp"
 #include "slots/trajectory/local_search/params.hpp"
-#include "utils/vector.hpp"
 
 namespace cetp::slots::local_search {
 namespace {
@@ -96,7 +96,7 @@ void run_local_search_loop(
 
 auto improve(
     const ProblemData& problem,
-    const Vector<int>& schedule,
+    const Schedule& schedule,
     Params params,
     evaluation::Params evaluation_params,
     SearchBudget budget,

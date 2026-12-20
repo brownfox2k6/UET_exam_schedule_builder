@@ -14,6 +14,7 @@
 #include "domain/problem_data.hpp"
 #include "domain/room.hpp"
 #include "domain/schedule_validation.hpp"
+#include "domain/types.hpp"
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
 #include "rooms/params.hpp"
@@ -88,7 +89,7 @@ auto status_name(rooms::RoomAssignmentStatus status) noexcept -> const char* {
   case rooms::RoomAssignmentStatus::INFEASIBLE:
     return "INFEASIBLE";
   }
-  return "UNKNOWN";
+  std::unreachable();
 }
 
 auto format_repr(const char* class_name, const nb::dict& fields) -> std::string {
@@ -170,7 +171,8 @@ auto room_assignment_fields(const rooms::RoomAssignment& self, bool json_safe) -
       json_safe ? finite_or_none(self.max_slot_relative_gap) : nb::cast(self.max_slot_relative_gap);
   if (json_safe) {
     nb::list rooms_by_section;
-    for (int section_index = 0; section_index < self.rooms_by_section.num_rows(); ++section_index) {
+    for (cetp::SectionId section_index = 0; section_index < self.rooms_by_section.num_rows();
+         ++section_index) {
       rooms_by_section.append(nb::cast(self.rooms_by_section[section_index]));
     }
     fields["rooms_by_section"] = std::move(rooms_by_section);
@@ -313,7 +315,7 @@ void bind_slot_improver(
 ) {
   auto wrapped = [improve_function](
                      const cetp::ProblemData& problem,
-                     const Vector<int>& schedule,
+                     const cetp::Schedule& schedule,
                      Params params,
                      evaluation::Params evaluation_params,
                      slots::SearchBudget budget,
@@ -418,7 +420,7 @@ void bind_models(nb::module_& module) {
 
   auto exam = nb::class_<cetp::Exam>(module, "Exam");
   exam.def(
-      nb::init<std::string, int, Vector<cetp::ExamSection>, Vector<int64_t>>(),
+      nb::init<std::string, int, Vector<cetp::ExamSection>, Vector<cetp::Timestamp>>(),
       "code"_a,
       "credits"_a,
       "sections"_a,
@@ -894,7 +896,7 @@ void bind_results(nb::module_& module) {
   auto slot_result = nb::class_<slots::SlotResult>(module, "SlotResult");
   slot_result.def(
       nb::new_(
-          [](Vector<int> schedule,
+          [](cetp::Schedule schedule,
              double penalty,
              double elapsed_seconds,
              int64_t iterations,
@@ -929,7 +931,7 @@ void bind_results(nb::module_& module) {
             };
           }
       ),
-      "schedule"_a = Vector<int>{},
+      "schedule"_a = cetp::Schedule{},
       "penalty"_a = INFINITY,
       "elapsed_seconds"_a = 0.0,
       "iterations"_a = int64_t{0},
@@ -1147,11 +1149,11 @@ void bind_solvers(nb::module_& module) {
   module.def(
       "diagnose_room_assignment",
       [](const cetp::ProblemData& problem,
-         const Vector<int>& schedule,
-         const Vector<Vector<int>>& rooms_by_section) -> rooms::RoomAssignmentDiagnostics {
-        JaggedArray<int> flattened;
+         const cetp::Schedule& schedule,
+         const Vector<Vector<cetp::RoomId>>& rooms_by_section) -> rooms::RoomAssignmentDiagnostics {
+        JaggedArray<cetp::RoomId> flattened;
         flattened.reserve_num_rows(rooms_by_section.size());
-        for (const Vector<int>& row : rooms_by_section) {
+        for (const Vector<cetp::RoomId>& row : rooms_by_section) {
           flattened.append_row(row);
         }
         return rooms::diagnose_room_assignment(problem, schedule, flattened);
@@ -1165,7 +1167,7 @@ void bind_solvers(nb::module_& module) {
   module.def(
       "diagnose_room_assignment",
       [](const cetp::ProblemData& problem,
-         const Vector<int>& schedule,
+         const cetp::Schedule& schedule,
          const rooms::RoomAssignment& room_assignment) -> rooms::RoomAssignmentDiagnostics {
         if (!room_assignment.found()) {
           throw invalid_argument("Cannot diagnose rooms from an unfound RoomAssignment");

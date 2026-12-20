@@ -1,12 +1,12 @@
 #include "domain/exam.hpp"
 
 #include <algorithm>
-#include <cstdint>
 #include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "domain/types.hpp"
 #include "utils/exception.hpp"
 #include "utils/vector.hpp"
 
@@ -56,7 +56,7 @@ auto sort_and_validate_sections(std::string_view exam_code, Vector<ExamSection>&
   student_sections.reserve(student_count);
   for (const ExamSection& section : sections) {
     for (std::string_view student : section.students()) {
-      student_sections.emplace_back(student, section.code());
+      student_sections.push_back({.student = student, .section = section.code()});
     }
   }
   std::ranges::sort(student_sections);
@@ -76,7 +76,7 @@ auto sort_and_validate_sections(std::string_view exam_code, Vector<ExamSection>&
 
 void sort_and_validate_feasible_timestamps(
     std::string_view exam_code,
-    Vector<int64_t>& feasible_timestamps
+    Vector<Timestamp>& feasible_timestamps
 ) {
   if (feasible_timestamps.empty()) {
     throw invalid_argument("Exam '{}': feasible_timestamps must not be empty", exam_code);
@@ -115,7 +115,7 @@ Exam::Exam(
     std::string code,
     int credits,
     Vector<ExamSection> sections,
-    Vector<int64_t> feasible_timestamps
+    Vector<Timestamp> feasible_timestamps
 )
     : code_(std::move(code)),
       credits_(credits),

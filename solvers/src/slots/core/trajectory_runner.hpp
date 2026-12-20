@@ -8,6 +8,7 @@
 
 #include "domain/problem_data.hpp"
 #include "domain/schedule_validation.hpp"
+#include "domain/types.hpp"
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
 #include "slots/core/move_probabilities.hpp"
@@ -17,7 +18,6 @@
 #include "slots/core/slot_result.hpp"
 #include "slots/core/slot_state.hpp"
 #include "utils/random.hpp"
-#include "utils/vector.hpp"
 
 namespace cetp::slots {
 
@@ -55,7 +55,7 @@ template <
     std::invocable<SlotState&, NeighborhoodSampler&, std::mt19937&, SearchRun&> SearchFunction>
 [[nodiscard]] auto run_trajectory_search(
     const ProblemData& problem,
-    const Vector<int>& schedule,
+    const Schedule& schedule,
     const evaluation::Params& evaluation_params,
     const SearchBudget& budget,
     uint64_t base_seed,
@@ -172,7 +172,7 @@ void run_single_sample_loop(
 template <std::invocable<SingleSampleInitialState> PolicyFactory>
 [[nodiscard]] auto run_single_sample_trajectory(
     const ProblemData& problem,
-    const Vector<int>& schedule,
+    const Schedule& schedule,
     const evaluation::Params& evaluation_params,
     const SearchBudget& budget,
     uint64_t base_seed,

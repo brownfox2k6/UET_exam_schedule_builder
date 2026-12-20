@@ -3,8 +3,8 @@
 #include <cstdint>
 
 #include "domain/problem_data.hpp"
+#include "domain/types.hpp"
 #include "utils/jagged_array.hpp"
-#include "utils/span.hpp"
 
 namespace cetp::rooms {
 
@@ -39,8 +39,8 @@ struct RoomAssignmentDiagnostics {
  */
 [[nodiscard]] auto diagnose_room_assignment(
     const ProblemData& problem,
-    Span<const int> schedule,
-    const JaggedArray<int>& rooms_by_section
+    ScheduleView schedule,
+    const JaggedArray<RoomId>& rooms_by_section
 ) -> RoomAssignmentDiagnostics;
 
 }  // namespace cetp::rooms

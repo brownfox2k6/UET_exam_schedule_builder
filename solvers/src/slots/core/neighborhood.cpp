@@ -5,6 +5,7 @@
 #include <random>
 
 #include "domain/problem_data.hpp"
+#include "domain/types.hpp"
 #include "evaluation/slot_evaluator.hpp"
 #include "slots/core/move_probabilities.hpp"
 #include "slots/core/slot_state.hpp"
@@ -14,12 +15,13 @@ namespace cetp::slots {
 namespace {
 
 constexpr int MAX_SWAP_PARTNER_ATTEMPTS = 4;
+constexpr int UNSET_INDEX = -1;
 
 }  // namespace
 
 NeighborhoodSampler::NeighborhoodSampler(const ProblemData& problem)
     : in_chain_(problem.num_exams, 0),
-      pool_delta_index_(problem.num_room_pools, -1) {
+      pool_delta_index_(problem.num_room_pools, UNSET_INDEX) {
   transitions_.reserve(problem.num_exams);
   kempe_exams_.reserve(problem.num_exams);
   kempe_destination_slots_.reserve(problem.num_exams);
@@ -32,11 +34,11 @@ auto NeighborhoodSampler::sample_single_move(const SlotState& state, std::mt1993
   if (num_exams <= 0) {
     return std::nullopt;
   }
-  const int exam = random_int(random_engine, 0, num_exams);
+  const ExamId exam = random_int(random_engine, 0, num_exams);
   if (state.conflict_free_count(exam) <= 1) {
     return std::nullopt;
   }
-  const int new_slot = state.sample_other_conflict_free_slot(exam, random_engine);
+  const SlotId new_slot = state.sample_other_conflict_free_slot(exam, random_engine);
   if (!state.can_fit_capacity(exam, new_slot)) {
     return std::nullopt;
   }
@@ -58,11 +60,11 @@ auto NeighborhoodSampler::sample_swap_move(const SlotState& state, std::mt19937&
   if (num_exams <= 1) {
     return std::nullopt;
   }
-  const int exam_1 = random_int(random_engine, 0, num_exams);
-  const int slot_1 = state.assigned_slot(exam_1);
-  int exam_2 = -1;
+  const ExamId exam_1 = random_int(random_engine, 0, num_exams);
+  const SlotId slot_1 = state.assigned_slot(exam_1);
+  ExamId exam_2 = INVALID_EXAM;
   for (int attempt = 0; attempt < MAX_SWAP_PARTNER_ATTEMPTS; ++attempt) {
-    int candidate = random_int(random_engine, 0, num_exams - 1);
+    ExamId candidate = random_int(random_engine, 0, num_exams - 1);
     if (candidate >= exam_1) {
       ++candidate;
     }
@@ -71,10 +73,10 @@ auto NeighborhoodSampler::sample_swap_move(const SlotState& state, std::mt19937&
       break;
     }
   }
-  if (exam_2 == -1 || !state.can_swap(exam_1, exam_2)) {
+  if (exam_2 == INVALID_EXAM || !state.can_swap(exam_1, exam_2)) {
     return std::nullopt;
   }
-  const int slot_2 = state.assigned_slot(exam_2);
+  const SlotId slot_2 = state.assigned_slot(exam_2);
   transitions_.clear();
   transitions_.push_back({.exam = exam_1, .old_slot = slot_1, .new_slot = slot_2});
   transitions_.push_back({.exam = exam_2, .old_slot = slot_2, .new_slot = slot_1});
@@ -84,10 +86,13 @@ auto NeighborhoodSampler::sample_swap_move(const SlotState& state, std::mt19937&
   };
 }
 
-auto NeighborhoodSampler::build_kempe_chain(const SlotState& state, int seed_exam, int target_slot)
-    -> bool {
+auto NeighborhoodSampler::build_kempe_chain(
+    const SlotState& state,
+    ExamId seed_exam,
+    SlotId target_slot
+) -> bool {
   const ProblemData& problem = state.problem();
-  const int source_slot = state.assigned_slot(seed_exam);
+  const SlotId source_slot = state.assigned_slot(seed_exam);
 
   kempe_exams_.clear();
   kempe_destination_slots_.clear();
@@ -98,9 +103,9 @@ auto NeighborhoodSampler::build_kempe_chain(const SlotState& state, int seed_exa
   kempe_destination_slots_.push_back(target_slot);
 
   for (int head = 0; head < kempe_exams_.size(); ++head) {
-    const int exam = kempe_exams_[head];
-    const int current_slot = state.assigned_slot(exam);
-    const int destination_slot = kempe_destination_slots_[head];
+    const ExamId exam = kempe_exams_[head];
+    const SlotId current_slot = state.assigned_slot(exam);
+    const SlotId destination_slot = kempe_destination_slots_[head];
 
     if (!state.has_feasible_slot(exam, destination_slot)) {
       return false;
@@ -110,7 +115,7 @@ auto NeighborhoodSampler::build_kempe_chain(const SlotState& state, int seed_exa
     for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
       const SlotLoad signed_load = moves_to_target ? demand.load : -demand.load;
       const int entry_index = pool_delta_index_[demand.pool];
-      if (entry_index == -1) {
+      if (entry_index == UNSET_INDEX) {
         pool_delta_index_[demand.pool] = touched_pool_deltas_.size();
         touched_pool_deltas_.push_back({.pool = demand.pool, .delta = signed_load});
       } else {
@@ -118,7 +123,7 @@ auto NeighborhoodSampler::build_kempe_chain(const SlotState& state, int seed_exa
       }
     }
 
-    for (int neighbor : problem.conflicts_csr[exam].indices) {
+    for (ExamId neighbor : problem.conflicts_csr[exam].indices) {
       if (in_chain_[neighbor] == 0 && state.assigned_slot(neighbor) == destination_slot) {
         in_chain_[neighbor] = 1;
         kempe_exams_.push_back(neighbor);
@@ -141,13 +146,13 @@ auto NeighborhoodSampler::sample_kempe_move(const SlotState& state, std::mt19937
   if (problem.num_exams <= 0 || problem.num_slots <= 1) {
     return std::nullopt;
   }
-  const int seed_exam = random_int(random_engine, 0, problem.num_exams);
+  const ExamId seed_exam = random_int(random_engine, 0, problem.num_exams);
   if (problem.feasible_slots_by_exam[seed_exam].size() <= 1) {
     return std::nullopt;
   }
-  const int target_slot = state.sample_other_feasible_slot(seed_exam, random_engine);
-  const int source_slot = state.assigned_slot(seed_exam);
-  if (source_slot == -1 || target_slot == source_slot) {
+  const SlotId target_slot = state.sample_other_feasible_slot(seed_exam, random_engine);
+  const SlotId source_slot = state.assigned_slot(seed_exam);
+  if (source_slot == UNASSIGNED_SLOT || target_slot == source_slot) {
     return std::nullopt;
   }
 
@@ -162,7 +167,7 @@ auto NeighborhoodSampler::sample_kempe_move(const SlotState& state, std::mt19937
     });
     transitions_.clear();
     for (int index = 0; index < kempe_exams_.size(); ++index) {
-      const int exam = kempe_exams_[index];
+      const ExamId exam = kempe_exams_[index];
       transitions_.push_back({
           .exam = exam,
           .old_slot = state.assigned_slot(exam),
@@ -172,11 +177,11 @@ auto NeighborhoodSampler::sample_kempe_move(const SlotState& state, std::mt19937
     move = NeighborhoodMove{.transitions = transitions_, .delta = delta};
   }
 
-  for (int exam : kempe_exams_) {
+  for (ExamId exam : kempe_exams_) {
     in_chain_[exam] = 0;
   }
   for (const evaluation::PoolLoadDelta& entry : touched_pool_deltas_) {
-    pool_delta_index_[entry.pool] = -1;
+    pool_delta_index_[entry.pool] = UNSET_INDEX;
   }
   return move;
 }

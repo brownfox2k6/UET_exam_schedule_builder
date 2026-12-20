@@ -1,8 +1,8 @@
 #pragma once
 
-#include <cstdint>
 #include <string>
 
+#include "domain/types.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp {
@@ -46,14 +46,14 @@ public:
       std::string code,
       int credits,
       Vector<ExamSection> sections,
-      Vector<int64_t> feasible_timestamps
+      Vector<Timestamp> feasible_timestamps
   );
 
   [[nodiscard]] auto code() const noexcept -> const std::string& { return code_; }
   [[nodiscard]] auto credits() const noexcept -> int { return credits_; }
   [[nodiscard]] auto student_count() const noexcept -> int { return student_count_; }
   [[nodiscard]] auto sections() const noexcept -> const Vector<ExamSection>& { return sections_; }
-  [[nodiscard]] auto feasible_timestamps() const noexcept -> const Vector<int64_t>& {
+  [[nodiscard]] auto feasible_timestamps() const noexcept -> const Vector<Timestamp>& {
     return feasible_timestamps_;
   }
 
@@ -65,7 +65,7 @@ private:
 
   // --- Core Operational Constraints ---
   Vector<ExamSection> sections_;
-  Vector<int64_t> feasible_timestamps_;
+  Vector<Timestamp> feasible_timestamps_;
 };  // class Exam
 
 }  // namespace cetp

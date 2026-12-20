@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "domain/problem_data.hpp"
+#include "domain/types.hpp"
 #include "evaluation/params.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/search_run.hpp"
@@ -44,7 +45,7 @@ private:
 
 auto improve(
     const ProblemData& problem,
-    const Vector<int>& schedule,
+    const Schedule& schedule,
     Params params,
     evaluation::Params evaluation_params,
     SearchBudget budget,

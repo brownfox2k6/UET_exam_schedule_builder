@@ -6,13 +6,13 @@
 #include <random>
 
 #include "domain/problem_data.hpp"
+#include "domain/types.hpp"
 #include "evaluation/params.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/slot_result.hpp"
 #include "slots/core/trajectory_runner.hpp"
 #include "slots/trajectory/simulated_annealing/params.hpp"
 #include "utils/random.hpp"
-#include "utils/vector.hpp"
 
 namespace cetp::slots::simulated_annealing {
 namespace {
@@ -64,7 +64,7 @@ private:
 
 auto improve(
     const ProblemData& problem,
-    const Vector<int>& schedule,
+    const Schedule& schedule,
     Params params,
     evaluation::Params evaluation_params,
     SearchBudget budget,

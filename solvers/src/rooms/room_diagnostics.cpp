@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 
 #include "domain/problem_data.hpp"
+#include "domain/schedule_validation.hpp"
+#include "domain/types.hpp"
 #include "utils/exception.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/matrix.hpp"
@@ -17,24 +20,10 @@ constexpr int UNSET_STAMP = -1;
 
 void validate_diagnostic_inputs(
     const ProblemData& problem,
-    Span<const int> schedule,
-    const JaggedArray<int>& rooms_by_section
+    ScheduleView schedule,
+    const JaggedArray<RoomId>& rooms_by_section
 ) {
-  if (schedule.size() != problem.num_exams) {
-    throw invalid_argument(
-        "Schedule length ({}) must match the number of exams ({})",
-        schedule.size(),
-        problem.num_exams
-    );
-  }
-  for (int exam : problem.exams()) {
-    const int slot = schedule[exam];
-    if (slot < 0 || slot >= problem.num_slots) {
-      throw invalid_argument(
-          "Exam '{}' assigned to out-of-range slot {}", problem.exam_codes[exam], slot
-      );
-    }
-  }
+  validate_schedule_bounds(problem, schedule);
   if (rooms_by_section.num_rows() != problem.num_sections) {
     throw invalid_argument(
         "Room assignments length ({}) must match the number of sections ({})",
@@ -42,8 +31,8 @@ void validate_diagnostic_inputs(
         problem.num_sections
     );
   }
-  for (int section : problem.sections()) {
-    for (int room : rooms_by_section[section]) {
+  for (SectionId section : problem.sections()) {
+    for (RoomId room : rooms_by_section[section]) {
       if (room < 0 || room >= problem.num_rooms) {
         throw invalid_argument(
             "Section '{}' assigned to out-of-range room {}", problem.section_codes[section], room
@@ -61,7 +50,7 @@ struct SectionSummary {
 
 class RoomDiagnosticsAccumulator {
 public:
-  RoomDiagnosticsAccumulator(const ProblemData& problem, Span<const int> schedule)
+  RoomDiagnosticsAccumulator(const ProblemData& problem, ScheduleView schedule)
       : problem_(problem),
         schedule_(schedule),
         slot_room_occupants_(problem.num_slots, problem.num_rooms, 0),
@@ -69,9 +58,9 @@ public:
         seen_room_stamp_(problem.num_rooms, UNSET_STAMP),
         exam_location_stamp_(problem.num_locations, UNSET_STAMP) {}
 
-  [[nodiscard]] auto compute(const JaggedArray<int>& rooms_by_section)
+  [[nodiscard]] auto compute(const JaggedArray<RoomId>& rooms_by_section)
       -> RoomAssignmentDiagnostics {
-    for (int exam : problem_.exams()) {
+    for (ExamId exam : problem_.exams()) {
       accumulate_exam(exam, rooms_by_section);
     }
     diagnostics_.unused_capacity = seated_opened_capacity_ - seated_students_;
@@ -79,10 +68,10 @@ public:
   }
 
 private:
-  void accumulate_exam(int exam, const JaggedArray<int>& rooms_by_section) {
-    const int slot = schedule_[exam];
+  void accumulate_exam(ExamId exam, const JaggedArray<RoomId>& rooms_by_section) {
+    const SlotId slot = schedule_[exam];
     int exam_distinct_locations = 0;
-    for (int section : problem_.sections_of_exam(exam)) {
+    for (SectionId section : problem_.sections_of_exam(exam)) {
       accumulate_section(
           {.exam = exam, .slot = slot, .section = section},
           rooms_by_section[section],
@@ -95,14 +84,14 @@ private:
   }
 
   struct SectionContext {
-    int exam = 0;
-    int slot = 0;
-    int section = 0;
+    ExamId exam = 0;
+    SlotId slot = 0;
+    SectionId section = 0;
   };
 
   void accumulate_section(
       SectionContext context,
-      Span<const int> assigned_rooms,
+      Span<const RoomId> assigned_rooms,
       int& exam_distinct_locations
   ) {
     const bool single_room = problem_.section_single_room[context.section];
@@ -136,15 +125,15 @@ private:
 
   [[nodiscard]] auto inspect_section_rooms(
       SectionContext context,
-      Span<const int> assigned_rooms,
+      Span<const RoomId> assigned_rooms,
       bool single_room,
       int& exam_distinct_locations
   ) -> SectionSummary {
     SectionSummary summary;
-    int first_location = UNSET_STAMP;
+    std::optional<CampusId> first_campus;
     const auto feasible_rooms = problem_.feasible_rooms_by_section[context.section];
 
-    for (int room : assigned_rooms) {
+    for (RoomId room : assigned_rooms) {
       if (seen_room_stamp_[room] == context.section) {
         ++diagnostics_.duplicate_room_assignments;
         continue;
@@ -157,14 +146,14 @@ private:
         ++diagnostics_.infeasible_room_assignments;
       }
 
-      const int location = problem_.room_location_ids[room];
-      if (first_location == UNSET_STAMP) {
-        first_location = location;
-      } else if (location != first_location) {
+      const CampusId campus = problem_.room_location_ids[room];
+      if (!first_campus.has_value()) {
+        first_campus = campus;
+      } else if (campus != *first_campus) {
         summary.spans_multiple_campuses = true;
       }
-      if (exam_location_stamp_[location] != context.exam) {
-        exam_location_stamp_[location] = context.exam;
+      if (exam_location_stamp_[campus] != context.exam) {
+        exam_location_stamp_[campus] = context.exam;
         ++exam_distinct_locations;
       }
 
@@ -187,7 +176,7 @@ private:
 
   // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
   const ProblemData& problem_;
-  Span<const int> schedule_;
+  ScheduleView schedule_;
   Matrix<int> slot_room_occupants_;
   Matrix<uint8_t> seated_opened_rooms_;
   Vector<int> seen_room_stamp_;
@@ -201,8 +190,8 @@ private:
 
 auto diagnose_room_assignment(
     const ProblemData& problem,
-    Span<const int> schedule,
-    const JaggedArray<int>& rooms_by_section
+    ScheduleView schedule,
+    const JaggedArray<RoomId>& rooms_by_section
 ) -> RoomAssignmentDiagnostics {
   validate_diagnostic_inputs(problem, schedule, rooms_by_section);
   return RoomDiagnosticsAccumulator(problem, schedule).compute(rooms_by_section);

@@ -4,6 +4,7 @@
 #include <random>
 
 #include "domain/problem_data.hpp"
+#include "domain/types.hpp"
 #include "evaluation/slot_evaluator.hpp"
 #include "utils/available_set.hpp"
 #include "utils/matrix.hpp"
@@ -14,9 +15,9 @@ namespace cetp::slots {
 
 /** Single exam reassignment from `old_slot` to `new_slot`. */
 struct ExamTransition {
-  int exam = -1;
-  int old_slot = -1;
-  int new_slot = -1;
+  ExamId exam = INVALID_EXAM;
+  SlotId old_slot = UNASSIGNED_SLOT;
+  SlotId new_slot = UNASSIGNED_SLOT;
 };
 
 /**
@@ -36,15 +37,15 @@ public:
   auto operator=(SlotState&&) noexcept -> SlotState& = default;
 
   void reset();
-  void load(const Vector<int>& schedule);
+  void load(const Schedule& schedule);
 
-  void assign(int exam, int slot, double precomputed_delta);
+  void assign(ExamId exam, SlotId slot, double precomputed_delta);
 
   [[nodiscard]] auto problem() const noexcept -> const ProblemData& { return *problem_; }
-  [[nodiscard]] auto assigned_slots() const noexcept -> const Vector<int>& {
-    return assigned_slots_;
+  [[nodiscard]] auto assigned_slots() const noexcept -> const Schedule& { return assigned_slots_; }
+  [[nodiscard]] auto assigned_slot(ExamId exam) const noexcept -> SlotId {
+    return assigned_slots_[exam];
   }
-  [[nodiscard]] auto assigned_slot(int exam) const noexcept -> int { return assigned_slots_[exam]; }
   [[nodiscard]] auto penalty() const noexcept -> double { return penalty_; }
 
   /**
@@ -65,54 +66,54 @@ public:
    */
   auto recompute_exact_penalty() -> double;
 
-  [[nodiscard]] auto conflict_free_slots(int exam) const -> Span<const int> {
+  [[nodiscard]] auto conflict_free_slots(ExamId exam) const -> Span<const SlotId> {
     return available_slots_by_exam_[exam];
   }
-  [[nodiscard]] auto conflict_free_count(int exam) const -> int {
+  [[nodiscard]] auto conflict_free_count(ExamId exam) const -> int {
     return available_slots_by_exam_.get_available_count(exam);
   }
-  [[nodiscard]] auto has_feasible_slot(int exam, int slot) const -> bool {
+  [[nodiscard]] auto has_feasible_slot(ExamId exam, SlotId slot) const -> bool {
     return available_slots_by_exam_.has_option(exam, slot);
   }
-  [[nodiscard]] auto fits_load_delta(int slot, int pool, SlotLoad delta) const -> bool {
+  [[nodiscard]] auto fits_load_delta(SlotId slot, PoolId pool, SlotLoad delta) const -> bool {
     return problem_->pool_limits[pool].accepts(slot_loads_[slot, pool] + delta);
   }
 
-  [[nodiscard]] auto can_fit_capacity(int exam, int slot) const -> bool;
+  [[nodiscard]] auto can_fit_capacity(ExamId exam, SlotId slot) const -> bool;
 
-  [[nodiscard]] auto count_feasible_slots(int exam) const -> int;
+  [[nodiscard]] auto count_feasible_slots(ExamId exam) const -> int;
 
   /**
    * Counts feasible slots for `exam`, stopping early once the count exceeds `max_count`.
    * Always returns `0` iff no feasible slot exists.
    */
-  [[nodiscard]] auto count_feasible_slots_capped(int exam, int max_count) const -> int;
+  [[nodiscard]] auto count_feasible_slots_capped(ExamId exam, int max_count) const -> int;
 
-  void collect_feasible_slots(int exam, Vector<int>& feasible_slots) const;
+  void collect_feasible_slots(ExamId exam, Vector<SlotId>& feasible_slots) const;
 
-  [[nodiscard]] auto sample_other_conflict_free_slot(int exam, std::mt19937& random_engine) const
-      -> int {
-    const int current_slot = assigned_slots_[exam];
-    assert(current_slot != -1);
-    return available_slots_by_exam_.get_random_excluding(exam, current_slot, random_engine);
+  [[nodiscard]] auto sample_other_conflict_free_slot(ExamId exam, std::mt19937& random_engine) const
+      -> SlotId {
+    const SlotId current_slot = assigned_slots_[exam];
+    assert(current_slot != UNASSIGNED_SLOT);
+    return available_slots_by_exam_.sample_available_excluding(exam, current_slot, random_engine);
   }
 
-  [[nodiscard]] auto sample_other_feasible_slot(int exam, std::mt19937& random_engine) const
-      -> int {
-    const int current_slot = assigned_slots_[exam];
-    assert(current_slot != -1);
-    return available_slots_by_exam_.get_random_option_excluding(exam, current_slot, random_engine);
+  [[nodiscard]] auto sample_other_feasible_slot(ExamId exam, std::mt19937& random_engine) const
+      -> SlotId {
+    const SlotId current_slot = assigned_slots_[exam];
+    assert(current_slot != UNASSIGNED_SLOT);
+    return available_slots_by_exam_.sample_initial_excluding(exam, current_slot, random_engine);
   }
 
   /** Total Stage-1 penalty change of assigning or moving `exam` to `new_slot`. */
-  [[nodiscard]] auto delta_penalty(int exam, int new_slot) const -> double;
+  [[nodiscard]] auto delta_penalty(ExamId exam, SlotId new_slot) const -> double;
 
   /** Soft high-load penalty change of assigning or moving `exam` to `new_slot`. */
-  [[nodiscard]] auto delta_high_load_penalty(int exam, int new_slot) const -> double;
+  [[nodiscard]] auto delta_high_load_penalty(ExamId exam, SlotId new_slot) const -> double;
 
-  [[nodiscard]] auto can_swap(int exam_1, int exam_2) const -> bool;
+  [[nodiscard]] auto can_swap(ExamId exam_1, ExamId exam_2) const -> bool;
 
-  [[nodiscard]] auto delta_swap(int exam_1, int exam_2) const -> double;
+  [[nodiscard]] auto delta_swap(ExamId exam_1, ExamId exam_2) const -> double;
 
   /** Total Stage-1 penalty change of a two-slot symmetric reassignment. */
   [[nodiscard]] auto delta_symmetric_reassignments(
@@ -126,24 +127,24 @@ private:
   [[nodiscard]] auto schedule_view() const noexcept -> evaluation::SlotScheduleView {
     return {.schedule = assigned_slots_, .slot_loads = &slot_loads_};
   }
-  [[nodiscard]] auto can_assign(int exam, int slot) const -> bool;
-  [[nodiscard]] auto can_fit_peak_loads(int exam) const -> bool;
-  void update_slot_tightness(int slot, int pool, SlotLoad previous_load, SlotLoad new_load);
-  void place_exam(int exam, int slot);
-  void remove_exam(int exam);
+  [[nodiscard]] auto can_assign(ExamId exam, SlotId slot) const -> bool;
+  [[nodiscard]] auto can_fit_peak_loads(ExamId exam) const -> bool;
+  void update_slot_tightness(SlotId slot, PoolId pool, SlotLoad previous_load, SlotLoad new_load);
+  void place_exam(ExamId exam, SlotId slot);
+  void remove_exam(ExamId exam);
   void record_penalty_delta(double delta);
-  [[nodiscard]] auto can_swap_capacity(int exam_1, int exam_2) const -> bool;
+  [[nodiscard]] auto can_swap_capacity(ExamId exam_1, ExamId exam_2) const -> bool;
 
   const ProblemData* problem_ = nullptr;
   const evaluation::SlotEvaluator* evaluator_ = nullptr;
 
   Matrix<int> conflicting_exams_count_;
-  Vector<int> assigned_slots_;
+  Schedule assigned_slots_;
   AvailableSet available_slots_by_exam_;
   Matrix<SlotLoad> slot_loads_;
   Vector<SlotLoad> pool_max_demands_;
   Vector<int> slot_tight_pools_;
-  Vector<int> tight_slots_;
+  Vector<SlotId> tight_slots_;
   Vector<int> tight_slot_positions_;
   Vector<SlotLoad> pool_peak_loads_;
   bool peak_loads_valid_ = true;

@@ -9,6 +9,7 @@
 #include <random>
 
 #include "domain/problem_data.hpp"
+#include "domain/types.hpp"
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
 #include "slots/constructive/dsatur/params.hpp"
@@ -36,15 +37,18 @@ struct ExamPriority {
 
 struct ScoredSlot {
   double delta = 0.0;
-  int slot = -1;
+  SlotId slot = UNASSIGNED_SLOT;
 };
 
-[[nodiscard]] auto choose_greedy_slot(const SlotState& state, int exam, std::mt19937& random_engine)
-    -> std::optional<ScoredSlot> {
+[[nodiscard]] auto choose_greedy_slot(
+    const SlotState& state,
+    ExamId exam,
+    std::mt19937& random_engine
+) -> std::optional<ScoredSlot> {
   std::optional<ScoredSlot> best;
   int tie_count = 0;
 
-  for (int slot : state.conflict_free_slots(exam)) {
+  for (SlotId slot : state.conflict_free_slots(exam)) {
     if (!state.can_fit_capacity(exam, slot)) {
       continue;
     }
@@ -64,13 +68,13 @@ struct ScoredSlot {
 
 [[nodiscard]] auto choose_rcl_slot(
     const SlotState& state,
-    int exam,
+    ExamId exam,
     int candidate_list_size,
     std::mt19937& random_engine,
     Vector<ScoredSlot>& scored_slots
 ) -> std::optional<ScoredSlot> {
   scored_slots.clear();
-  for (int slot : state.conflict_free_slots(exam)) {
+  for (SlotId slot : state.conflict_free_slots(exam)) {
     if (state.can_fit_capacity(exam, slot)) {
       scored_slots.push_back({.delta = state.delta_penalty(exam, slot), .slot = slot});
     }
@@ -93,11 +97,10 @@ struct ScoredSlot {
     Vector<ScoredSlot>& scored_slots
 ) -> bool {
   state.reset();
-  const int num_exams = state.problem().num_exams;
 
-  for (int step = 0; step < num_exams; ++step) {
-    const int exam = select_next_exam(state);
-    assert(exam != -1);
+  for (int step = 0; step < state.problem().num_exams; ++step) {
+    const ExamId exam = select_next_exam(state);
+    assert(exam != INVALID_EXAM);
 
     const std::optional<ScoredSlot> chosen =
         candidate_list_size == 1
@@ -113,22 +116,22 @@ struct ScoredSlot {
 
 }  // namespace
 
-auto select_next_exam(const SlotState& state) -> int {
+auto select_next_exam(const SlotState& state) -> ExamId {
   // Ordering from van Bulck et al., DOI 10.1007/s10951-023-00799-1, tightened with capacity.
   // Forward-checking dead-end short-circuit: if any unscheduled exam has 0 feasible slots,
   // construction cannot succeed from this state so return it immediately.
   const ProblemData& problem = state.problem();
-  int best_exam = -1;
+  ExamId best_exam = INVALID_EXAM;
   int best_feasible = INT_MAX;
   ExamPriority best_key{};
-  for (int exam : problem.exams()) {
-    if (state.assigned_slot(exam) != -1) {
+  for (ExamId exam : problem.exams()) {
+    if (state.assigned_slot(exam) != UNASSIGNED_SLOT) {
       continue;
     }
     if (state.conflict_free_count(exam) == 0) {
       return exam;
     }
-    const int feasible_count = best_exam == -1
+    const int feasible_count = best_exam == INVALID_EXAM
                                    ? state.count_feasible_slots(exam)
                                    : state.count_feasible_slots_capped(exam, best_feasible);
     if (feasible_count == 0) {

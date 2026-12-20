@@ -9,6 +9,7 @@
 #include <random>
 
 #include "domain/problem_data.hpp"
+#include "domain/types.hpp"
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
 #include "slots/constructive/aco/params.hpp"
@@ -25,6 +26,13 @@
 namespace cetp::slots::aco {
 namespace {
 
+constexpr int INTENSIFIER_STREAM_ID = -1;
+
+struct DeltaRange {
+  double min_delta = double(INFINITY);
+  double max_delta = -double(INFINITY);
+};
+
 // Per-ant mutable state and reusable scratch buffers so OpenMP threads never share or reallocate
 // per-slot or per-(exam, slot) arrays across iterations.
 class AntWorker {
@@ -34,7 +42,7 @@ public:
   Matrix<double> proximity_delta;
   Vector<double> slot_weights;
   Vector<double> slot_delta_penalties;
-  Vector<int> feasible_slots;
+  Vector<SlotId> feasible_slots;
   bool feasible = false;
   // NOLINTEND(*-non-private-*)
 
@@ -48,10 +56,11 @@ public:
   }
 
   // Selects an available slot in proportion to its normalized weight in `slot_weights`.
-  [[nodiscard]] auto sample_slot(Span<const int> available_slots, double total_weight) -> int {
+  [[nodiscard]] auto sample_slot(Span<const SlotId> available_slots, double total_weight)
+      -> SlotId {
     const double threshold = random_double(random_engine_, 0.0, total_weight);
     double cumulative = 0.0;
-    for (int slot : available_slots) {
+    for (SlotId slot : available_slots) {
       cumulative += slot_weights[slot];
       if (cumulative > threshold) {
         return slot;
@@ -77,7 +86,7 @@ public:
         params_(params),
         pheromone_(problem_.num_exams, problem_.num_slots, params_.tau_max()),
         intensifier_(&intensifier),
-        intensifier_seed_engine_(make_random_engine(base_seed, -1)) {
+        intensifier_seed_engine_(make_random_engine(base_seed, INTENSIFIER_STREAM_ID)) {
     const int num_ants = params_.num_ants();
     workers_.reserve(num_ants);
     for (int ant = 0; ant < num_ants; ++ant) {
@@ -133,62 +142,66 @@ private:
 
   // Updates cached incremental proximity deltas for all unassigned conflicting neighbors of `exam`
   // via linear row accumulation (`destination[slot] += weight * decay_row[slot]`).
-  void update_proximity_delta(AntWorker& worker, int exam, int assigned_slot) const {
+  void update_proximity_delta(AntWorker& worker, ExamId exam, SlotId assigned_slot) const {
     const Span<const double> decay_row = evaluator_.proximity_penalty_row(assigned_slot);
-    const Span<const int> conflict_exams = problem_.conflicts_csr[exam].indices;
+    const Span<const ExamId> conflict_exams = problem_.conflicts_csr[exam].indices;
     const Span<const double> weights = evaluator_.conflict_weights(exam);
-    const int num_slots = problem_.num_slots;
 
     for (int neighbor_index = 0; neighbor_index < conflict_exams.size(); ++neighbor_index) {
-      const int neighbor = conflict_exams[neighbor_index];
-      if (worker.state.assigned_slot(neighbor) != -1) {
+      const ExamId neighbor = conflict_exams[neighbor_index];
+      if (worker.state.assigned_slot(neighbor) != UNASSIGNED_SLOT) {
         continue;
       }
       const double weight = weights[neighbor_index];
       Span<double> destination = worker.proximity_delta.row(neighbor);
-      for (int slot = 0; slot < assigned_slot; ++slot) {
+      for (SlotId slot = 0; slot < assigned_slot; ++slot) {
         destination[slot] += weight * decay_row[slot];
       }
-      for (int slot = assigned_slot + 1; slot < num_slots; ++slot) {
+      for (SlotId slot = assigned_slot + 1; slot < problem_.num_slots; ++slot) {
         destination[slot] += weight * decay_row[slot];
       }
     }
   }
 
-  // Evaluates each feasible slot using cached `proximity_delta[exam, slot]` plus exact O(|pools|)
-  // high-load penalty delta, min-max normalizes deltas to `[0, 1]`, and scores in log-space
-  // (`alpha * log(tau) - beta * log(epsilon + delta_tilde)`) with log-sum-exp stabilization.
-  [[nodiscard]] auto score_available_slots(
+  [[nodiscard]] static auto compute_slot_deltas(
       AntWorker& worker,
-      int exam,
-      Span<const int> available_slots
-  ) const -> double {
+      ExamId exam,
+      Span<const SlotId> available_slots
+  ) -> DeltaRange {
     const Span<const double> proximity_row = worker.proximity_delta.row(exam);
-    double min_delta = INFINITY;
-    double max_delta = -min_delta;
-    for (int slot : available_slots) {
+    DeltaRange range;
+    for (SlotId slot : available_slots) {
       const double delta = proximity_row[slot] + worker.state.delta_high_load_penalty(exam, slot);
       assert(
           std::abs(delta - worker.state.delta_penalty(exam, slot))
           <= SearchRun::improvement_tolerance(delta)
       );
       worker.slot_delta_penalties[slot] = delta;
-      min_delta = std::min(min_delta, delta);
-      max_delta = std::max(max_delta, delta);
+      range.min_delta = std::min(range.min_delta, delta);
+      range.max_delta = std::max(range.max_delta, delta);
     }
+    return range;
+  }
 
+  [[nodiscard]] auto compute_log_weights(
+      AntWorker& worker,
+      ExamId exam,
+      Span<const SlotId> available_slots,
+      DeltaRange range
+  ) const -> std::optional<double> {
     const double alpha = params_.alpha();
     const double beta = params_.beta();
     const double smoothing = params_.heuristic_smoothing();
-    const double delta_span = max_delta - min_delta;
+    const double delta_span = range.max_delta - range.min_delta;
     const double inverse_delta_span = delta_span > 0.0 ? 1.0 / delta_span : 0.0;
 
     auto max_log_weight = -double(INFINITY);
     bool has_nan_weight = false;
-    for (int slot : available_slots) {
+    for (SlotId slot : available_slots) {
       const double normalized_delta =
-          delta_span > 0.0 ? (worker.slot_delta_penalties[slot] - min_delta) * inverse_delta_span
-                           : 0.0;
+          delta_span > 0.0
+              ? (worker.slot_delta_penalties[slot] - range.min_delta) * inverse_delta_span
+              : 0.0;
 
       double log_weight = 0.0;
       if (alpha > 0.0) {
@@ -203,25 +216,44 @@ private:
       worker.slot_weights[slot] = log_weight;
       max_log_weight = std::max(max_log_weight, log_weight);
     }
-
-    const auto fallback_uniform = [&]() -> double {
-      for (int slot : available_slots) {
-        worker.slot_weights[slot] = 1.0;
-      }
-      return double(available_slots.size());
-    };
-
     if (has_nan_weight || !std::isfinite(max_log_weight)) {
-      return fallback_uniform();
+      return std::nullopt;
+    }
+    return max_log_weight;
+  }
+
+  [[nodiscard]] static auto assign_uniform_weights(
+      AntWorker& worker,
+      Span<const SlotId> available_slots
+  ) noexcept -> double {
+    for (SlotId slot : available_slots) {
+      worker.slot_weights[slot] = 1.0;
+    }
+    return double(available_slots.size());
+  }
+
+  // Evaluates each feasible slot using cached `proximity_delta[exam, slot]` plus exact O(|pools|)
+  // high-load penalty delta, min-max normalizes deltas to `[0, 1]`, and scores in log-space
+  // (`alpha * log(tau) - beta * log(epsilon + delta_tilde)`) with log-sum-exp stabilization.
+  [[nodiscard]] auto score_available_slots(
+      AntWorker& worker,
+      ExamId exam,
+      Span<const SlotId> available_slots
+  ) const -> double {
+    const DeltaRange range = compute_slot_deltas(worker, exam, available_slots);
+    const std::optional<double> max_log_weight =
+        compute_log_weights(worker, exam, available_slots, range);
+    if (!max_log_weight.has_value()) {
+      return assign_uniform_weights(worker, available_slots);
     }
 
     double total_weight = 0.0;
-    for (int slot : available_slots) {
-      worker.slot_weights[slot] = std::exp(worker.slot_weights[slot] - max_log_weight);
+    for (SlotId slot : available_slots) {
+      worker.slot_weights[slot] = std::exp(worker.slot_weights[slot] - *max_log_weight);
       total_weight += worker.slot_weights[slot];
     }
     if (!std::isfinite(total_weight) || total_weight <= 0.0) {
-      return fallback_uniform();
+      return assign_uniform_weights(worker, available_slots);
     }
     return total_weight;
   }
@@ -230,13 +262,13 @@ private:
     worker.state.reset();
     worker.proximity_delta.fill(0.0);
     for (int step = 0; step < problem_.num_exams; ++step) {
-      const int exam = select_next_exam(worker.state);
+      const ExamId exam = select_next_exam(worker.state);
       worker.state.collect_feasible_slots(exam, worker.feasible_slots);
       if (worker.feasible_slots.empty()) {
         return false;
       }
       const double total_weight = score_available_slots(worker, exam, worker.feasible_slots);
-      const int slot = worker.sample_slot(worker.feasible_slots, total_weight);
+      const SlotId slot = worker.sample_slot(worker.feasible_slots, total_weight);
       worker.state.assign(exam, slot, worker.slot_delta_penalties[slot]);
       update_proximity_delta(worker, exam, slot);
     }
@@ -276,11 +308,11 @@ private:
     return best_worker;
   }
 
-  void update_pheromone(const Vector<int>& schedule) {
+  void update_pheromone(const Schedule& schedule) {
     const double retention = 1.0 - params_.rho();
-    for (int exam : problem_.exams()) {
-      const int assigned_slot = schedule[exam];
-      for (int slot : problem_.feasible_slots_by_exam[exam]) {
+    for (ExamId exam : problem_.exams()) {
+      const SlotId assigned_slot = schedule[exam];
+      for (SlotId slot : problem_.feasible_slots_by_exam[exam]) {
         const double target = slot == assigned_slot ? params_.tau_max() : params_.tau_min();
         const double deposit = params_.rho() * target;
         pheromone_[exam, slot] = (retention * pheromone_[exam, slot]) + deposit;

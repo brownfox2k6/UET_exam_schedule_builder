@@ -52,7 +52,7 @@ public:
   }
 
   /** Selects a uniformly random active option for `item` excluding `excluded_option` in O(1). */
-  [[nodiscard]] auto get_random_excluding(
+  [[nodiscard]] auto sample_available_excluding(
       int item,
       int excluded_option,
       std::mt19937& random_engine
@@ -61,7 +61,7 @@ public:
   }
 
   /** Selects a uniformly random initial option for `item` excluding `excluded_option` in O(1). */
-  [[nodiscard]] auto get_random_option_excluding(
+  [[nodiscard]] auto sample_initial_excluding(
       int item,
       int excluded_option,
       std::mt19937& random_engine

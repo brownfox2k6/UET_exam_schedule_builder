@@ -4,6 +4,7 @@
 #include <cassert>
 
 #include "domain/problem_data.hpp"
+#include "domain/types.hpp"
 #include "evaluation/slot_evaluator.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
@@ -11,9 +12,11 @@
 namespace cetp::slots {
 namespace {
 
+constexpr int NOT_TIGHT = -1;
+
 auto compute_pool_max_demands(const ProblemData& problem) -> Vector<SlotLoad> {
   Vector<SlotLoad> max_demands(problem.num_room_pools, SlotLoad{});
-  for (int exam : problem.exams()) {
+  for (ExamId exam : problem.exams()) {
     for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
       SlotLoad& entry = max_demands[demand.pool];
       entry.students = std::max(entry.students, demand.load.students);
@@ -29,12 +32,12 @@ SlotState::SlotState(const evaluation::SlotEvaluator& evaluator)
     : problem_(&evaluator.problem()),
       evaluator_(&evaluator),
       conflicting_exams_count_(problem_->num_exams, problem_->num_slots, 0),
-      assigned_slots_(problem_->num_exams, -1),
+      assigned_slots_(problem_->num_exams, UNASSIGNED_SLOT),
       available_slots_by_exam_(problem_->feasible_slots_by_exam, problem_->num_slots),
       slot_loads_(problem_->num_slots, problem_->num_room_pools, SlotLoad{}),
       pool_max_demands_(compute_pool_max_demands(*problem_)),
       slot_tight_pools_(problem_->num_slots, 0),
-      tight_slot_positions_(problem_->num_slots, -1),
+      tight_slot_positions_(problem_->num_slots, NOT_TIGHT),
       pool_peak_loads_(problem_->num_room_pools, SlotLoad{}) {
   tight_slots_.reserve(problem_->num_slots);
   reset();
@@ -42,12 +45,12 @@ SlotState::SlotState(const evaluation::SlotEvaluator& evaluator)
 
 void SlotState::reset() {
   conflicting_exams_count_.fill(0);
-  std::ranges::fill(assigned_slots_, -1);
+  std::ranges::fill(assigned_slots_, UNASSIGNED_SLOT);
   available_slots_by_exam_.reset();
   slot_loads_.fill(SlotLoad{});
 
   int base_tight_pools = 0;
-  for (int pool = 0; pool < problem_->num_room_pools; ++pool) {
+  for (PoolId pool : problem_->room_pools()) {
     if (!problem_->pool_limits[pool].accepts(pool_max_demands_[pool])) {
       ++base_tight_pools;
     }
@@ -55,12 +58,12 @@ void SlotState::reset() {
   std::ranges::fill(slot_tight_pools_, base_tight_pools);
   tight_slots_.clear();
   if (base_tight_pools > 0) {
-    for (int slot = 0; slot < problem_->num_slots; ++slot) {
+    for (SlotId slot : problem_->slots()) {
       tight_slot_positions_[slot] = slot;
       tight_slots_.push_back(slot);
     }
   } else {
-    std::ranges::fill(tight_slot_positions_, -1);
+    std::ranges::fill(tight_slot_positions_, NOT_TIGHT);
   }
 
   std::ranges::fill(pool_peak_loads_, SlotLoad{});
@@ -70,18 +73,18 @@ void SlotState::reset() {
   mutation_count_ = 0;
 }
 
-void SlotState::load(const Vector<int>& schedule) {
+void SlotState::load(const Schedule& schedule) {
   assert(schedule.size() == problem_->num_exams);
   reset();
-  for (int exam : problem_->exams()) {
+  for (ExamId exam : problem_->exams()) {
     place_exam(exam, schedule[exam]);
   }
   recompute_exact_penalty();
 }
 
 void SlotState::update_slot_tightness(
-    int slot,
-    int pool,
+    SlotId slot,
+    PoolId pool,
     SlotLoad previous_load,
     SlotLoad new_load
 ) {
@@ -103,21 +106,21 @@ void SlotState::update_slot_tightness(
     if (--count == 0) {
       const int position = tight_slot_positions_[slot];
       assert(position >= 0 && position < tight_slots_.size());
-      const int last_slot = tight_slots_.back();
+      const SlotId last_slot = tight_slots_.back();
       tight_slots_[position] = last_slot;
       tight_slot_positions_[last_slot] = position;
-      tight_slot_positions_[slot] = -1;
+      tight_slot_positions_[slot] = NOT_TIGHT;
       tight_slots_.pop_back();
     }
   }
 }
 
-void SlotState::assign(int exam, int slot, double precomputed_delta) {
+void SlotState::assign(ExamId exam, SlotId slot, double precomputed_delta) {
   place_exam(exam, slot);
   penalty_ += precomputed_delta;
 }
 
-auto SlotState::can_fit_capacity(int exam, int slot) const -> bool {
+auto SlotState::can_fit_capacity(ExamId exam, SlotId slot) const -> bool {
   if (slot_tight_pools_[slot] == 0) {
     return true;
   }
@@ -128,11 +131,11 @@ auto SlotState::can_fit_capacity(int exam, int slot) const -> bool {
   );
 }
 
-auto SlotState::can_assign(int exam, int slot) const -> bool {
+auto SlotState::can_assign(ExamId exam, SlotId slot) const -> bool {
   return available_slots_by_exam_.is_available(exam, slot) && can_fit_capacity(exam, slot);
 }
 
-auto SlotState::can_fit_peak_loads(int exam) const -> bool {
+auto SlotState::can_fit_peak_loads(ExamId exam) const -> bool {
   if (!peak_loads_valid_) {
     return false;
   }
@@ -145,11 +148,11 @@ auto SlotState::can_fit_peak_loads(int exam) const -> bool {
   );
 }
 
-auto SlotState::count_feasible_slots(int exam) const -> int {
+auto SlotState::count_feasible_slots(ExamId exam) const -> int {
   return count_feasible_slots_capped(exam, problem_->num_slots);
 }
 
-auto SlotState::count_feasible_slots_capped(int exam, int max_count) const -> int {
+auto SlotState::count_feasible_slots_capped(ExamId exam, int max_count) const -> int {
   const int conflict_free = conflict_free_count(exam);
   if (tight_slots_.empty() || can_fit_peak_loads(exam)) {
     return conflict_free;
@@ -159,7 +162,7 @@ auto SlotState::count_feasible_slots_capped(int exam, int max_count) const -> in
       return max_count + 1;
     }
     int blocked_count = 0;
-    for (int slot : tight_slots_) {
+    for (SlotId slot : tight_slots_) {
       if (available_slots_by_exam_.is_available(exam, slot) && !can_fit_capacity(exam, slot)) {
         ++blocked_count;
       }
@@ -167,7 +170,7 @@ auto SlotState::count_feasible_slots_capped(int exam, int max_count) const -> in
     return conflict_free - blocked_count;
   }
   int feasible_count = 0;
-  for (int slot : available_slots_by_exam_[exam]) {
+  for (SlotId slot : available_slots_by_exam_[exam]) {
     if (can_fit_capacity(exam, slot) && ++feasible_count > max_count) {
       return feasible_count;
     }
@@ -175,41 +178,41 @@ auto SlotState::count_feasible_slots_capped(int exam, int max_count) const -> in
   return feasible_count;
 }
 
-void SlotState::collect_feasible_slots(int exam, Vector<int>& feasible_slots) const {
+void SlotState::collect_feasible_slots(ExamId exam, Vector<SlotId>& feasible_slots) const {
   feasible_slots.clear();
   if (tight_slots_.empty() || can_fit_peak_loads(exam)) {
-    const Span<const int> slots = conflict_free_slots(exam);
-    feasible_slots.assign(slots.begin(), slots.end());
+    feasible_slots.assign_range(conflict_free_slots(exam));
     return;
   }
-  for (int slot : conflict_free_slots(exam)) {
+  for (SlotId slot : conflict_free_slots(exam)) {
     if (can_fit_capacity(exam, slot)) {
       feasible_slots.push_back(slot);
     }
   }
 }
 
-auto SlotState::delta_penalty(int exam, int new_slot) const -> double {
+auto SlotState::delta_penalty(ExamId exam, SlotId new_slot) const -> double {
   return evaluator_->delta_move(schedule_view(), exam, new_slot);
 }
 
-auto SlotState::delta_high_load_penalty(int exam, int new_slot) const -> double {
+auto SlotState::delta_high_load_penalty(ExamId exam, SlotId new_slot) const -> double {
   return evaluator_->delta_high_load_move(schedule_view(), exam, new_slot);
 }
 
-auto SlotState::can_swap_capacity(int exam_1, int exam_2) const -> bool {
-  const int slot_1 = assigned_slots_[exam_1];
-  const int slot_2 = assigned_slots_[exam_2];
-  return for_each_swap_pool_delta(*problem_, exam_1, exam_2, [&](int pool, SlotLoad delta) -> bool {
-    return fits_load_delta(slot_1, pool, delta) && fits_load_delta(slot_2, pool, -delta);
-  });
+auto SlotState::can_swap_capacity(ExamId exam_1, ExamId exam_2) const -> bool {
+  const SlotId slot_1 = assigned_slots_[exam_1];
+  const SlotId slot_2 = assigned_slots_[exam_2];
+  return for_each_swap_pool_delta(
+      *problem_, exam_1, exam_2, [&](PoolId pool, SlotLoad delta) -> bool {
+        return fits_load_delta(slot_1, pool, delta) && fits_load_delta(slot_2, pool, -delta);
+      }
+  );
 }
 
-auto SlotState::can_swap(int exam_1, int exam_2) const -> bool {
-  const ProblemData& problem = *problem_;
-  const int slot_1 = assigned_slots_[exam_1];
-  const int slot_2 = assigned_slots_[exam_2];
-  if (slot_1 == -1 || slot_2 == -1 || slot_1 == slot_2) {
+auto SlotState::can_swap(ExamId exam_1, ExamId exam_2) const -> bool {
+  const SlotId slot_1 = assigned_slots_[exam_1];
+  const SlotId slot_2 = assigned_slots_[exam_2];
+  if (slot_1 == UNASSIGNED_SLOT || slot_2 == UNASSIGNED_SLOT || slot_1 == slot_2) {
     return false;
   }
   if (!available_slots_by_exam_.has_option(exam_1, slot_2)
@@ -219,7 +222,7 @@ auto SlotState::can_swap(int exam_1, int exam_2) const -> bool {
 
   // Both exams vacate their current slots simultaneously, so a direct conflict between them does
   // not block the swap.
-  const int mutual_conflict = problem.conflicts_matrix[exam_1, exam_2] > 0 ? 1 : 0;
+  const int mutual_conflict = problem_->conflicts_matrix[exam_1, exam_2] > 0 ? 1 : 0;
   const int conflicts_in_slot_1 = conflicting_exams_count_[exam_2, slot_1] - mutual_conflict;
   const int conflicts_in_slot_2 = conflicting_exams_count_[exam_1, slot_2] - mutual_conflict;
   if (conflicts_in_slot_1 != 0 || conflicts_in_slot_2 != 0) {
@@ -229,7 +232,7 @@ auto SlotState::can_swap(int exam_1, int exam_2) const -> bool {
   return can_swap_capacity(exam_1, exam_2);
 }
 
-auto SlotState::delta_swap(int exam_1, int exam_2) const -> double {
+auto SlotState::delta_swap(ExamId exam_1, ExamId exam_2) const -> double {
   return evaluator_->delta_swap(schedule_view(), exam_1, exam_2);
 }
 
@@ -275,14 +278,14 @@ void SlotState::record_penalty_delta(double delta) {
   }
 }
 
-void SlotState::place_exam(int exam, int slot) {
+void SlotState::place_exam(ExamId exam, SlotId slot) {
   const ProblemData& problem = *problem_;
   assert(exam >= 0 && exam < problem.num_exams);
   assert(slot >= 0 && slot < problem.num_slots);
-  assert(assigned_slots_[exam] == -1 && "Exam must be unassigned");
+  assert(assigned_slots_[exam] == UNASSIGNED_SLOT && "Exam must be unassigned");
   assert(can_assign(exam, slot));
 
-  for (int conflict_exam : problem.conflicts_csr[exam].indices) {
+  for (ExamId conflict_exam : problem.conflicts_csr[exam].indices) {
     int& count = conflicting_exams_count_[conflict_exam, slot];
     if (count++ == 0 && available_slots_by_exam_.has_option(conflict_exam, slot)) {
       available_slots_by_exam_.remove(conflict_exam, slot);
@@ -302,13 +305,13 @@ void SlotState::place_exam(int exam, int slot) {
   assigned_slots_[exam] = slot;
 }
 
-void SlotState::remove_exam(int exam) {
+void SlotState::remove_exam(ExamId exam) {
   const ProblemData& problem = *problem_;
   assert(exam >= 0 && exam < problem.num_exams);
-  const int current_slot = assigned_slots_[exam];
+  const SlotId current_slot = assigned_slots_[exam];
   assert(current_slot >= 0 && current_slot < problem.num_slots);
 
-  for (int conflict_exam : problem.conflicts_csr[exam].indices) {
+  for (ExamId conflict_exam : problem.conflicts_csr[exam].indices) {
     int& count = conflicting_exams_count_[conflict_exam, current_slot];
     assert(count > 0);
     if (--count == 0 && available_slots_by_exam_.has_option(conflict_exam, current_slot)) {
@@ -322,7 +325,7 @@ void SlotState::remove_exam(int exam) {
     peak_loads_valid_ = false;
     update_slot_tightness(current_slot, demand.pool, previous, load);
   }
-  assigned_slots_[exam] = -1;
+  assigned_slots_[exam] = UNASSIGNED_SLOT;
 }
 
 }  // namespace cetp::slots

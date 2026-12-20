@@ -16,6 +16,7 @@
 
 #include "domain/problem_data.hpp"
 #include "domain/schedule_validation.hpp"
+#include "domain/types.hpp"
 #include "rooms/params.hpp"
 #include "rooms/room_assignment.hpp"
 #include "rooms/room_diagnostics.hpp"
@@ -36,13 +37,13 @@ constexpr int UNSET_LOCATION = -1;
 
 // Pairs a candidate room ID with the 0/1 variable deciding whether a section uses that room.
 struct RoomUse {
-  int room = 0;
+  RoomId room = 0;
   sat::BoolVar choice;
 };
 
 // Pairs a campus ID with a section's 0/1 indicator that the section is placed at that campus.
 struct LocationIndicator {
-  int location = 0;
+  CampusId location = 0;
   sat::BoolVar indicator;
 };
 
@@ -58,8 +59,8 @@ struct SlotSolution {
   bool solved = false;
   RoomAssignmentStatus status = RoomAssignmentStatus::OPTIMAL;
   SlotSolveMetrics metrics{};
-  Vector<int> section_ids{};            // NOLINT(readability-redundant-member-init)
-  JaggedArray<int> rooms_by_section{};  // NOLINT(readability-redundant-member-init)
+  Vector<SectionId> section_ids{};         // NOLINT(readability-redundant-member-init)
+  JaggedArray<RoomId> rooms_by_section{};  // NOLINT(readability-redundant-member-init)
 };
 
 [[nodiscard]] auto map_solver_status(sat::CpSolverStatus status) noexcept -> RoomAssignmentStatus {
@@ -81,7 +82,7 @@ struct SlotSolution {
 //     1. Minimize total opened rooms, 2. Minimize exam campus splits, 3. Minimize unused seats.
 class SlotSolver {
 public:
-  SlotSolver(const ProblemData& problem, Span<const int> slot_exams)
+  SlotSolver(const ProblemData& problem, Span<const ExamId> slot_exams)
       : problem_(problem),
         slot_exams_(slot_exams),
         section_location_indices_(problem.num_locations, UNSET_LOCATION) {}
@@ -123,7 +124,7 @@ public:
 
 private:
   void build_model() {
-    for (int exam : slot_exams_) {
+    for (ExamId exam : slot_exams_) {
       add_exam_constraints(exam);
     }
     const int64_t max_slot_capacity = add_exclusive_room_constraints();
@@ -131,14 +132,14 @@ private:
   }
 
   // Adds per-section constraints for an exam and, if it has 2+ sections, penalizes campus splits.
-  void add_exam_constraints(int exam) {
+  void add_exam_constraints(ExamId exam) {
     const auto exam_sections = problem_.sections_of_exam(exam);
     const int section_count = int(exam_sections.size());
     const bool multi_section = section_count > 1;
     if (multi_section) {
       exam_location_indicators_.clear();
     }
-    for (int section : exam_sections) {
+    for (SectionId section : exam_sections) {
       add_section_constraints(section, multi_section);
     }
     if (multi_section) {
@@ -146,7 +147,7 @@ private:
     }
   }
 
-  void add_section_constraints(int section, bool track_exam_locations) {
+  void add_section_constraints(SectionId section, bool track_exam_locations) {
     section_location_variables_.clear();
     std::ranges::fill(section_location_indices_, UNSET_LOCATION);
 
@@ -154,7 +155,7 @@ private:
     sat::LinearExpr section_rooms;
 
     // Create one 0/1 decision variable per eligible room: `choice == 1` iff this section uses it.
-    for (int room : problem_.feasible_rooms_by_section[section]) {
+    for (RoomId room : problem_.feasible_rooms_by_section[section]) {
       const sat::BoolVar choice = model_.NewBoolVar();
       room_choices_.push_back(choice);
       room_uses_.push_back({.room = room, .choice = choice});
@@ -167,7 +168,7 @@ private:
 
       // Lazily create one 0/1 variable per campus reachable by this section.
       // `AddImplication(choice, location_variable)` forces the campus flag to 1 when room is used.
-      const int location = problem_.room_location_ids[room];
+      const CampusId location = problem_.room_location_ids[room];
       int& location_index = section_location_indices_[location];
       if (location_index == UNSET_LOCATION) {
         location_index = section_location_variables_.size();
@@ -190,10 +191,8 @@ private:
     if (problem_.section_single_room[section]) {
       model_.AddEquality(section_rooms, 1);
     } else {
-      const int students = problem_.section_student_counts[section];
-      const int min_rooms = problem_.section_min_rooms[section];
-      model_.AddGreaterOrEqual(section_rooms, min_rooms);
-      model_.AddGreaterOrEqual(section_capacity, students);
+      model_.AddGreaterOrEqual(section_rooms, problem_.section_min_rooms[section]);
+      model_.AddGreaterOrEqual(section_capacity, problem_.section_student_counts[section]);
     }
   }
 
@@ -211,7 +210,7 @@ private:
 
     int eligible_locations = 0;
     for (int begin = 0; begin < exam_location_indicators_.size();) {
-      const int location = exam_location_indicators_[begin].location;
+      const CampusId location = exam_location_indicators_[begin].location;
       int end = begin + 1;
       while (end < exam_location_indicators_.size()
              && exam_location_indicators_[end].location == location) {
@@ -243,7 +242,7 @@ private:
     int64_t max_slot_capacity = 0;
     Vector<sat::BoolVar> room_group;
     for (int begin = 0; begin < room_uses_.size();) {
-      const int room = room_uses_[begin].room;
+      const RoomId room = room_uses_[begin].room;
       room_group.clear();
       int end = begin;
       while (end < room_uses_.size() && room_uses_[end].room == room) {
@@ -290,9 +289,9 @@ private:
     );
 
     int choice_index = 0;
-    for (int exam : slot_exams_) {
-      for (int section : problem_.sections_of_exam(exam)) {
-        for (int room : problem_.feasible_rooms_by_section[section]) {
+    for (ExamId exam : slot_exams_) {
+      for (SectionId section : problem_.sections_of_exam(exam)) {
+        for (RoomId room : problem_.feasible_rooms_by_section[section]) {
           if (sat::SolutionBooleanValue(response, room_choices_[choice_index++])) {
             solution.rooms_by_section.append(room);
           }
@@ -306,7 +305,7 @@ private:
 
   // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
   const ProblemData& problem_;
-  Span<const int> slot_exams_;
+  Span<const ExamId> slot_exams_;
   sat::CpModelBuilder model_;
   // All (section, room) BoolVars in traversal order, read back by `extract_solution`.
   Vector<sat::BoolVar> room_choices_;
@@ -325,19 +324,19 @@ private:
 };
 
 // Groups exams by assigned time slot via counting sort into a flat JaggedArray (one row per slot).
-[[nodiscard]] auto group_exams_by_slot(const ProblemData& problem, const Vector<int>& schedule)
-    -> JaggedArray<int> {
+[[nodiscard]] auto group_exams_by_slot(const ProblemData& problem, ScheduleView schedule)
+    -> JaggedArray<ExamId> {
   Vector<int> offsets(problem.num_slots + 1, 0);
-  for (int exam : problem.exams()) {
+  for (ExamId exam : problem.exams()) {
     ++offsets[schedule[exam] + 1];
   }
-  for (int slot : problem.slots()) {
+  for (SlotId slot : problem.slots()) {
     offsets[slot + 1] += offsets[slot];
   }
 
-  Vector<int> values(problem.num_exams);
+  Vector<ExamId> values(problem.num_exams);
   Vector<int> cursor = offsets;
-  for (int exam : problem.exams()) {
+  for (ExamId exam : problem.exams()) {
     values[cursor[schedule[exam]]++] = exam;
   }
   return {std::move(values), std::move(offsets)};
@@ -347,8 +346,8 @@ private:
 // Uses all-or-nothing semantics: if any slot fails, returns an empty RoomAssignment.
 [[nodiscard]] auto assemble_result(
     const ProblemData& problem,
-    Span<const int> schedule,
-    const JaggedArray<int>& exams_by_slot,
+    ScheduleView schedule,
+    const JaggedArray<ExamId>& exams_by_slot,
     const Vector<SlotSolution>& slot_solutions
 ) -> RoomAssignment {
   auto overall_status = RoomAssignmentStatus::OPTIMAL;
@@ -359,7 +358,7 @@ private:
   double total_objective_gap = 0.0;
   double max_slot_relative_gap = 0.0;
 
-  for (int slot : problem.slots()) {
+  for (SlotId slot : problem.slots()) {
     if (!exams_by_slot[slot].empty()) {
       ++non_empty_slot_count;
     }
@@ -395,10 +394,10 @@ private:
       || (feasible_slot_count == 0 && total_objective_gap == 0.0)
   );
 
-  Vector<Span<const int>> rooms_by_section_spans(problem.num_sections);
+  Vector<Span<const RoomId>> rooms_by_section_spans(problem.num_sections);
   int total_rooms = 0;
 
-  for (int slot : problem.slots()) {
+  for (SlotId slot : problem.slots()) {
     const SlotSolution& solution = slot_solutions[slot];
     assert(solution.section_ids.size() == solution.rooms_by_section.num_rows());
     total_rooms += solution.rooms_by_section.num_elements();
@@ -407,10 +406,10 @@ private:
     }
   }
 
-  JaggedArray<int> rooms_by_section;
+  JaggedArray<RoomId> rooms_by_section;
   rooms_by_section.reserve_num_rows(problem.num_sections);
   rooms_by_section.reserve_num_elements(total_rooms);
-  for (int section : problem.sections()) {
+  for (SectionId section : problem.sections()) {
     rooms_by_section.append_row(rooms_by_section_spans[section]);
   }
 
@@ -437,7 +436,7 @@ private:
 
 auto assign_rooms(
     const ProblemData& problem,
-    const Vector<int>& schedule,
+    const Schedule& schedule,
     Params params,
     uint64_t base_seed
 ) -> RoomAssignment {
@@ -445,7 +444,7 @@ auto assign_rooms(
   const auto start_time = std::chrono::steady_clock::now();
 
   // Exams in different time slots never share rooms, so each non-empty slot is solved separately.
-  const JaggedArray<int> exams_by_slot = group_exams_by_slot(problem, schedule);
+  const JaggedArray<ExamId> exams_by_slot = group_exams_by_slot(problem, schedule);
   const int workers = std::min(params.num_workers(), problem.num_slots);
 
   Vector<SlotSolution> slot_solutions(problem.num_slots);
@@ -454,7 +453,7 @@ auto assign_rooms(
   std::atomic<bool> abort_remaining{false};
 
 #pragma omp parallel for schedule(dynamic) num_threads(workers)
-  for (int slot = 0; slot < problem.num_slots; ++slot) {
+  for (SlotId slot = 0; slot < problem.num_slots; ++slot) {
     if (exams_by_slot[slot].empty() || abort_remaining.load(std::memory_order_relaxed)) {
       continue;
     }

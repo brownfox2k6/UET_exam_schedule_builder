@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <stdexcept>
 
+#include "domain/types.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/span.hpp"
 
@@ -23,7 +24,7 @@ enum class RoomAssignmentStatus : std::int8_t { OPTIMAL, FEASIBLE, UNKNOWN, INFE
 struct RoomAssignment {
   // NOLINTBEGIN(*-non-private-*)
   RoomAssignmentStatus status{};
-  JaggedArray<int> rooms_by_section{};  // NOLINT(readability-redundant-member-init)
+  JaggedArray<RoomId> rooms_by_section{};  // NOLINT(readability-redundant-member-init)
   int64_t extra_locations{};
   int64_t unused_capacity{};
   double elapsed_seconds = 0.0;
@@ -39,7 +40,7 @@ struct RoomAssignment {
 
   [[nodiscard]] auto room_count() const noexcept -> int { return rooms_by_section.num_elements(); }
 
-  [[nodiscard]] auto rooms_for_section(int section) const -> Span<const int> {
+  [[nodiscard]] auto rooms_for_section(SectionId section) const -> Span<const RoomId> {
     if (section < 0 || section >= rooms_by_section.num_rows()) {
       throw std::out_of_range("Section index out of range");
     }
