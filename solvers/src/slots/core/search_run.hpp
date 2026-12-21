@@ -29,6 +29,11 @@ struct PollingOptions {
   int callback_poll_mask = 0;
 };
 
+inline constexpr PollingOptions DEFAULT_TRAJECTORY_POLLING{
+    .clock_check_mask = 255,
+    .callback_poll_mask = 1023,
+};
+
 /**
  * Shared execution harness for slot-scheduling metaheuristics.
  *

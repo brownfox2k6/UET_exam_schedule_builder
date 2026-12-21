@@ -278,7 +278,7 @@ private:
       const sat::CpSolverResponse& response,
       RoomAssignmentStatus status,
       SlotSolveMetrics metrics
-  ) -> SlotSolution {
+  ) const -> SlotSolution {
     SlotSolution solution;
     solution.solved = true;
     solution.status = status;
@@ -288,7 +288,7 @@ private:
         std::min(problem_.num_rooms, room_choices_.size())
     );
 
-    std::ranges::fill(section_campus_indices_, UNSET_CAMPUS_INDEX);
+    Vector<int> exam_campus_stamp(problem_.num_campuses, UNSET_CAMPUS_INDEX);
     int choice_index = 0;
     for (ExamId exam : slot_exams_) {
       int exam_distinct_campuses = 0;
@@ -304,8 +304,8 @@ private:
               solution.unused_capacity += int64_t(problem_.room_capacities[room]);
             }
             const CampusId campus = problem_.room_campus_ids[room];
-            if (section_campus_indices_[campus] != exam) {
-              section_campus_indices_[campus] = exam;
+            if (exam_campus_stamp[campus] != exam) {
+              exam_campus_stamp[campus] = exam;
               ++exam_distinct_campuses;
             }
           }

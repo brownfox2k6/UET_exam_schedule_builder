@@ -4,7 +4,6 @@
 #include <random>
 #include <string_view>
 #include <type_traits>
-#include <utility>
 #include <variant>
 
 #include "domain/problem_data.hpp"
@@ -33,11 +32,6 @@
 namespace cetp::slots {
 namespace {
 
-constexpr PollingOptions DEFAULT_TRAJECTORY_POLLING{
-    .clock_check_mask = 255,
-    .callback_poll_mask = 1023,
-};
-
 template <typename ParamsType, typename OnFinish>
 auto run_typed_trajectory(
     SlotState& state,
@@ -48,26 +42,25 @@ auto run_typed_trajectory(
     const SlotProgressCallback& callback,
     OnFinish on_finish
 ) {
-  PollingOptions polling = DEFAULT_TRAJECTORY_POLLING;
-  if constexpr (std::is_same_v<ParamsType, tabu_search::Params>) {
-    polling = tabu_search::POLLING_OPTIONS;
-  }
-  SearchRun search_run(budget, callback, polling);
-  search_run.record_initial(state);
+  auto execute = [&](auto run_function, PollingOptions polling) {
+    SearchRun search_run(budget, callback, polling);
+    search_run.record_initial(state);
+    run_function(state, sampler, params, random_engine, search_run);
+    return on_finish(search_run);
+  };
   if constexpr (std::is_same_v<ParamsType, local_search::Params>) {
-    local_search::run(state, sampler, params, random_engine, search_run);
+    return execute(local_search::run, local_search::POLLING_OPTIONS);
   } else if constexpr (std::is_same_v<ParamsType, tabu_search::Params>) {
-    tabu_search::run(state, sampler, params, random_engine, search_run);
+    return execute(tabu_search::run, tabu_search::POLLING_OPTIONS);
   } else if constexpr (std::is_same_v<ParamsType, simulated_annealing::Params>) {
-    simulated_annealing::run(state, sampler, params, random_engine, search_run);
+    return execute(simulated_annealing::run, simulated_annealing::POLLING_OPTIONS);
   } else if constexpr (std::is_same_v<ParamsType, late_acceptance::Params>) {
-    late_acceptance::run(state, sampler, params, random_engine, search_run);
+    return execute(late_acceptance::run, late_acceptance::POLLING_OPTIONS);
   } else if constexpr (std::is_same_v<ParamsType, great_deluge::Params>) {
-    great_deluge::run(state, sampler, params, random_engine, search_run);
+    return execute(great_deluge::run, great_deluge::POLLING_OPTIONS);
   } else {
     static_assert(false, "Unhandled TrajectoryParams alternative");
   }
-  return on_finish(search_run);
 }
 
 template <typename OnFinish>

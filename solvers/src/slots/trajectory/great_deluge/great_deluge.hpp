@@ -9,6 +9,8 @@
 
 namespace cetp::slots::great_deluge {
 
+inline constexpr PollingOptions POLLING_OPTIONS = DEFAULT_TRAJECTORY_POLLING;
+
 /** Runs Great Deluge on `state` until limits or `search_run` budget expire. */
 void run(
     SlotState& state,

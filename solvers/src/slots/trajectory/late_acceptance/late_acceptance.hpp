@@ -9,6 +9,8 @@
 
 namespace cetp::slots::late_acceptance {
 
+inline constexpr PollingOptions POLLING_OPTIONS = DEFAULT_TRAJECTORY_POLLING;
+
 /** Runs Late Acceptance Hill Climbing on `state` until limits or `search_run` budget expire. */
 void run(
     SlotState& state,

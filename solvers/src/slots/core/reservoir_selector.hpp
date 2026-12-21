@@ -20,7 +20,7 @@ public:
   [[nodiscard]] auto has_value() const noexcept -> bool { return tie_count_ > 0; }
   [[nodiscard]] auto anchor_score() const noexcept -> double { return anchor_score_; }
 
-  void select_strictly_better(double score) noexcept {
+  void reset_to(double score) noexcept {
     anchor_score_ = score;
     tie_count_ = 1;
   }
@@ -32,7 +32,7 @@ public:
   [[nodiscard]] auto consider(double score, double tolerance, std::mt19937& random_engine) noexcept
       -> bool {
     if (tie_count_ == 0 || score < (anchor_score_ - tolerance)) {
-      select_strictly_better(score);
+      reset_to(score);
       return true;
     }
     if (score <= (anchor_score_ + tolerance)) {

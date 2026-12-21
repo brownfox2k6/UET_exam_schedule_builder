@@ -37,13 +37,12 @@ struct ScoredSlot {
 ) -> ScoredSlot {
   assert(!feasible_slots.empty());
   ReservoirMinSelector selector;
-  ScoredSlot best{.delta = state.delta_penalty(exam, feasible_slots[0]), .slot = feasible_slots[0]};
-  selector.select_strictly_better(best.delta);
-
-  for (int index = 1; index < feasible_slots.size(); ++index) {
-    const SlotId slot = feasible_slots[index];
+  ScoredSlot best;
+  for (SlotId slot : feasible_slots) {
     const double delta = state.delta_penalty(exam, slot);
-    if (selector.consider(delta, improvement_tolerance(selector.anchor_score()), random_engine)) {
+    const double tolerance =
+        selector.has_value() ? improvement_tolerance(selector.anchor_score()) : 0.0;
+    if (selector.consider(delta, tolerance, random_engine)) {
       best = {.delta = delta, .slot = slot};
     }
   }

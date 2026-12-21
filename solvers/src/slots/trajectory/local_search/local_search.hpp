@@ -9,6 +9,8 @@
 
 namespace cetp::slots::local_search {
 
+inline constexpr PollingOptions POLLING_OPTIONS = DEFAULT_TRAJECTORY_POLLING;
+
 /** Runs stochastic downhill local search on `state` until limits or `search_run` budget expire. */
 void run(
     SlotState& state,
