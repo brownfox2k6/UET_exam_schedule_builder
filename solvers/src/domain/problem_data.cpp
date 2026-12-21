@@ -5,7 +5,7 @@
 #include <climits>
 #include <cstddef>
 #include <cstdint>
-#include <numeric>
+#include <functional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -179,7 +179,7 @@ auto populate_conflicts(ProblemData& data, const JaggedArray<StudentId>& section
   data.weighted_conflict_degrees.reserve(data.num_exams);
   for (ExamId exam : data.exams()) {
     const auto row = data.conflicts_csr[exam].values;
-    const int count = std::accumulate(row.begin(), row.end(), 0);
+    const int count = std::ranges::fold_left(row, 0, std::plus{});
     data.weighted_conflict_degrees.push_back(count);
   }
   return conflict_adjacency;
@@ -512,11 +512,6 @@ void populate_exam_pool_demands(ProblemData& data, const SectionPoolInfo& sectio
   }
 }
 
-void populate_capacity_pools(ProblemData& data, SectionDemands section_demands) {
-  const SectionPoolInfo section_pools = populate_section_pools(data, std::move(section_demands));
-  populate_exam_pool_demands(data, section_pools);
-}
-
 }  // namespace
 
 ProblemData::ProblemData(const Vector<Exam>& exams, const Vector<Room>& rooms) {
@@ -529,7 +524,8 @@ ProblemData::ProblemData(const Vector<Exam>& exams, const Vector<Room>& rooms) {
   populate_timestamps(*this, exams);
   populate_feasible_slots(*this, exams);
   SectionDemands section_demands = populate_feasible_rooms_and_demands(*this, exams, room_ids);
-  populate_capacity_pools(*this, std::move(section_demands));
+  const SectionPoolInfo section_pools = populate_section_pools(*this, std::move(section_demands));
+  populate_exam_pool_demands(*this, section_pools);
 }
 
 auto ProblemData::sections_of_exam(ExamId exam) const noexcept

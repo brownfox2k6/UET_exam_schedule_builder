@@ -43,6 +43,11 @@ SlotState::SlotState(const evaluation::SlotEvaluator& evaluator)
       slot_loads_(problem_->num_slots, problem_->num_room_pools, SlotLoad{}),
       pool_max_demands_(compute_pool_max_demands(*problem_)),
       slot_tight_pools_(problem_->num_slots, 0) {
+  for (PoolId pool : problem_->room_pools()) {
+    if (!problem_->pool_limits[pool].accepts(pool_max_demands_[pool])) {
+      ++base_tight_pools_;
+    }
+  }
   reset();
 }
 
@@ -51,14 +56,7 @@ void SlotState::reset() {
   std::ranges::fill(assigned_slots_, UNASSIGNED_SLOT);
   available_slots_by_exam_.reset();
   slot_loads_.fill(SlotLoad{});
-
-  int base_tight_pools = 0;
-  for (PoolId pool : problem_->room_pools()) {
-    if (!problem_->pool_limits[pool].accepts(pool_max_demands_[pool])) {
-      ++base_tight_pools;
-    }
-  }
-  std::ranges::fill(slot_tight_pools_, base_tight_pools);
+  std::ranges::fill(slot_tight_pools_, base_tight_pools_);
 
   penalty_ = 0.0;
   mutation_count_ = 0;
@@ -127,6 +125,9 @@ auto SlotState::evaluate_single_move(ExamId exam, SlotId new_slot) const -> std:
 auto SlotState::can_swap_capacity(ExamId exam_1, ExamId exam_2) const -> bool {
   const SlotId slot_1 = assigned_slots_[exam_1];
   const SlotId slot_2 = assigned_slots_[exam_2];
+  if (slot_tight_pools_[slot_1] == 0 && slot_tight_pools_[slot_2] == 0) {
+    return true;
+  }
   return for_each_swap_pool_delta(
       *problem_, exam_1, exam_2, [&](PoolId pool, SlotLoad delta) -> bool {
         return fits_load_delta(slot_1, pool, delta) && fits_load_delta(slot_2, pool, -delta);
@@ -285,7 +286,7 @@ auto SlotState::recompute_exact_penalty() -> double {
 
 void SlotState::record_penalty_delta(double delta) {
   penalty_ += delta;
-  if (++mutation_count_ == RECOMPUTE_PENALTY_INTERVAL) {
+  if (++mutation_count_ >= RECOMPUTE_PENALTY_INTERVAL) {
     recompute_exact_penalty();
   }
 }

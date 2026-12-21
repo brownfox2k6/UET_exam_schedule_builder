@@ -71,19 +71,23 @@ namespace local_search = slots::local_search;
 namespace simulated_annealing = slots::simulated_annealing;
 namespace tabu_search = slots::tabu_search;
 
-auto finite_or_none(double value) -> nb::object {
-  return std::isfinite(value) ? nb::cast(value) : nb::none();
+auto format_double(double value, bool json_safe) -> nb::object {
+  if (json_safe && !std::isfinite(value)) {
+    return nb::none();
+  }
+  return nb::cast(value);
 }
 
 auto status_name(rooms::RoomAssignmentStatus status) noexcept -> const char* {
   switch (status) {
-  case rooms::RoomAssignmentStatus::OPTIMAL:
+    using enum rooms::RoomAssignmentStatus;
+  case OPTIMAL:
     return "OPTIMAL";
-  case rooms::RoomAssignmentStatus::FEASIBLE:
+  case FEASIBLE:
     return "FEASIBLE";
-  case rooms::RoomAssignmentStatus::UNKNOWN:
+  case UNKNOWN:
     return "UNKNOWN";
-  case rooms::RoomAssignmentStatus::INFEASIBLE:
+  case INFEASIBLE:
     return "INFEASIBLE";
   }
   std::unreachable();
@@ -98,7 +102,7 @@ auto format_repr(const char* class_name, const nb::dict& fields) -> std::string 
       output += ", ";
     }
     first = false;
-    output += nb::cast<std::string>(key);
+    output += nb::str(key).c_str();
     output += '=';
     output += nb::repr(value).c_str();
   }
@@ -117,9 +121,8 @@ void bind_equality(nb::class_<Type>& bound) {
 
 auto progress_point_fields(const slots::ProgressPoint& point, bool json_safe) -> nb::dict {
   nb::dict fields;
-  fields["elapsed_seconds"] =
-      json_safe ? finite_or_none(point.elapsed_seconds) : nb::cast(point.elapsed_seconds);
-  fields["penalty"] = json_safe ? finite_or_none(point.penalty) : nb::cast(point.penalty);
+  fields["elapsed_seconds"] = format_double(point.elapsed_seconds, json_safe);
+  fields["penalty"] = format_double(point.penalty, json_safe);
   return fields;
 }
 
@@ -127,13 +130,10 @@ auto slot_result_fields(const slots::SlotResult& self, bool json_safe) -> nb::di
   nb::dict fields;
   fields["found"] = self.found();
   fields["schedule"] = nb::cast(self.schedule);
-  fields["penalty"] = json_safe ? finite_or_none(self.penalty) : nb::cast(self.penalty);
-  fields["proximity_penalty"] =
-      json_safe ? finite_or_none(self.proximity_penalty) : nb::cast(self.proximity_penalty);
-  fields["high_load_penalty"] =
-      json_safe ? finite_or_none(self.high_load_penalty) : nb::cast(self.high_load_penalty);
-  fields["elapsed_seconds"] =
-      json_safe ? finite_or_none(self.elapsed_seconds) : nb::cast(self.elapsed_seconds);
+  fields["penalty"] = format_double(self.penalty, json_safe);
+  fields["proximity_penalty"] = format_double(self.proximity_penalty, json_safe);
+  fields["high_load_penalty"] = format_double(self.high_load_penalty, json_safe);
+  fields["elapsed_seconds"] = format_double(self.elapsed_seconds, json_safe);
   fields["iterations"] = self.iterations;
   fields["stopped_early"] = self.stopped_early;
   if (json_safe) {
@@ -155,17 +155,13 @@ auto room_assignment_fields(const rooms::RoomAssignment& self, bool json_safe) -
   fields["room_count"] = self.room_count();
   fields["extra_campuses"] = self.extra_campuses;
   fields["unused_capacity"] = self.unused_capacity;
-  fields["elapsed_seconds"] =
-      json_safe ? finite_or_none(self.elapsed_seconds) : nb::cast(self.elapsed_seconds);
+  fields["elapsed_seconds"] = format_double(self.elapsed_seconds, json_safe);
   fields["non_empty_slot_count"] = self.non_empty_slot_count;
   fields["optimal_slot_count"] = self.optimal_slot_count;
   fields["feasible_slot_count"] = self.feasible_slot_count;
-  fields["max_slot_elapsed_seconds"] = json_safe ? finite_or_none(self.max_slot_elapsed_seconds)
-                                                 : nb::cast(self.max_slot_elapsed_seconds);
-  fields["total_objective_gap"] =
-      json_safe ? finite_or_none(self.total_objective_gap) : nb::cast(self.total_objective_gap);
-  fields["max_slot_relative_gap"] =
-      json_safe ? finite_or_none(self.max_slot_relative_gap) : nb::cast(self.max_slot_relative_gap);
+  fields["max_slot_elapsed_seconds"] = format_double(self.max_slot_elapsed_seconds, json_safe);
+  fields["total_objective_gap"] = format_double(self.total_objective_gap, json_safe);
+  fields["max_slot_relative_gap"] = format_double(self.max_slot_relative_gap, json_safe);
   if (json_safe) {
     nb::list rooms_by_section;
     for (cetp::SectionId section_index = 0; section_index < self.rooms_by_section.num_rows();
@@ -199,12 +195,9 @@ auto room_assignment_diagnostics_fields(
 auto schedule_diagnostics_fields(const evaluation::ScheduleDiagnostics& self, bool json_safe)
     -> nb::dict {
   nb::dict fields;
-  fields["proximity_penalty"] =
-      json_safe ? finite_or_none(self.proximity_penalty) : nb::cast(self.proximity_penalty);
-  fields["high_load_penalty"] =
-      json_safe ? finite_or_none(self.high_load_penalty) : nb::cast(self.high_load_penalty);
-  fields["total_penalty"] =
-      json_safe ? finite_or_none(self.total_penalty()) : nb::cast(self.total_penalty());
+  fields["proximity_penalty"] = format_double(self.proximity_penalty, json_safe);
+  fields["high_load_penalty"] = format_double(self.high_load_penalty, json_safe);
+  fields["total_penalty"] = format_double(self.total_penalty(), json_safe);
   fields["student_conflicts"] = self.student_conflicts;
   fields["student_conflict_pairs"] = self.student_conflict_pairs;
   fields["pool_violations"] = self.pool_violations;
@@ -407,7 +400,10 @@ void bind_models(nb::module_& module) {
 
   auto problem = nb::class_<cetp::ProblemData>(module, "ProblemData");
   problem.def(
-      nb::init<const Vector<cetp::Exam>&, const Vector<cetp::Room>&>(), "exams"_a, "rooms"_a
+      nb::init<const Vector<cetp::Exam>&, const Vector<cetp::Room>&>(),
+      "exams"_a,
+      "rooms"_a,
+      nb::call_guard<nb::gil_scoped_release>()
   );
   problem.def_ro("num_exams", &cetp::ProblemData::num_exams);
   problem.def_ro("num_slots", &cetp::ProblemData::num_slots);
@@ -1054,6 +1050,11 @@ void bind_solvers(nb::module_& module) {
          const Vector<Vector<cetp::RoomId>>& rooms_by_section) -> rooms::RoomAssignmentDiagnostics {
         JaggedArray<cetp::RoomId> flattened;
         flattened.reserve_num_rows(rooms_by_section.size());
+        int total_elements = 0;
+        for (const Vector<cetp::RoomId>& row : rooms_by_section) {
+          total_elements += row.size();
+        }
+        flattened.reserve_num_elements(total_elements);
         for (const Vector<cetp::RoomId>& row : rooms_by_section) {
           flattened.append_row(row);
         }

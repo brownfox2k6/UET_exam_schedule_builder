@@ -11,81 +11,6 @@
 #include "slots/trajectory/local_search/params.hpp"
 
 namespace cetp::slots::local_search {
-namespace {
-
-struct LoopProgress {
-  int64_t max_improvements = INT64_MAX;
-  int64_t patience = INT64_MAX;
-  int64_t improvements = 0;
-  int64_t consecutive_failures = 0;
-  bool stopped = false;
-};
-
-[[nodiscard]] auto has_more_improvements(const LoopProgress& progress) noexcept -> bool {
-  return progress.improvements < progress.max_improvements;
-}
-
-[[nodiscard]] auto within_limits(const LoopProgress& progress) noexcept -> bool {
-  return has_more_improvements(progress) && progress.consecutive_failures < progress.patience;
-}
-
-void record_improvement(SlotState& state, SearchRun& run, LoopProgress& progress) {
-  const bool improved = run.record_candidate(state);
-  if (improved) {
-    progress.consecutive_failures = 0;
-    ++progress.improvements;
-  } else {
-    run.restore_incumbent(state);
-    ++progress.consecutive_failures;
-  }
-  if (!run.step_iteration(improved)) {
-    progress.stopped = true;
-    return;
-  }
-  if (has_more_improvements(progress) && run.check_budget(true)) {
-    progress.stopped = true;
-  }
-}
-
-void record_failure(SearchRun& run, LoopProgress& progress) {
-  ++progress.consecutive_failures;
-  if (!run.step_iteration(false)) {
-    progress.stopped = true;
-  }
-}
-
-void run_local_search_loop(
-    SlotState& state,
-    NeighborhoodSampler& sampler,
-    const Params& params,
-    std::mt19937& random_engine,
-    SearchRun& run
-) {
-  LoopProgress progress{
-      .max_improvements = resolve_optional_limit(params.max_improvements()),
-      .patience = resolve_optional_limit(params.patience()),
-  };
-
-  while (within_limits(progress)) {
-    if (run.check_budget()) {
-      break;
-    }
-    const std::optional<NeighborhoodMove> move =
-        sampler.sample(state, params.move_probabilities(), random_engine);
-    const double tolerance = improvement_tolerance(state.penalty());
-    if (move.has_value() && move->delta < -tolerance) {
-      state.apply(*move);
-      record_improvement(state, run, progress);
-    } else {
-      record_failure(run, progress);
-    }
-    if (progress.stopped) {
-      break;
-    }
-  }
-}
-
-}  // namespace
 
 void run(
     SlotState& state,
@@ -94,7 +19,40 @@ void run(
     std::mt19937& random_engine,
     SearchRun& search_run
 ) {
-  run_local_search_loop(state, sampler, params, random_engine, search_run);
+  const int64_t max_improvements = resolve_optional_limit(params.max_improvements());
+  const int64_t patience = resolve_optional_limit(params.patience());
+  int64_t improvements = 0;
+  int64_t consecutive_failures = 0;
+
+  while (improvements < max_improvements && consecutive_failures < patience) {
+    if (search_run.check_budget()) {
+      break;
+    }
+    const std::optional<NeighborhoodMove> move =
+        sampler.sample(state, params.move_probabilities(), random_engine);
+    const double tolerance = improvement_tolerance(state.penalty());
+    const bool candidate_applied = move.has_value() && move->delta < -tolerance;
+    bool improved = false;
+    if (candidate_applied) {
+      state.apply(*move);
+      improved = search_run.record_candidate(state);
+      if (improved) {
+        consecutive_failures = 0;
+        ++improvements;
+      } else {
+        search_run.restore_incumbent(state);
+        ++consecutive_failures;
+      }
+    } else {
+      ++consecutive_failures;
+    }
+    if (!search_run.step_iteration(improved)) {
+      break;
+    }
+    if (candidate_applied && improvements < max_improvements && search_run.check_budget(true)) {
+      break;
+    }
+  }
 }
 
 }  // namespace cetp::slots::local_search

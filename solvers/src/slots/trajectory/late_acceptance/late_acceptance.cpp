@@ -1,7 +1,6 @@
 #include "slots/trajectory/late_acceptance/late_acceptance.hpp"
 
 #include <algorithm>
-#include <cstdint>
 #include <random>
 
 #include "slots/core/neighborhood.hpp"
@@ -21,8 +20,10 @@ public:
       : fitness_history_(history_length, initial_penalty) {}
 
   [[nodiscard]] auto accept(const AcceptanceStep& step) noexcept -> bool {
-    current_history_index_ = int(valid_steps_ % int64_t(fitness_history_.size()));
-    ++valid_steps_;
+    current_history_index_ = next_history_index_;
+    if (++next_history_index_ == fitness_history_.size()) {
+      next_history_index_ = 0;
+    }
 
     const double threshold = fitness_history_[current_history_index_];
     const double tolerance = improvement_tolerance(threshold);
@@ -36,7 +37,7 @@ public:
 
 private:
   Vector<double> fitness_history_;
-  int64_t valid_steps_ = 0;
+  int next_history_index_ = 0;
   int current_history_index_ = 0;
 };
 

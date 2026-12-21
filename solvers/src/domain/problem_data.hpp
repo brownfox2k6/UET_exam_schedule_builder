@@ -206,6 +206,9 @@ auto for_each_swap_pool_delta(
     const PoolId pool = std::min(pool_1, pool_2);
     const SlotLoad outgoing_load = pool_1 == pool ? demands_1[index_1++].load : SlotLoad{};
     const SlotLoad incoming_load = pool_2 == pool ? demands_2[index_2++].load : SlotLoad{};
+    if (incoming_load == outgoing_load) {
+      continue;
+    }
     if (!callback(pool, incoming_load - outgoing_load)) {
       return false;
     }

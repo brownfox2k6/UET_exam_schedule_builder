@@ -80,6 +80,11 @@ public:
         params_(params),
         pheromone_(problem_.num_exams, problem_.num_slots, params_.tau_max()),
         intensifier_seed_engine_(make_random_engine(base_seed, INTENSIFIER_STREAM_ID)) {
+    if (params_.alpha() > 0.0) {
+      alpha_log_pheromone_ = Matrix<double>(
+          problem_.num_exams, problem_.num_slots, params_.alpha() * std::log(params_.tau_max())
+      );
+    }
     if (params_.has_intensifier()) {
       sampler_.emplace(problem_);
     }
@@ -108,22 +113,18 @@ private:
 
   Params params_;
   Matrix<double> pheromone_;
+  Matrix<double> alpha_log_pheromone_;
   Vector<AntWorker> workers_;
   std::optional<NeighborhoodSampler> sampler_;
   std::mt19937 intensifier_seed_engine_;
 
-  [[nodiscard]] auto next_intensifier_seed() -> uint64_t {
+  [[nodiscard]] auto intensify_state(SlotState& state, SearchBudget remaining_budget) -> bool {
+    assert(params_.has_intensifier());
     constexpr int UINT32_BIT_WIDTH = 32;
     const auto high = uint64_t(intensifier_seed_engine_());
     const auto low = uint64_t(intensifier_seed_engine_());
-    return (high << UINT32_BIT_WIDTH) | low;
-  }
-
-  [[nodiscard]] auto intensify_state(SlotState& state, SearchBudget remaining_budget) -> bool {
-    assert(params_.has_intensifier());
-    return improve_slots_in_place(
-        state, *sampler_, *params_.intensifier(), remaining_budget, next_intensifier_seed()
-    );
+    const uint64_t seed = (high << UINT32_BIT_WIDTH) | low;
+    return improve_slots_in_place(state, *sampler_, *params_.intensifier(), remaining_budget, seed);
   }
 
   [[nodiscard]] static auto compute_slot_deltas(
@@ -163,7 +164,7 @@ private:
 
       double log_weight = 0.0;
       if (alpha > 0.0) {
-        log_weight += alpha * std::log(pheromone_[exam, slot]);
+        log_weight += alpha_log_pheromone_[exam, slot];
       }
       if (beta > 0.0) {
         log_weight -= beta * std::log(smoothing + normalized_delta);
@@ -265,13 +266,20 @@ private:
   }
 
   void update_pheromone(const Schedule& schedule) {
-    const double retention = 1.0 - params_.rho();
+    const double rho = params_.rho();
+    const double retention = 1.0 - rho;
+    const double rho_tau_max = rho * params_.tau_max();
+    const double rho_tau_min = rho * params_.tau_min();
+    const double alpha = params_.alpha();
     for (ExamId exam : problem_.exams()) {
       const SlotId assigned_slot = schedule[exam];
       for (SlotId slot : problem_.feasible_slots_by_exam[exam]) {
-        const double target = slot == assigned_slot ? params_.tau_max() : params_.tau_min();
-        const double deposit = params_.rho() * target;
-        pheromone_[exam, slot] = (retention * pheromone_[exam, slot]) + deposit;
+        const double deposit = slot == assigned_slot ? rho_tau_max : rho_tau_min;
+        const double updated = (retention * pheromone_[exam, slot]) + deposit;
+        pheromone_[exam, slot] = updated;
+        if (alpha > 0.0) {
+          alpha_log_pheromone_[exam, slot] = alpha * std::log(updated);
+        }
       }
     }
   }

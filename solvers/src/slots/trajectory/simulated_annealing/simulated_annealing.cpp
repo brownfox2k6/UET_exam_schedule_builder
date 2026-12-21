@@ -18,11 +18,14 @@ class SimulatedAnnealingPolicy {
 public:
   SimulatedAnnealingPolicy(const Params& params, bool has_horizon)
       : minimum_temperature_(params.min_temp()),
-        log_initial_temperature_(std::log(params.initial_temp())),
-        log_minimum_temperature_(std::log(params.min_temp())),
         use_horizon_cooling_(!params.cooling_rate().has_value() && has_horizon),
         decay_rate_(params.cooling_rate().value_or(Params::DEFAULT_COOLING_RATE)),
-        temperature_(params.initial_temp()) {}
+        temperature_(params.initial_temp()) {
+    if (use_horizon_cooling_) {
+      log_initial_temperature_ = std::log(params.initial_temp());
+      log_minimum_temperature_ = std::log(params.min_temp());
+    }
+  }
 
   [[nodiscard]] auto accept(const AcceptanceStep& step, std::mt19937& random_engine) const -> bool {
     if (step.delta <= 0.0) {
@@ -44,8 +47,7 @@ private:
       return temperature_;
     }
     const double log_temperature =
-        log_initial_temperature_
-        + ((log_minimum_temperature_ - log_initial_temperature_) * budget_progress);
+        std::lerp(log_initial_temperature_, log_minimum_temperature_, budget_progress);
     return std::max(minimum_temperature_, std::exp(log_temperature));
   }
 

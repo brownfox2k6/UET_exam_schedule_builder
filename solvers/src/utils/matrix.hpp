@@ -16,7 +16,7 @@ public:
   Matrix(int rows, int cols, T value = T())
       : num_rows_(rows),
         num_cols_(cols) {
-    assert(rows > 0 && cols > 0);
+    assert(num_rows_ > 0 && num_cols_ > 0);
     data_.assign(num_rows_ * num_cols_, value);
   }
 
@@ -26,26 +26,26 @@ public:
   [[nodiscard]] auto num_elements() const noexcept -> int { return data_.size(); }
 
   /** Accesses the element at `[row, col]`. */
-  [[nodiscard]] auto operator[](int row, int col) -> T& {
+  [[nodiscard]] auto operator[](int row, int col) noexcept -> T& {
     assert(row >= 0 && row < num_rows_);
     assert(col >= 0 && col < num_cols_);
     return data_[(row * num_cols_) + col];
   }
 
-  [[nodiscard]] auto operator[](int row, int col) const -> const T& {
+  [[nodiscard]] auto operator[](int row, int col) const noexcept -> const T& {
     assert(row >= 0 && row < num_rows_);
     assert(col >= 0 && col < num_cols_);
     return data_[(row * num_cols_) + col];
   }
 
   /** Returns a contiguous mutable view of `row`. */
-  [[nodiscard]] auto row(int row) -> Span<T> {
+  [[nodiscard]] auto row(int row) noexcept -> Span<T> {
     assert(row >= 0 && row < num_rows_);
     return {data_.data() + (row * num_cols_), num_cols_};
   }
 
   /** Returns a contiguous read-only view of `row`. */
-  [[nodiscard]] auto row(int row) const -> Span<const T> {
+  [[nodiscard]] auto row(int row) const noexcept -> Span<const T> {
     assert(row >= 0 && row < num_rows_);
     return {data_.data() + (row * num_cols_), num_cols_};
   }

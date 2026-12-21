@@ -89,12 +89,10 @@ auto NeighborhoodSampler::sample_kempe_move(const SlotState& state, std::mt19937
     return std::nullopt;
   }
   const SlotId target_slot = state.sample_other_feasible_slot(seed_exam, random_engine);
-  const std::optional<double> delta =
-      state.evaluate_kempe_chain(seed_exam, target_slot, kempe_scratch_, transitions_);
-  if (!delta.has_value()) {
-    return std::nullopt;
-  }
-  return NeighborhoodMove{.transitions = transitions_, .delta = *delta};
+  return state.evaluate_kempe_chain(seed_exam, target_slot, kempe_scratch_, transitions_)
+      .transform([this](double delta) -> NeighborhoodMove {
+        return {.transitions = transitions_, .delta = delta};
+      });
 }
 
 auto NeighborhoodSampler::sample(

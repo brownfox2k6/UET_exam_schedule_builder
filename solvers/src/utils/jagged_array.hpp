@@ -71,9 +71,7 @@ public:
   void finish_row() { offsets_.push_back(values_.size()); }
 
   void append_row(Span<const T> row) {
-    for (const T& value : row) {
-      append(value);
-    }
+    values_.append_range(row);
     finish_row();
   }
 
@@ -81,14 +79,14 @@ public:
   [[nodiscard]] auto num_elements() const noexcept -> int { return values_.size(); }
   [[nodiscard]] auto offsets() const noexcept -> const Vector<int>& { return offsets_; }
 
-  [[nodiscard]] auto operator[](int row_index) -> Span<T> {
+  [[nodiscard]] auto operator[](int row_index) noexcept -> Span<T> {
     assert(row_index >= 0 && row_index < num_rows());
     const int start = offsets_[row_index];
     const int end = offsets_[row_index + 1];
     return Span<T>{values_}.subspan(start, end - start);
   }
 
-  [[nodiscard]] auto operator[](int row_index) const -> Span<const T> {
+  [[nodiscard]] auto operator[](int row_index) const noexcept -> Span<const T> {
     assert(row_index >= 0 && row_index < num_rows());
     const int start = offsets_[row_index];
     const int end = offsets_[row_index + 1];

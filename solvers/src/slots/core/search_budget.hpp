@@ -59,10 +59,9 @@ public:
   }
 
   [[nodiscard]] auto remaining_seconds() const noexcept -> std::optional<double> {
-    if (!time_limit_.has_value()) {
-      return std::nullopt;
-    }
-    return std::max(0.0, *time_limit_ - elapsed_seconds());
+    return time_limit_.transform([this](double limit) -> double {
+      return std::max(0.0, limit - elapsed_seconds());
+    });
   }
 
   [[nodiscard]] auto is_expired() const noexcept -> bool {

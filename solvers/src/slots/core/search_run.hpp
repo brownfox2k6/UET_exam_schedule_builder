@@ -131,13 +131,16 @@ public:
    * Resynchronizes `state` via `SlotState::recompute_exact_penalty_breakdown()` to prevent drift.
    */
   auto record_candidate(SlotState& state) -> bool {
-    const bool is_first_incumbent = !has_incumbent();
+    if (!has_incumbent()) {
+      set_incumbent(state, state.recompute_exact_penalty_breakdown());
+      return true;
+    }
     const double tolerance = improvement_tolerance(best_penalty_);
-    if (!is_first_incumbent && state.penalty() >= best_penalty_ - tolerance) {
+    if (state.penalty() >= best_penalty_ - tolerance) {
       return false;
     }
     const evaluation::PenaltyBreakdown breakdown = state.recompute_exact_penalty_breakdown();
-    if (!is_first_incumbent && breakdown.total() >= best_penalty_ - tolerance) {
+    if (breakdown.total() >= best_penalty_ - tolerance) {
       return false;
     }
     set_incumbent(state, breakdown);

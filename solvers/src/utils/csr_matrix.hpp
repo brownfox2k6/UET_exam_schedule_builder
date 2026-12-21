@@ -29,6 +29,14 @@ public:
   explicit CsrMatrix(const Matrix<T>& matrix, T zero_value = T()) {
     offsets_.assign(matrix.num_rows() + 1, 0);
     const Vector<T>& matrix_data = matrix.data();
+    int non_zero_count = 0;
+    for (const T& value : matrix_data) {
+      if (value != zero_value) {
+        ++non_zero_count;
+      }
+    }
+    indices_.reserve(non_zero_count);
+    values_.reserve(non_zero_count);
     int flat_index = 0;
     for (int row = 0; row < matrix.num_rows(); ++row) {
       for (int col = 0; col < matrix.num_cols(); ++col) {
@@ -41,15 +49,13 @@ public:
       }
       offsets_[row + 1] = values_.size();
     }
-    indices_.shrink_to_fit();
-    values_.shrink_to_fit();
   }
 
   [[nodiscard]] auto num_rows() const noexcept -> int { return offsets_.size() - 1; }
   [[nodiscard]] auto num_elements() const noexcept -> int { return values_.size(); }
   [[nodiscard]] auto offsets() const noexcept -> const Vector<int>& { return offsets_; }
 
-  [[nodiscard]] auto operator[](int row_index) const -> CsrRowView<const T> {
+  [[nodiscard]] auto operator[](int row_index) const noexcept -> CsrRowView<const T> {
     assert(row_index >= 0 && row_index < num_rows());
     const int start = offsets_[row_index];
     const int end = offsets_[row_index + 1];

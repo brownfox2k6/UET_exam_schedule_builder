@@ -67,11 +67,12 @@ struct SlotSolution {
 
 [[nodiscard]] auto map_solver_status(sat::CpSolverStatus status) noexcept -> RoomAssignmentStatus {
   switch (status) {
-  case sat::CpSolverStatus::OPTIMAL:
+    using enum sat::CpSolverStatus;
+  case OPTIMAL:
     return RoomAssignmentStatus::OPTIMAL;
-  case sat::CpSolverStatus::FEASIBLE:
+  case FEASIBLE:
     return RoomAssignmentStatus::FEASIBLE;
-  case sat::CpSolverStatus::INFEASIBLE:
+  case INFEASIBLE:
     return RoomAssignmentStatus::INFEASIBLE;
   default:
     return RoomAssignmentStatus::UNKNOWN;
@@ -87,7 +88,9 @@ public:
   SlotSolver(const ProblemData& problem, Span<const ExamId> slot_exams)
       : problem_(problem),
         slot_exams_(slot_exams),
-        section_campus_indices_(problem.num_campuses, UNSET_CAMPUS_INDEX) {}
+        section_campus_indices_(problem.num_campuses, UNSET_CAMPUS_INDEX) {
+    section_campus_variables_.reserve(problem.num_campuses);
+  }
 
   [[nodiscard]] auto solve(double time_limit, int solver_seed) -> SlotSolution {
     build_model();
@@ -462,13 +465,14 @@ auto assign_rooms(
   // Exams in different time slots never share rooms, so each non-empty slot is solved separately.
   const JaggedArray<ExamId> exams_by_slot = group_exams_by_slot(problem, schedule);
   const int workers = std::min(params.num_workers(), problem.num_slots);
+  assert(workers >= 1);
 
   Vector<SlotSolution> slot_solutions(problem.num_slots);
   // Short-circuit only on INFEASIBLE (the most severe status) so mixed UNKNOWN/INFEASIBLE
   // schedules stay deterministic across worker counts.
   std::atomic<bool> abort_remaining{false};
 
-#pragma omp parallel for schedule(dynamic) num_threads(workers)
+#pragma omp parallel for schedule(dynamic) if (workers > 1) num_threads(workers)
   for (SlotId slot = 0; slot < problem.num_slots; ++slot) {
     if (exams_by_slot[slot].empty() || abort_remaining.load(std::memory_order_relaxed)) {
       continue;

@@ -28,3 +28,4 @@ Diagnostics:
     ]
     CheckOptions:
       bugprone-easily-swappable-parameters.MinimumLength: '3'
+      readability-function-cognitive-complexity.IgnoreMacros: 'true'

@@ -23,7 +23,7 @@ enum class RoomAssignmentStatus : std::int8_t { OPTIMAL, FEASIBLE, UNKNOWN, INFE
  */
 struct RoomAssignment {
   // NOLINTBEGIN(*-non-private-*)
-  RoomAssignmentStatus status{};
+  RoomAssignmentStatus status = RoomAssignmentStatus::UNKNOWN;
   JaggedArray<RoomId> rooms_by_section{};  // NOLINT(readability-redundant-member-init)
   int64_t extra_campuses{};
   int64_t unused_capacity{};

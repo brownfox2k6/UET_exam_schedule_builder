@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <ranges>
 
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
@@ -45,9 +46,10 @@ public:
 
     Vector<uint8_t> reachable(target, 0);
     reachable[0] = 1;
+    int max_reachable = 0;
     int best_sum = INT_MAX;
     for (int value : values) {
-      relax_value(value, target, reachable, best_sum);
+      relax_value(value, target, reachable, max_reachable, best_sum);
       if (best_sum == target) {
         break;
       }
@@ -66,7 +68,7 @@ public:
     assert(!values.empty());
     assert(target > 0);
 
-    Vector<int> weights(values.begin(), values.end());
+    Vector<int> weights(std::from_range, values);
     std::ranges::sort(weights, std::ranges::greater{});
     int sum = 0;
     int count = 0;
@@ -86,13 +88,14 @@ private:
       int value,
       int target,
       Vector<uint8_t>& reachable,
+      int& max_reachable,
       int& best_sum
   ) noexcept {
     if (value >= target) {
       best_sum = std::min(best_sum, value);
       return;
     }
-    for (int sum = target - 1; sum >= 0; --sum) {
+    for (int sum = max_reachable; sum >= 0; --sum) {
       if (reachable[sum] == 0) {
         continue;
       }
@@ -103,6 +106,7 @@ private:
         reachable[next_sum] = 1;
       }
     }
+    max_reachable = std::min(target - 1, max_reachable + value);
   }
 };
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 
 #include "domain/problem_data.hpp"
@@ -8,6 +9,7 @@
 #include "utils/jagged_array.hpp"
 #include "utils/matrix.hpp"
 #include "utils/span.hpp"
+#include "utils/vector.hpp"
 
 namespace cetp::evaluation {
 
@@ -20,7 +22,7 @@ struct PenaltyBreakdown {
   double high_load_penalty = 0.0;
   // NOLINTEND(*-non-private-*)
 
-  [[nodiscard]] auto total() const noexcept -> double {
+  [[nodiscard]] constexpr auto total() const noexcept -> double {
     return proximity_penalty + high_load_penalty;
   }
 
@@ -154,13 +156,22 @@ private:
       SymmetricReassignment reassignment
   ) const -> double;
 
+  struct PoolLoadPenaltyCurve {
+    double room_threshold = INFINITY;
+    double room_scale = 0.0;
+    double seat_threshold = INFINITY;
+    double seat_scale = 0.0;
+  };
+
+  [[nodiscard]] static auto build_pool_load_curves(const ProblemData& problem, const Params& params)
+      -> Vector<PoolLoadPenaltyCurve>;
+
   const ProblemData* problem_ = nullptr;
   Matrix<double> proximity_penalties_;
   JaggedArray<double> conflict_weights_;
 
   double high_load_penalty_weight_ = 0.0;
-  double high_load_threshold_ = 0.0;
-  double inverse_high_load_headroom_ = 1.0;
+  Vector<PoolLoadPenaltyCurve> pool_load_curves_;
 };
 
 /** Non-throwing Stage-1 feasibility and objective diagnostics for any complete schedule. */
@@ -174,11 +185,11 @@ struct ScheduleDiagnostics {
   int infeasible_slot_assignments = 0;
   // NOLINTEND(*-non-private-*)
 
-  [[nodiscard]] auto total_penalty() const noexcept -> double {
+  [[nodiscard]] constexpr auto total_penalty() const noexcept -> double {
     return proximity_penalty + high_load_penalty;
   }
 
-  [[nodiscard]] auto stage_1_feasible() const noexcept -> bool {
+  [[nodiscard]] constexpr auto stage_1_feasible() const noexcept -> bool {
     return student_conflicts == 0 && pool_violations == 0 && infeasible_slot_assignments == 0;
   }
 

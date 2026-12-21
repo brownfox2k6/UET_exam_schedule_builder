@@ -6,7 +6,6 @@
 #include <optional>
 #include <random>
 
-#include "domain/types.hpp"
 #include "slots/core/neighborhood.hpp"
 #include "slots/core/reservoir_selector.hpp"
 #include "slots/core/search_run.hpp"
@@ -21,13 +20,9 @@ namespace cetp::slots::tabu_search {
 namespace {
 
 constexpr int MAX_SAMPLE_ATTEMPT_MULTIPLIER = 4;
+constexpr int CANDIDATE_BUDGET_CHECK_MASK = 63;
 
-struct TabuAssignment {
-  ExamId exam = INVALID_EXAM;
-  SlotId slot = UNASSIGNED_SLOT;
-};
-
-[[nodiscard]] auto saturating_multiply(int value, int multiplier) noexcept -> int {
+[[nodiscard]] constexpr auto saturating_multiply(int value, int multiplier) noexcept -> int {
   const int limit = INT_MAX / multiplier;
   return value > limit ? INT_MAX : value * multiplier;
 }
@@ -127,12 +122,10 @@ public:
       if (run_.check_budget()) {
         break;
       }
-
       select_best_candidate(iteration);
       if (run_.stopped_early()) {
         break;
       }
-
       const bool improved = commit_selection(iteration);
       if (!run_.step_iteration(improved)) {
         break;
@@ -179,7 +172,7 @@ private:
     const int max_attempts = saturating_multiply(target_candidates, MAX_SAMPLE_ATTEMPT_MULTIPLIER);
     int feasible_found = 0;
     for (int attempt = 0; attempt < max_attempts && feasible_found < target_candidates; ++attempt) {
-      if (run_.check_budget()) {
+      if (attempt > 0 && (attempt & CANDIDATE_BUDGET_CHECK_MASK) == 0 && run_.check_budget(true)) {
         return;
       }
       const std::optional<NeighborhoodMove> candidate =
@@ -189,18 +182,6 @@ private:
         evaluate_candidate(*candidate, iteration, best_penalty);
       }
     }
-  }
-
-  void mark_tabu(TabuAssignment assignment, int64_t expiry) {
-    tabu_until_[assignment.exam, assignment.slot] =
-        std::max(tabu_until_[assignment.exam, assignment.slot], expiry);
-  }
-
-  void apply_chosen_move(const NeighborhoodMove& move, int64_t tabu_expiry) {
-    for (const ExamTransition& transition : move.transitions) {
-      mark_tabu({.exam = transition.exam, .slot = transition.old_slot}, tabu_expiry);
-    }
-    state_.apply(move);
   }
 
   [[nodiscard]] auto commit_selection(int64_t iteration) -> bool {
@@ -214,7 +195,12 @@ private:
     }
     const int tenure =
         random_int_inclusive(random_engine_, params_.min_tenure(), params_.max_tenure());
-    apply_chosen_move(*chosen, iteration + int64_t(tenure));
+    const int64_t tabu_expiry = iteration + int64_t(tenure);
+    for (const ExamTransition& transition : chosen->transitions) {
+      int64_t& slot_expiry = tabu_until_[transition.exam, transition.old_slot];
+      slot_expiry = std::max(slot_expiry, tabu_expiry);
+    }
+    state_.apply(*chosen);
     return run_.record_candidate(state_);
   }
 

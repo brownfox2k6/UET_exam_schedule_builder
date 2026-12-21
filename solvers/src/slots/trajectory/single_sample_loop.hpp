@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <random>
+#include <type_traits>
 #include <utility>
 
 #include "slots/core/move_probabilities.hpp"
@@ -32,22 +33,18 @@ struct AcceptanceStep {
   double budget_progress = 0.0;
 };
 
+/** Policy accepted by `run_single_sample_loop`. */
+template <typename Policy>
+concept SingleSamplePolicy =
+    requires(Policy& policy, const AcceptanceStep& step, std::mt19937& random_engine) {
+      { policy.accept(step, random_engine) } -> std::convertible_to<bool>;
+    } || requires(Policy& policy, const AcceptanceStep& step) {
+      { policy.accept(step) } -> std::convertible_to<bool>;
+    };
+
 namespace detail {
 
-template <typename Policy>
-[[nodiscard]] auto evaluate_acceptance(
-    Policy& policy,
-    const AcceptanceStep& step,
-    std::mt19937& random_engine
-) -> bool {
-  if constexpr (requires { policy.accept(step, random_engine); }) {
-    return policy.accept(step, random_engine);
-  } else {
-    return policy.accept(step);
-  }
-}
-
-template <typename Policy>
+template <SingleSamplePolicy Policy>
 [[nodiscard]] auto try_single_sample_move(
     SlotState& state,
     NeighborhoodSampler& sampler,
@@ -66,8 +63,14 @@ template <typename Policy>
       .delta = move->delta,
       .budget_progress = run.budget_progress(options.num_iterations),
   };
+  bool accepted = false;
+  if constexpr (requires { policy.accept(step, random_engine); }) {
+    accepted = policy.accept(step, random_engine);
+  } else {
+    accepted = policy.accept(step);
+  }
   bool improved = false;
-  if (evaluate_acceptance(policy, step, random_engine)) {
+  if (accepted) {
     state.apply(*move);
     improved = run.record_candidate(state);
   }
@@ -88,6 +91,7 @@ template <typename Policy>
  * polling, delegating acceptance/history updates to `make_policy`.
  */
 template <std::invocable<SingleSampleInitialState> PolicyFactory>
+  requires SingleSamplePolicy<std::invoke_result_t<PolicyFactory, SingleSampleInitialState>>
 void run_single_sample_loop(
     SlotState& state,
     NeighborhoodSampler& sampler,

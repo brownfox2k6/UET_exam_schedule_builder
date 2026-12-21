@@ -191,6 +191,7 @@ private:
   Matrix<SlotLoad> slot_loads_;
   Vector<SlotLoad> pool_max_demands_;
   Vector<int> slot_tight_pools_;
+  int base_tight_pools_ = 0;
 
   static constexpr int RECOMPUTE_PENALTY_INTERVAL = 4096;
 
