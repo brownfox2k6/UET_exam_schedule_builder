@@ -2,38 +2,24 @@
 
 #include <algorithm>
 #include <cassert>
-#include <climits>
-#include <compare>
 #include <cstdint>
-#include <optional>
 #include <random>
 
 #include "domain/problem_data.hpp"
 #include "domain/types.hpp"
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
+#include "slots/constructive/constructive_state.hpp"
 #include "slots/constructive/dsatur/params.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_result.hpp"
-#include "slots/core/slot_state.hpp"
 #include "utils/random.hpp"
+#include "utils/span.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp::slots {
 namespace {
-
-/** Orders unscheduled exams by remaining feasible slots, conflicts, and enrollment. */
-struct ExamPriority {
-  // NOLINTBEGIN(*-non-private-*)
-  int saturation_degree = INT_MIN;
-  int conflict_degree = INT_MIN;
-  int weighted_conflict_degree = INT_MIN;
-  int student_count = INT_MIN;
-  // NOLINTEND(*-non-private-*)
-
-  auto operator<=>(const ExamPriority&) const -> std::strong_ordering = default;
-};
 
 struct ScoredSlot {
   double delta = 0.0;
@@ -41,22 +27,25 @@ struct ScoredSlot {
 };
 
 [[nodiscard]] auto choose_greedy_slot(
-    const SlotState& state,
+    const ConstructiveState& state,
     ExamId exam,
+    Span<const SlotId> feasible_slots,
     std::mt19937& random_engine
-) -> std::optional<ScoredSlot> {
-  std::optional<ScoredSlot> best;
-  int tie_count = 0;
+) -> ScoredSlot {
+  assert(!feasible_slots.empty());
+  double anchor_delta = state.delta_penalty(exam, feasible_slots[0]);
+  ScoredSlot best{.delta = anchor_delta, .slot = feasible_slots[0]};
+  int tie_count = 1;
 
-  for (SlotId slot : state.conflict_free_slots(exam)) {
-    if (!state.can_fit_capacity(exam, slot)) {
-      continue;
-    }
+  for (int index = 1; index < feasible_slots.size(); ++index) {
+    const SlotId slot = feasible_slots[index];
     const double delta = state.delta_penalty(exam, slot);
-    if (!best.has_value() || delta < best->delta) {
+    const double tolerance = SearchRun::improvement_tolerance(anchor_delta);
+    if (delta < anchor_delta - tolerance) {
+      anchor_delta = delta;
       best = {.delta = delta, .slot = slot};
       tie_count = 1;
-    } else if (delta == best->delta) {
+    } else if (delta <= anchor_delta + tolerance) {
       ++tie_count;
       if (random_int(random_engine, 0, tie_count) == 0) {
         best = {.delta = delta, .slot = slot};
@@ -67,20 +56,17 @@ struct ScoredSlot {
 }
 
 [[nodiscard]] auto choose_rcl_slot(
-    const SlotState& state,
+    const ConstructiveState& state,
     ExamId exam,
+    Span<const SlotId> feasible_slots,
     int candidate_list_size,
     std::mt19937& random_engine,
     Vector<ScoredSlot>& scored_slots
-) -> std::optional<ScoredSlot> {
+) -> ScoredSlot {
+  assert(!feasible_slots.empty());
   scored_slots.clear();
-  for (SlotId slot : state.conflict_free_slots(exam)) {
-    if (state.can_fit_capacity(exam, slot)) {
-      scored_slots.push_back({.delta = state.delta_penalty(exam, slot), .slot = slot});
-    }
-  }
-  if (scored_slots.empty()) {
-    return std::nullopt;
+  for (SlotId slot : feasible_slots) {
+    scored_slots.push_back({.delta = state.delta_penalty(exam, slot), .slot = slot});
   }
 
   // Shuffle first and sort strictly by `delta` so equal-cost ties vary uniformly across runs.
@@ -91,69 +77,34 @@ struct ScoredSlot {
 }
 
 [[nodiscard]] auto construct_single_attempt(
-    SlotState& state,
+    ConstructiveState& state,
     std::mt19937& random_engine,
     int candidate_list_size,
+    Vector<SlotId>& feasible_slots,
     Vector<ScoredSlot>& scored_slots
 ) -> bool {
   state.reset();
 
   for (int step = 0; step < state.problem().num_exams; ++step) {
-    const ExamId exam = select_next_exam(state);
+    const ExamId exam = state.select_next_exam();
     assert(exam != INVALID_EXAM);
 
-    const std::optional<ScoredSlot> chosen =
-        candidate_list_size == 1
-            ? choose_greedy_slot(state, exam, random_engine)
-            : choose_rcl_slot(state, exam, candidate_list_size, random_engine, scored_slots);
-    if (!chosen.has_value()) {
+    state.collect_feasible_slots(exam, feasible_slots);
+    if (feasible_slots.empty()) {
       return false;
     }
-    state.assign(exam, chosen->slot, chosen->delta);
+    const ScoredSlot chosen =
+        candidate_list_size == 1
+            ? choose_greedy_slot(state, exam, feasible_slots, random_engine)
+            : choose_rcl_slot(
+                  state, exam, feasible_slots, candidate_list_size, random_engine, scored_slots
+              );
+    state.assign(exam, chosen.slot, chosen.delta);
   }
   return true;
 }
 
 }  // namespace
-
-auto select_next_exam(const SlotState& state) -> ExamId {
-  // Ordering from van Bulck et al., DOI 10.1007/s10951-023-00799-1, tightened with capacity.
-  // Forward-checking dead-end short-circuit: if any unscheduled exam has 0 feasible slots,
-  // construction cannot succeed from this state so return it immediately.
-  const ProblemData& problem = state.problem();
-  ExamId best_exam = INVALID_EXAM;
-  int best_feasible = INT_MAX;
-  ExamPriority best_key{};
-  for (ExamId exam : problem.exams()) {
-    if (state.assigned_slot(exam) != UNASSIGNED_SLOT) {
-      continue;
-    }
-    if (state.conflict_free_count(exam) == 0) {
-      return exam;
-    }
-    const int feasible_count = best_exam == INVALID_EXAM
-                                   ? state.count_feasible_slots(exam)
-                                   : state.count_feasible_slots_capped(exam, best_feasible);
-    if (feasible_count == 0) {
-      return exam;
-    }
-    if (feasible_count > best_feasible) {
-      continue;
-    }
-    const ExamPriority key{
-        .saturation_degree = -feasible_count,
-        .conflict_degree = problem.conflicts_csr[exam].size(),
-        .weighted_conflict_degree = problem.weighted_conflict_degrees[exam],
-        .student_count = problem.exam_student_counts[exam],
-    };
-    if (key > best_key) {
-      best_exam = exam;
-      best_feasible = feasible_count;
-      best_key = key;
-    }
-  }
-  return best_exam;
-}
 
 auto construct_slots(
     const ProblemData& problem,
@@ -166,10 +117,12 @@ auto construct_slots(
   params.validate_stopping(budget, bool(callback));
 
   const evaluation::SlotEvaluator evaluator(problem, evaluation_params);
-  SlotState state(evaluator);
+  ConstructiveState state(evaluator);
   std::mt19937 random_engine = make_random_engine(base_seed);
   SearchRun run(budget, callback);
 
+  Vector<SlotId> feasible_slots;
+  feasible_slots.reserve(problem.num_slots);
   Vector<ScoredSlot> scored_slots;
   if (params.candidate_list_size() > 1) {
     scored_slots.reserve(problem.num_slots);
@@ -180,9 +133,10 @@ auto construct_slots(
     if (run.check_budget()) {
       break;
     }
-    const bool constructed =
-        construct_single_attempt(state, random_engine, params.candidate_list_size(), scored_slots);
-    const bool improved = constructed && run.record_candidate(state);
+    const bool constructed = construct_single_attempt(
+        state, random_engine, params.candidate_list_size(), feasible_slots, scored_slots
+    );
+    const bool improved = constructed && run.record_candidate(state.slot_state());
     if (!run.step_iteration(improved) || constructed) {
       break;
     }

@@ -1,0 +1,185 @@
+#include "slots/constructive/constructive_state.hpp"
+
+#include <algorithm>
+#include <cassert>
+#include <climits>
+#include <cmath>
+#include <compare>
+#include <cstdint>
+
+#include "domain/problem_data.hpp"
+#include "domain/types.hpp"
+#include "evaluation/slot_evaluator.hpp"
+#include "slots/core/search_run.hpp"
+#include "utils/vector.hpp"
+
+namespace cetp::slots {
+namespace {
+
+/** Orders unscheduled exams by remaining feasible slots, conflicts, and enrollment. */
+struct ExamPriority {
+  // NOLINTBEGIN(*-non-private-*)
+  int saturation_degree = INT_MIN;
+  int conflict_degree = INT_MIN;
+  int weighted_conflict_degree = INT_MIN;
+  int student_count = INT_MIN;
+  // NOLINTEND(*-non-private-*)
+
+  auto operator<=>(const ExamPriority&) const -> std::strong_ordering = default;
+};
+
+}  // namespace
+
+ConstructiveState::ConstructiveState(const evaluation::SlotEvaluator& evaluator)
+    : state_(evaluator),
+      evaluator_(&evaluator),
+      proximity_delta_(evaluator.problem().num_exams, evaluator.problem().num_slots, 0.0),
+      pool_peak_loads_(evaluator.problem().num_room_pools, SlotLoad{}),
+      slot_in_tight_list_(evaluator.problem().num_slots, uint8_t{0}) {
+  tight_slots_.reserve(evaluator.problem().num_slots);
+  reset();
+}
+
+void ConstructiveState::reset() {
+  state_.reset();
+  proximity_delta_.fill(0.0);
+  std::ranges::fill(pool_peak_loads_, SlotLoad{});
+  tight_slots_.clear();
+  std::ranges::fill(slot_in_tight_list_, uint8_t{0});
+#ifndef NDEBUG
+  cache_valid_ = true;
+#endif
+
+  for (SlotId slot : problem().slots()) {
+    record_tight_slot(slot);
+  }
+}
+
+void ConstructiveState::record_tight_slot(SlotId slot) {
+  if (slot_in_tight_list_[slot] == 0 && state_.is_slot_tight(slot)) {
+    slot_in_tight_list_[slot] = 1;
+    tight_slots_.push_back(slot);
+  }
+}
+
+auto ConstructiveState::can_fit_peak_loads(ExamId exam) const -> bool {
+  return std::ranges::all_of(
+      problem().exam_pool_demands[exam], [&](const PoolDemand& demand) -> bool {
+        return problem().pool_limits[demand.pool].accepts(
+            pool_peak_loads_[demand.pool] + demand.load
+        );
+      }
+  );
+}
+
+auto ConstructiveState::count_feasible_slots_capped(ExamId exam, int max_count) const -> int {
+  const int conflict_free = state_.conflict_free_count(exam);
+  if (tight_slots_.empty() || can_fit_peak_loads(exam)) {
+    return conflict_free;
+  }
+  if (tight_slots_.size() < conflict_free) {
+    if (conflict_free - tight_slots_.size() > max_count) {
+      return max_count + 1;
+    }
+    int blocked_count = 0;
+    for (SlotId slot : tight_slots_) {
+      if (state_.is_conflict_free(exam, slot) && !state_.can_fit_capacity(exam, slot)) {
+        ++blocked_count;
+      }
+    }
+    return conflict_free - blocked_count;
+  }
+  int feasible_count = 0;
+  for (SlotId slot : state_.conflict_free_slots(exam)) {
+    if (state_.can_fit_capacity(exam, slot) && ++feasible_count > max_count) {
+      return feasible_count;
+    }
+  }
+  return feasible_count;
+}
+
+void ConstructiveState::collect_feasible_slots(ExamId exam, Vector<SlotId>& feasible_slots) const {
+#ifndef NDEBUG
+  assert(cache_valid_);
+#endif
+  feasible_slots.clear();
+  if (tight_slots_.empty() || can_fit_peak_loads(exam)) {
+    feasible_slots.assign_range(state_.conflict_free_slots(exam));
+    return;
+  }
+  for (SlotId slot : state_.conflict_free_slots(exam)) {
+    if (state_.can_fit_capacity(exam, slot)) {
+      feasible_slots.push_back(slot);
+    }
+  }
+}
+
+auto ConstructiveState::select_next_exam() const -> ExamId {
+#ifndef NDEBUG
+  assert(cache_valid_);
+#endif
+  // Ordering from van Bulck et al., DOI 10.1007/s10951-023-00799-1, tightened with capacity.
+  // Forward-checking dead-end short-circuit: if any unscheduled exam has 0 feasible slots,
+  // construction cannot succeed from this state so return it immediately.
+  const ProblemData& current_problem = problem();
+  ExamId best_exam = INVALID_EXAM;
+  int best_feasible = INT_MAX;
+  ExamPriority best_key{};
+  for (ExamId exam : current_problem.exams()) {
+    if (state_.assigned_slot(exam) != UNASSIGNED_SLOT) {
+      continue;
+    }
+    if (state_.conflict_free_count(exam) == 0) {
+      return exam;
+    }
+    const int feasibility_cap =
+        best_exam == INVALID_EXAM ? current_problem.num_slots : best_feasible;
+    const int feasible_count = count_feasible_slots_capped(exam, feasibility_cap);
+    if (feasible_count == 0) {
+      return exam;
+    }
+    if (feasible_count > best_feasible) {
+      continue;
+    }
+    const ExamPriority key{
+        .saturation_degree = -feasible_count,
+        .conflict_degree = current_problem.conflicts_csr[exam].size(),
+        .weighted_conflict_degree = current_problem.weighted_conflict_degrees[exam],
+        .student_count = current_problem.exam_student_counts[exam],
+    };
+    if (key > best_key) {
+      best_exam = exam;
+      best_feasible = feasible_count;
+      best_key = key;
+    }
+  }
+  return best_exam;
+}
+
+auto ConstructiveState::delta_penalty(ExamId exam, SlotId slot) const -> double {
+#ifndef NDEBUG
+  assert(cache_valid_);
+#endif
+  const double delta = proximity_delta_[exam, slot] + state_.delta_high_load_penalty(exam, slot);
+  assert(
+      std::abs(delta - state_.delta_penalty(exam, slot)) <= SearchRun::improvement_tolerance(delta)
+  );
+  return delta;
+}
+
+void ConstructiveState::assign(ExamId exam, SlotId slot, double precomputed_delta) {
+#ifndef NDEBUG
+  assert(cache_valid_);
+#endif
+  state_.assign(exam, slot, precomputed_delta);
+  for (const PoolDemand& demand : problem().exam_pool_demands[exam]) {
+    const SlotLoad load = state_.slot_load(slot, demand.pool);
+    SlotLoad& peak = pool_peak_loads_[demand.pool];
+    peak.students = std::max(peak.students, load.students);
+    peak.min_rooms = std::max(peak.min_rooms, load.min_rooms);
+  }
+  record_tight_slot(slot);
+  evaluator_->accumulate_proximity_deltas(exam, slot, state_.assigned_slots(), proximity_delta_);
+}
+
+}  // namespace cetp::slots

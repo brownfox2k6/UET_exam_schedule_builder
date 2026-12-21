@@ -13,7 +13,7 @@
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
 #include "slots/constructive/aco/params.hpp"
-#include "slots/constructive/dsatur/dsatur.hpp"
+#include "slots/constructive/constructive_state.hpp"
 #include "slots/core/neighborhood.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/search_run.hpp"
@@ -40,8 +40,7 @@ struct DeltaRange {
 class AntWorker {
 public:
   // NOLINTBEGIN(*-non-private-*)
-  SlotState state;
-  Matrix<double> proximity_delta;
+  ConstructiveState state;
   Vector<double> slot_weights;
   Vector<double> slot_delta_penalties;
   Vector<SlotId> feasible_slots;
@@ -50,7 +49,6 @@ public:
 
   AntWorker(const evaluation::SlotEvaluator& evaluator, uint64_t base_seed, int ant)
       : state(evaluator),
-        proximity_delta(evaluator.problem().num_exams, evaluator.problem().num_slots, 0.0),
         slot_weights(evaluator.problem().num_slots, 0.0),
         slot_delta_penalties(evaluator.problem().num_slots, 0.0),
         random_engine_(make_random_engine(base_seed, ant)) {
@@ -79,7 +77,6 @@ class AntColony {
 public:
   AntColony(const evaluation::SlotEvaluator& evaluator, const Params& params, uint64_t base_seed)
       : problem_(evaluator.problem()),
-        evaluator_(evaluator),
         params_(params),
         pheromone_(problem_.num_exams, problem_.num_slots, params_.tau_max()),
         intensifier_seed_engine_(make_random_engine(base_seed, INTENSIFIER_STREAM_ID)) {
@@ -123,7 +120,6 @@ private:
 
   // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
   const ProblemData& problem_;
-  const evaluation::SlotEvaluator& evaluator_;
   // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 
   Params params_;
@@ -146,42 +142,14 @@ private:
     );
   }
 
-  // Updates cached incremental proximity deltas for all unassigned conflicting neighbors of `exam`
-  // via linear row accumulation (`destination[slot] += weight * decay_row[slot]`).
-  void update_proximity_delta(AntWorker& worker, ExamId exam, SlotId assigned_slot) const {
-    const Span<const double> decay_row = evaluator_.proximity_penalty_row(assigned_slot);
-    const Span<const ExamId> conflict_exams = problem_.conflicts_csr[exam].indices;
-    const Span<const double> weights = evaluator_.conflict_weights(exam);
-
-    for (int neighbor_index = 0; neighbor_index < conflict_exams.size(); ++neighbor_index) {
-      const ExamId neighbor = conflict_exams[neighbor_index];
-      if (worker.state.assigned_slot(neighbor) != UNASSIGNED_SLOT) {
-        continue;
-      }
-      const double weight = weights[neighbor_index];
-      Span<double> destination = worker.proximity_delta.row(neighbor);
-      for (SlotId slot = 0; slot < assigned_slot; ++slot) {
-        destination[slot] += weight * decay_row[slot];
-      }
-      for (SlotId slot = assigned_slot + 1; slot < problem_.num_slots; ++slot) {
-        destination[slot] += weight * decay_row[slot];
-      }
-    }
-  }
-
   [[nodiscard]] static auto compute_slot_deltas(
       AntWorker& worker,
       ExamId exam,
       Span<const SlotId> available_slots
   ) -> DeltaRange {
-    const Span<const double> proximity_row = worker.proximity_delta.row(exam);
     DeltaRange range;
     for (SlotId slot : available_slots) {
-      const double delta = proximity_row[slot] + worker.state.delta_high_load_penalty(exam, slot);
-      assert(
-          std::abs(delta - worker.state.delta_penalty(exam, slot))
-          <= SearchRun::improvement_tolerance(delta)
-      );
+      const double delta = worker.state.delta_penalty(exam, slot);
       worker.slot_delta_penalties[slot] = delta;
       range.min_delta = std::min(range.min_delta, delta);
       range.max_delta = std::max(range.max_delta, delta);
@@ -266,9 +234,8 @@ private:
 
   [[nodiscard]] auto construct_ant(AntWorker& worker) const -> bool {
     worker.state.reset();
-    worker.proximity_delta.fill(0.0);
     for (int step = 0; step < problem_.num_exams; ++step) {
-      const ExamId exam = select_next_exam(worker.state);
+      const ExamId exam = worker.state.select_next_exam();
       worker.state.collect_feasible_slots(exam, worker.feasible_slots);
       if (worker.feasible_slots.empty()) {
         return false;
@@ -276,7 +243,6 @@ private:
       const double total_weight = score_available_slots(worker, exam, worker.feasible_slots);
       const SlotId slot = worker.sample_slot(worker.feasible_slots, total_weight);
       worker.state.assign(exam, slot, worker.slot_delta_penalties[slot]);
-      update_proximity_delta(worker, exam, slot);
     }
     return true;
   }
@@ -344,13 +310,13 @@ private:
     if (params_.has_intensifier() && !expired) {
       const std::optional<double> remaining = run.clock().remaining_seconds();
       if ((remaining.has_value() && *remaining <= 0.0)
-          || intensify_state(best_worker->state, SearchBudget(remaining))
+          || intensify_state(best_worker->state.slot_state(), SearchBudget(remaining))
           || run.clock().is_expired()) {
         expired = true;
       }
     }
 
-    const bool improved = run.record_candidate(best_worker->state);
+    const bool improved = run.record_candidate(best_worker->state.slot_state());
     if (!expired) {
       update_pheromone(best_worker->state.assigned_slots());
     }

@@ -71,6 +71,36 @@ SlotEvaluator::SlotEvaluator(const ProblemData& problem, const Params& params)
       high_load_threshold_(params.high_load_threshold()),
       inverse_high_load_headroom_(1.0 / (1.0 - params.high_load_threshold())) {}
 
+void SlotEvaluator::accumulate_proximity_deltas(
+    ExamId exam,
+    SlotId assigned_slot,
+    ScheduleView schedule,
+    Matrix<double>& proximity_delta
+) const {
+  assert(schedule.size() == problem_->num_exams);
+  assert(proximity_delta.num_rows() == problem_->num_exams);
+  assert(proximity_delta.num_cols() == problem_->num_slots);
+
+  const Span<const double> decay_row = proximity_penalties_.row(assigned_slot);
+  const Span<const ExamId> conflict_exams = problem_->conflicts_csr[exam].indices;
+  const Span<const double> weights = conflict_weights_[exam];
+
+  for (int neighbor_index = 0; neighbor_index < conflict_exams.size(); ++neighbor_index) {
+    const ExamId neighbor = conflict_exams[neighbor_index];
+    if (schedule[neighbor] != UNASSIGNED_SLOT) {
+      continue;
+    }
+    const double weight = weights[neighbor_index];
+    Span<double> destination = proximity_delta.row(neighbor);
+    for (SlotId slot = 0; slot < assigned_slot; ++slot) {
+      destination[slot] += weight * decay_row[slot];
+    }
+    for (SlotId slot = assigned_slot + 1; slot < problem_->num_slots; ++slot) {
+      destination[slot] += weight * decay_row[slot];
+    }
+  }
+}
+
 auto SlotEvaluator::pool_load_penalty(PoolId pool, SlotLoad load) const noexcept -> double {
   if (high_load_penalty_weight_ <= 0.0) {
     return 0.0;

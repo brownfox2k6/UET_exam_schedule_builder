@@ -2575,3 +2575,81 @@ def test_aco_in_place_intensifier_propagates_budget_expiry_inside_intensifier(la
     assert result.found is True
     assert result.stopped_early is True
     assert result.iterations == 1
+
+
+def test_dsatur_greedy_tie_breaking_and_cached_delta_with_high_load():
+    # Symmetric slots at equal distance from E0 must be sampled uniformly across seeds.
+    symmetric_rooms = [solvers.Room("R0", 20)]
+    symmetric_exams = [
+        solvers.Exam("E0", 10, [solvers.ExamSection("S0", ["shared"], ["R0"])], [5 * DAY]),
+        solvers.Exam(
+            "E1",
+            10,
+            [solvers.ExamSection("S1", ["shared"], ["R0"])],
+            [4 * DAY, 6 * DAY],
+        ),
+    ]
+    symmetric_problem = solvers.ProblemData(symmetric_exams, symmetric_rooms)
+    symmetric_evaluation_params = solvers.EvaluationParams(penalty_decay_base=2.0)
+
+    chosen_slots = set()
+    for seed in range(20):
+        result = solvers.construct_slots(
+            symmetric_problem,
+            solvers.DsaturConstruction(candidate_list_size=1),
+            symmetric_evaluation_params,
+            base_seed=seed,
+        )
+        assert result.found is True
+        assert_valid_schedule(symmetric_problem, symmetric_exams, result.schedule)
+        exact_penalty = solvers.evaluate_schedule(
+            symmetric_problem, result.schedule, symmetric_evaluation_params
+        )
+        assert result.penalty == pytest.approx(exact_penalty, abs=1e-12)
+        chosen_slots.add(result.schedule[1])
+    assert chosen_slots == {0, 2}
+
+    # Tight 4-slot graph with active high-load penalty exercises cached proximity_delta
+    # combined with high-load delta for both greedy (size=1) and RCL (size=3) modes.
+    timestamps = [0, 21600, 86400, 108000]
+    tight_rooms = [solvers.Room("R0", 12, "XT"), solvers.Room("R1", 12, "XT")]
+    tight_exams = [
+        solvers.Exam(
+            f"T{index}",
+            2 + (index % 3),
+            [
+                solvers.ExamSection(
+                    f"T{index}_S0",
+                    [f"S{(index + offset) % 6}" for offset in range(3)],
+                    ["R0", "R1"],
+                )
+            ],
+            timestamps,
+        )
+        for index in range(6)
+    ]
+    tight_problem = solvers.ProblemData(tight_exams, tight_rooms)
+    high_load_evaluation_params = solvers.EvaluationParams(
+        high_load_penalty_weight=15.0,
+        high_load_threshold=0.5,
+    )
+
+    for candidate_list_size in (1, 3):
+        result = solvers.construct_slots(
+            tight_problem,
+            solvers.DsaturConstruction(candidate_list_size=candidate_list_size, max_retries=50),
+            high_load_evaluation_params,
+            base_seed=7,
+        )
+        assert result.found is True
+        assert_valid_schedule(tight_problem, tight_exams, result.schedule)
+        exact_penalty = solvers.evaluate_schedule(
+            tight_problem, result.schedule, high_load_evaluation_params
+        )
+        diagnostics = solvers.diagnose_schedule(
+            tight_problem, result.schedule, high_load_evaluation_params
+        )
+        assert diagnostics.high_load_penalty > 0.0
+        assert result.penalty == pytest.approx(exact_penalty, abs=1e-12)
+        assert result.proximity_penalty == pytest.approx(diagnostics.proximity_penalty, abs=1e-12)
+        assert result.high_load_penalty == pytest.approx(diagnostics.high_load_penalty, abs=1e-12)

@@ -65,15 +65,16 @@ public:
 
   [[nodiscard]] auto problem() const noexcept -> const ProblemData& { return *problem_; }
 
-  /** Returns precomputed proximity decay penalties from `slot` to every slot. */
-  [[nodiscard]] auto proximity_penalty_row(SlotId slot) const -> Span<const double> {
-    return proximity_penalties_.row(slot);
-  }
-
-  /** Returns static conflict weights aligned with `problem().conflicts_csr[exam]`. */
-  [[nodiscard]] auto conflict_weights(ExamId exam) const -> Span<const double> {
-    return conflict_weights_[exam];
-  }
+  /**
+   * Adds incremental proximity-penalty contributions of assigning `exam` to `assigned_slot` into
+   * `proximity_delta` for every unassigned conflicting neighbor across all other slots.
+   */
+  void accumulate_proximity_deltas(
+      ExamId exam,
+      SlotId assigned_slot,
+      ScheduleView schedule,
+      Matrix<double>& proximity_delta
+  ) const;
 
   /**
    * Computes the exact decomposed Stage-1 penalty reusing precomputed per-slot room-pool loads

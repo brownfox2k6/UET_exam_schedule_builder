@@ -75,21 +75,20 @@ public:
   [[nodiscard]] auto has_feasible_slot(ExamId exam, SlotId slot) const -> bool {
     return available_slots_by_exam_.has_option(exam, slot);
   }
+  [[nodiscard]] auto is_conflict_free(ExamId exam, SlotId slot) const -> bool {
+    return available_slots_by_exam_.is_available(exam, slot);
+  }
+  [[nodiscard]] auto is_slot_tight(SlotId slot) const noexcept -> bool {
+    return slot_tight_pools_[slot] > 0;
+  }
+  [[nodiscard]] auto slot_load(SlotId slot, PoolId pool) const noexcept -> SlotLoad {
+    return slot_loads_[slot, pool];
+  }
   [[nodiscard]] auto fits_load_delta(SlotId slot, PoolId pool, SlotLoad delta) const -> bool {
     return problem_->pool_limits[pool].accepts(slot_loads_[slot, pool] + delta);
   }
 
   [[nodiscard]] auto can_fit_capacity(ExamId exam, SlotId slot) const -> bool;
-
-  [[nodiscard]] auto count_feasible_slots(ExamId exam) const -> int;
-
-  /**
-   * Counts feasible slots for `exam`, stopping early once the count exceeds `max_count`.
-   * Always returns `0` iff no feasible slot exists.
-   */
-  [[nodiscard]] auto count_feasible_slots_capped(ExamId exam, int max_count) const -> int;
-
-  void collect_feasible_slots(ExamId exam, Vector<SlotId>& feasible_slots) const;
 
   [[nodiscard]] auto sample_other_conflict_free_slot(ExamId exam, std::mt19937& random_engine) const
       -> SlotId {
@@ -128,7 +127,6 @@ private:
     return {.schedule = assigned_slots_, .slot_loads = &slot_loads_};
   }
   [[nodiscard]] auto can_assign(ExamId exam, SlotId slot) const -> bool;
-  [[nodiscard]] auto can_fit_peak_loads(ExamId exam) const -> bool;
   void update_slot_tightness(SlotId slot, PoolId pool, SlotLoad previous_load, SlotLoad new_load);
   void place_exam(ExamId exam, SlotId slot);
   void remove_exam(ExamId exam);
@@ -144,10 +142,6 @@ private:
   Matrix<SlotLoad> slot_loads_;
   Vector<SlotLoad> pool_max_demands_;
   Vector<int> slot_tight_pools_;
-  Vector<SlotId> tight_slots_;
-  Vector<int> tight_slot_positions_;
-  Vector<SlotLoad> pool_peak_loads_;
-  bool peak_loads_valid_ = true;
 
   static constexpr int RECOMPUTE_PENALTY_INTERVAL = 4096;
 
