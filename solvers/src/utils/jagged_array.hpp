@@ -24,6 +24,37 @@ public:
     assert(offsets_.back() == values_.size());
   }
 
+  /**
+   * Builds a `JaggedArray<T>` with `num_rows` rows via two-pass counting sort.
+   * `for_each_entry(emit)` is invoked twice and must emit identical `(row_index, value)` pairs.
+   */
+  template <typename ForEachEntry>
+  [[nodiscard]] static auto from_buckets(int num_rows, const ForEachEntry& for_each_entry)
+      -> JaggedArray<T> {
+    assert(num_rows >= 0);
+    Vector<int> offsets(num_rows + 1, 0);
+    for_each_entry([&offsets](int row_index, const T& /*value*/) -> void {
+      assert(row_index >= 0 && row_index + 1 < offsets.size());
+      ++offsets[row_index + 1];
+    });
+    for (int row_index = 0; row_index < num_rows; ++row_index) {
+      offsets[row_index + 1] += offsets[row_index];
+    }
+    Vector<T> values(offsets.back());
+    Vector<int> cursor = offsets;
+    for_each_entry([&values, &cursor](int row_index, T value) -> void {
+      assert(row_index >= 0 && row_index + 1 < cursor.size());
+      assert(cursor[row_index] < values.size());
+      values[cursor[row_index]++] = std::move(value);
+    });
+#ifndef NDEBUG
+    for (int row_index = 0; row_index < num_rows; ++row_index) {
+      assert(cursor[row_index] == offsets[row_index + 1]);
+    }
+#endif
+    return {std::move(values), std::move(offsets)};
+  }
+
   void reserve_num_rows(int num_rows) {
     assert(num_rows >= 0);
     offsets_.reserve(num_rows + 1);

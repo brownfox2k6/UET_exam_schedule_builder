@@ -145,42 +145,36 @@ auto populate_sections(ProblemData& data, const Vector<Exam>& exams) -> JaggedAr
 
 auto build_exams_by_student(const ProblemData& data, const JaggedArray<StudentId>& section_students)
     -> JaggedArray<ExamId> {
-  Vector<int> offsets(data.num_students + 1, 0);
-  for (SectionId section : data.sections()) {
-    for (StudentId student : section_students[section]) {
-      ++offsets[student + 1];
-    }
-  }
-  for (StudentId student : data.students()) {
-    offsets[student + 1] += offsets[student];
-  }
-  Vector<ExamId> values(data.num_enrollments);
-  Vector<int> cursor = offsets;
-  for (ExamId exam : data.exams()) {
-    for (SectionId section : data.sections_of_exam(exam)) {
-      for (StudentId student : section_students[section]) {
-        values[cursor[student]++] = exam;
+  return JaggedArray<ExamId>::from_buckets(data.num_students, [&](const auto& emit) -> void {
+    for (ExamId exam : data.exams()) {
+      for (SectionId section : data.sections_of_exam(exam)) {
+        for (StudentId student : section_students[section]) {
+          emit(student, exam);
+        }
       }
     }
-  }
-  return {std::move(values), std::move(offsets)};
+  });
 }
 
-void populate_conflicts(ProblemData& data, const JaggedArray<StudentId>& section_students) {
+auto populate_conflicts(ProblemData& data, const JaggedArray<StudentId>& section_students)
+    -> Matrix<uint8_t> {
   const JaggedArray<ExamId> exams_by_student = build_exams_by_student(data, section_students);
 
-  data.conflicts_matrix = Matrix<int>(data.num_exams, data.num_exams, 0);
+  Matrix<int> conflicts_matrix(data.num_exams, data.num_exams, 0);
+  Matrix<uint8_t> conflict_adjacency(data.num_exams, data.num_exams, 0);
   for (StudentId student : data.students()) {
     const auto exams = exams_by_student[student];
     for (int first_index = 0; first_index < exams.size(); ++first_index) {
       for (int second_index = first_index + 1; second_index < exams.size(); ++second_index) {
-        ++data.conflicts_matrix[exams[first_index], exams[second_index]];
-        ++data.conflicts_matrix[exams[second_index], exams[first_index]];
+        ++conflicts_matrix[exams[first_index], exams[second_index]];
+        ++conflicts_matrix[exams[second_index], exams[first_index]];
+        conflict_adjacency[exams[first_index], exams[second_index]] = 1;
+        conflict_adjacency[exams[second_index], exams[first_index]] = 1;
       }
     }
   }
 
-  data.conflicts_csr = CsrMatrix<int>(data.conflicts_matrix);
+  data.conflicts_csr = CsrMatrix<int>(conflicts_matrix);
 
   data.weighted_conflict_degrees.reserve(data.num_exams);
   for (ExamId exam : data.exams()) {
@@ -188,6 +182,7 @@ void populate_conflicts(ProblemData& data, const JaggedArray<StudentId>& section
     const int count = std::accumulate(row.begin(), row.end(), 0);
     data.weighted_conflict_degrees.push_back(count);
   }
+  return conflict_adjacency;
 }
 
 void populate_rooms(ProblemData& data, const Vector<Room>& rooms) {
@@ -529,7 +524,7 @@ ProblemData::ProblemData(const Vector<Exam>& exams, const Vector<Room>& rooms) {
   populate_exams(*this, exams);
   populate_students(*this, exams);
   const JaggedArray<StudentId> section_students = populate_sections(*this, exams);
-  populate_conflicts(*this, section_students);
+  conflict_adjacency_ = populate_conflicts(*this, section_students);
   populate_rooms(*this, rooms);
   populate_timestamps(*this, exams);
   populate_feasible_slots(*this, exams);

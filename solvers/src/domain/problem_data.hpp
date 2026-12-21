@@ -126,11 +126,8 @@ struct ProblemData {
 
   // --- Conflict graph ---
 
-  // `conflicts_matrix(i, j)` tells the number of students taking both exams `i` and `j`
-  Matrix<int> conflicts_matrix;
-
   /**
-   * CSR matrix representation of `conflicts_matrix`.
+   * CSR matrix representation of pairwise student conflicts.
    * Accessing row `i` returns a `CsrRowView<int>` providing:
    * - `indices`: IDs of exams `j` sharing at least one student with exam `i`.
    * - `values`: exact shared student counts between exam `i` and exam `j`.
@@ -139,7 +136,7 @@ struct ProblemData {
 
   /**
    * Weighted conflict degree for each exam: sum of shared student counts between exam `i` and
-   * every conflicting exam `j` (row sum of `conflicts_matrix`), used to prioritize exams.
+   * every conflicting exam `j`, used to prioritize exams.
    */
   Vector<int> weighted_conflict_degrees;
 
@@ -171,9 +168,17 @@ struct ProblemData {
     return std::views::iota(0, num_room_pools);
   }
 
+  /** Returns true if `exam_1` and `exam_2` share at least one enrolled student. */
+  [[nodiscard]] auto has_conflict(ExamId exam_1, ExamId exam_2) const noexcept -> bool {
+    return conflict_adjacency_[exam_1, exam_2] != 0;
+  }
+
   // Returns section indices belonging to the given `exam`.
   [[nodiscard]] auto sections_of_exam(ExamId exam) const noexcept
       -> std::ranges::iota_view<SectionId, SectionId>;
+
+private:
+  Matrix<uint8_t> conflict_adjacency_;
 };  // struct ProblemData
 
 /**

@@ -78,7 +78,7 @@ auto NeighborhoodSampler::can_swap(const SlotState& state, ExamId exam_1, ExamId
 
   // Both exams vacate their current slots simultaneously, so a direct conflict between them does
   // not block the swap.
-  const int mutual_conflict = state.problem().conflicts_matrix[exam_1, exam_2] > 0 ? 1 : 0;
+  const int mutual_conflict = state.problem().has_conflict(exam_1, exam_2) ? 1 : 0;
   const int conflicts_in_slot_1 = state.conflict_count(exam_2, slot_1) - mutual_conflict;
   const int conflicts_in_slot_2 = state.conflict_count(exam_1, slot_2) - mutual_conflict;
   if (conflicts_in_slot_1 != 0 || conflicts_in_slot_2 != 0) {

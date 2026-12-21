@@ -322,20 +322,11 @@ private:
 // Groups exams by assigned time slot via counting sort into a flat JaggedArray (one row per slot).
 [[nodiscard]] auto group_exams_by_slot(const ProblemData& problem, ScheduleView schedule)
     -> JaggedArray<ExamId> {
-  Vector<int> offsets(problem.num_slots + 1, 0);
-  for (ExamId exam : problem.exams()) {
-    ++offsets[schedule[exam] + 1];
-  }
-  for (SlotId slot : problem.slots()) {
-    offsets[slot + 1] += offsets[slot];
-  }
-
-  Vector<ExamId> values(problem.num_exams);
-  Vector<int> cursor = offsets;
-  for (ExamId exam : problem.exams()) {
-    values[cursor[schedule[exam]]++] = exam;
-  }
-  return {std::move(values), std::move(offsets)};
+  return JaggedArray<ExamId>::from_buckets(problem.num_slots, [&](const auto& emit) -> void {
+    for (ExamId exam : problem.exams()) {
+      emit(schedule[exam], exam);
+    }
+  });
 }
 
 // Merges independent per-slot solutions back into global section order [0, num_sections).
