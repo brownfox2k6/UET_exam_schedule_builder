@@ -94,18 +94,7 @@ public:
     const int64_t max_iterations = resolve_optional_limit(params_.num_iterations());
 
     for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
-      if (run.check_budget()) {
-        break;
-      }
-      const IterationOutcome outcome = run_one_iteration(run);
-      if (outcome.budget_expired) {
-        if (outcome.improved) {
-          (void)run.step_iteration(true);
-        }
-        run.mark_budget_expired();
-        break;
-      }
-      if (!run.step_iteration(outcome.improved)) {
+      if (run.check_budget() || !run_one_iteration(run)) {
         break;
       }
     }
@@ -113,11 +102,6 @@ public:
   }
 
 private:
-  struct IterationOutcome {
-    bool improved = false;
-    bool budget_expired = false;
-  };
-
   // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
   const ProblemData& problem_;
   // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
@@ -292,7 +276,7 @@ private:
     }
   }
 
-  [[nodiscard]] auto run_one_iteration(SearchRun& run) -> IterationOutcome {
+  [[nodiscard]] auto run_one_iteration(SearchRun& run) -> bool {
     const int workers = std::min(params_.num_workers(), params_.num_ants());
     std::atomic<bool> budget_expired{false};
 
@@ -301,28 +285,36 @@ private:
       run_ant_retries(workers_[ant], run, budget_expired);
     }
 
+    if (budget_expired.load(std::memory_order_relaxed)) {
+      run.mark_budget_expired();
+    }
     AntWorker* best_worker = find_best_worker();
-    bool expired = budget_expired.load(std::memory_order_relaxed);
     if (best_worker == nullptr) {
-      return {.improved = false, .budget_expired = expired};
+      return !run.stopped_early() && run.step_iteration(false);
     }
 
     bool improved = false;
     best_worker->state.with_finalized_state([&](SlotState& final_state) -> void {
-      if (params_.has_intensifier() && !expired) {
+      if (params_.has_intensifier() && !run.stopped_early()) {
         const std::optional<SearchBudget> sub_budget = run.remaining_budget();
         if (!sub_budget.has_value() || intensify_state(final_state, *sub_budget)
             || run.is_time_expired()) {
-          expired = true;
+          run.mark_budget_expired();
         }
       }
 
       improved = run.record_candidate(final_state);
-      if (!expired) {
+      if (!run.stopped_early()) {
         update_pheromone(final_state.assigned_slots());
       }
     });
-    return {.improved = improved, .budget_expired = expired};
+    if (run.stopped_early()) {
+      if (improved) {
+        (void)run.step_iteration(true);
+      }
+      return false;
+    }
+    return run.step_iteration(improved);
   }
 };
 

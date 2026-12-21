@@ -242,6 +242,15 @@ auto make_progress_callback(const nb::object& python_callback) -> slots::SlotPro
   };
 }
 
+template <typename SolverFunction>
+auto run_with_progress_callback(const nb::object& python_callback, SolverFunction&& solver_function)
+    -> slots::SlotResult {
+  // Construct callback while GIL is held so `release` re-acquires GIL before destruction.
+  const slots::SlotProgressCallback callback = make_progress_callback(python_callback);
+  const nb::gil_scoped_release release;
+  return std::forward<SolverFunction>(solver_function)(callback);
+}
+
 template <typename Params>
 void bind_stopping_validator(nb::module_& module) {
   module.def(
@@ -270,10 +279,11 @@ void bind_slot_constructor(
                      uint64_t base_seed,
                      const nb::object& python_callback
                  ) -> slots::SlotResult {
-    // Construct callback while GIL is held so `release` re-acquires GIL before destruction.
-    slots::SlotProgressCallback callback = make_progress_callback(python_callback);
-    nb::gil_scoped_release release;
-    return solve_function(problem, params, evaluation_params, budget, base_seed, callback);
+    return run_with_progress_callback(
+        python_callback, [&](const slots::SlotProgressCallback& callback) -> slots::SlotResult {
+          return solve_function(problem, params, evaluation_params, budget, base_seed, callback);
+        }
+    );
   };
   auto define_construct_slots = [&](auto&& params_argument) -> void {
     module.def(
@@ -999,10 +1009,12 @@ void bind_solvers(nb::module_& module) {
          slots::SearchBudget budget,
          uint64_t base_seed,
          const nb::object& python_callback) -> slots::SlotResult {
-        slots::SlotProgressCallback callback = make_progress_callback(python_callback);
-        nb::gil_scoped_release release;
-        return slots::improve_slots(
-            problem, schedule, improver_params, evaluation_params, budget, base_seed, callback
+        return run_with_progress_callback(
+            python_callback, [&](const slots::SlotProgressCallback& callback) -> slots::SlotResult {
+              return slots::improve_slots(
+                  problem, schedule, improver_params, evaluation_params, budget, base_seed, callback
+              );
+            }
         );
       },
       "problem"_a,
