@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cassert>
+#include <cstdint>
+#include <optional>
 #include <random>
 
 #include "domain/problem_data.hpp"
@@ -30,6 +32,28 @@ struct ExamTransition {
 struct NeighborhoodMove {
   Span<const ExamTransition> transitions;
   double delta = 0.0;
+};
+
+class SlotState;
+
+/**
+ * Opaque reusable scratch buffers for `SlotState::evaluate_kempe_chain` so repeated Kempe-chain
+ * evaluations perform zero hot-loop heap allocations.
+ */
+class KempeScratch {
+public:
+  explicit KempeScratch(const ProblemData& problem);
+
+private:
+  friend class SlotState;
+
+  static constexpr int UNSET_INDEX = -1;
+
+  Vector<uint8_t> in_chain_;
+  Vector<ExamId> exams_;
+  Vector<SlotId> destination_slots_;
+  Vector<int> pool_delta_index_;
+  Vector<evaluation::PoolLoadDelta> touched_pool_deltas_;
 };
 
 /**
@@ -90,27 +114,6 @@ public:
 
   [[nodiscard]] auto can_fit_capacity(ExamId exam, SlotId slot) const -> bool;
 
-  /** Total Stage-1 penalty change of assigning or moving `exam` to `new_slot`. */
-  [[nodiscard]] auto delta_penalty(ExamId exam, SlotId new_slot) const -> double;
-
-  /** Soft high-load penalty change of assigning or moving `exam` to `new_slot`. */
-  [[nodiscard]] auto delta_high_load_penalty(ExamId exam, SlotId new_slot) const -> double;
-
-  /** Atomically applies a feasible neighborhood move with its precomputed `delta`. */
-  void apply(const NeighborhoodMove& move);
-
-private:
-  friend class NeighborhoodSampler;
-
-  [[nodiscard]] auto has_feasible_slot(ExamId exam, SlotId slot) const -> bool {
-    return available_slots_by_exam_.has_option(exam, slot);
-  }
-  [[nodiscard]] auto conflict_count(ExamId exam, SlotId slot) const noexcept -> int {
-    return conflicting_exams_count_[exam, slot];
-  }
-  [[nodiscard]] auto fits_load_delta(SlotId slot, PoolId pool, SlotLoad delta) const -> bool {
-    return problem_->pool_limits[pool].accepts(slot_loads_[slot, pool] + delta);
-  }
   [[nodiscard]] auto sample_other_conflict_free_slot(ExamId exam, std::mt19937& random_engine) const
       -> SlotId {
     const SlotId current_slot = assigned_slots_[exam];
@@ -123,10 +126,52 @@ private:
     assert(current_slot != UNASSIGNED_SLOT);
     return available_slots_by_exam_.sample_initial_excluding(exam, current_slot, random_engine);
   }
-  [[nodiscard]] auto delta_swap(ExamId exam_1, ExamId exam_2) const -> double;
-  [[nodiscard]] auto delta_symmetric_reassignments(
-      evaluation::SymmetricReassignment reassignment
-  ) const -> double;
+
+  /** Total Stage-1 penalty change of assigning or moving `exam` to `new_slot`. */
+  [[nodiscard]] auto delta_penalty(ExamId exam, SlotId new_slot) const -> double;
+
+  /** Soft high-load penalty change of assigning or moving `exam` to `new_slot`. */
+  [[nodiscard]] auto delta_high_load_penalty(ExamId exam, SlotId new_slot) const -> double;
+
+  /**
+   * Returns the Stage-1 penalty delta of moving `exam` to conflict-free `new_slot` if Stage-1
+   * capacity bounds hold, or `std::nullopt` otherwise.
+   */
+  [[nodiscard]] auto evaluate_single_move(ExamId exam, SlotId new_slot) const
+      -> std::optional<double>;
+
+  /**
+   * Returns the Stage-1 penalty delta of swapping `exam_1` and `exam_2` if the swap satisfies
+   * Stage-1 feasibility, or `std::nullopt` otherwise.
+   */
+  [[nodiscard]] auto evaluate_swap(ExamId exam_1, ExamId exam_2) const -> std::optional<double>;
+
+  /**
+   * Builds and evaluates the Kempe chain moving `seed_exam` to `target_slot` using reusable
+   * `scratch` storage. When feasible, populates `transitions` and returns the Stage-1 delta;
+   * otherwise returns `std::nullopt`.
+   */
+  [[nodiscard]] auto evaluate_kempe_chain(
+      ExamId seed_exam,
+      SlotId target_slot,
+      KempeScratch& scratch,
+      Vector<ExamTransition>& transitions
+  ) const -> std::optional<double>;
+
+  /** Atomically applies a feasible neighborhood move with its precomputed `delta`. */
+  void apply(const NeighborhoodMove& move);
+
+private:
+  [[nodiscard]] auto fits_load_delta(SlotId slot, PoolId pool, SlotLoad delta) const -> bool {
+    return problem_->pool_limits[pool].accepts(slot_loads_[slot, pool] + delta);
+  }
+  [[nodiscard]] auto can_swap_capacity(ExamId exam_1, ExamId exam_2) const -> bool;
+  [[nodiscard]] auto can_swap(ExamId exam_1, ExamId exam_2) const -> bool;
+  [[nodiscard]] auto build_kempe_chain(
+      ExamId seed_exam,
+      SlotId target_slot,
+      KempeScratch& scratch
+  ) const -> bool;
 
   [[nodiscard]] auto schedule_view() const noexcept -> evaluation::SlotScheduleView {
     return {.schedule = assigned_slots_, .slot_loads = &slot_loads_};

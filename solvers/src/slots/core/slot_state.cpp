@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <optional>
 
 #include "domain/problem_data.hpp"
 #include "domain/types.hpp"
@@ -24,6 +25,14 @@ auto compute_pool_max_demands(const ProblemData& problem) -> Vector<SlotLoad> {
 }
 
 }  // namespace
+
+KempeScratch::KempeScratch(const ProblemData& problem)
+    : in_chain_(problem.num_exams, 0),
+      pool_delta_index_(problem.num_room_pools, UNSET_INDEX) {
+  exams_.reserve(problem.num_exams);
+  destination_slots_.reserve(problem.num_exams);
+  touched_pool_deltas_.reserve(problem.num_room_pools);
+}
 
 SlotState::SlotState(const evaluation::SlotEvaluator& evaluator)
     : problem_(&evaluator.problem()),
@@ -108,13 +117,146 @@ auto SlotState::delta_high_load_penalty(ExamId exam, SlotId new_slot) const -> d
   return evaluator_->delta_high_load_move(schedule_view(), exam, new_slot);
 }
 
-auto SlotState::delta_swap(ExamId exam_1, ExamId exam_2) const -> double {
+auto SlotState::evaluate_single_move(ExamId exam, SlotId new_slot) const -> std::optional<double> {
+  if (!can_fit_capacity(exam, new_slot)) {
+    return std::nullopt;
+  }
+  return delta_penalty(exam, new_slot);
+}
+
+auto SlotState::can_swap_capacity(ExamId exam_1, ExamId exam_2) const -> bool {
+  const SlotId slot_1 = assigned_slots_[exam_1];
+  const SlotId slot_2 = assigned_slots_[exam_2];
+  return for_each_swap_pool_delta(
+      *problem_, exam_1, exam_2, [&](PoolId pool, SlotLoad delta) -> bool {
+        return fits_load_delta(slot_1, pool, delta) && fits_load_delta(slot_2, pool, -delta);
+      }
+  );
+}
+
+auto SlotState::can_swap(ExamId exam_1, ExamId exam_2) const -> bool {
+  const SlotId slot_1 = assigned_slots_[exam_1];
+  const SlotId slot_2 = assigned_slots_[exam_2];
+  if (slot_1 == UNASSIGNED_SLOT || slot_2 == UNASSIGNED_SLOT || slot_1 == slot_2) {
+    return false;
+  }
+  if (!available_slots_by_exam_.has_option(exam_1, slot_2)
+      || !available_slots_by_exam_.has_option(exam_2, slot_1)) {
+    return false;
+  }
+
+  // Both exams vacate their current slots simultaneously, so a direct conflict between them does
+  // not block the swap.
+  const int mutual_conflict = problem_->has_conflict(exam_1, exam_2) ? 1 : 0;
+  const int conflicts_in_slot_1 = conflicting_exams_count_[exam_2, slot_1] - mutual_conflict;
+  const int conflicts_in_slot_2 = conflicting_exams_count_[exam_1, slot_2] - mutual_conflict;
+  if (conflicts_in_slot_1 != 0 || conflicts_in_slot_2 != 0) {
+    return false;
+  }
+
+  return can_swap_capacity(exam_1, exam_2);
+}
+
+auto SlotState::evaluate_swap(ExamId exam_1, ExamId exam_2) const -> std::optional<double> {
+  if (!can_swap(exam_1, exam_2)) {
+    return std::nullopt;
+  }
   return evaluator_->delta_swap(schedule_view(), exam_1, exam_2);
 }
 
-auto SlotState::delta_symmetric_reassignments(evaluation::SymmetricReassignment reassignment) const
-    -> double {
-  return evaluator_->delta_symmetric_reassignments(schedule_view(), reassignment);
+auto SlotState::build_kempe_chain(ExamId seed_exam, SlotId target_slot, KempeScratch& scratch) const
+    -> bool {
+  const ProblemData& problem = *problem_;
+  const SlotId source_slot = assigned_slots_[seed_exam];
+
+  scratch.exams_.clear();
+  scratch.destination_slots_.clear();
+  scratch.touched_pool_deltas_.clear();
+
+  scratch.in_chain_[seed_exam] = 1;
+  scratch.exams_.push_back(seed_exam);
+  scratch.destination_slots_.push_back(target_slot);
+
+  for (int head = 0; head < scratch.exams_.size(); ++head) {
+    const ExamId exam = scratch.exams_[head];
+    const SlotId current_slot = assigned_slots_[exam];
+    const SlotId destination_slot = scratch.destination_slots_[head];
+
+    if (!available_slots_by_exam_.has_option(exam, destination_slot)) {
+      return false;
+    }
+
+    const bool moves_to_target = current_slot == source_slot;
+    for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
+      const SlotLoad signed_load = moves_to_target ? demand.load : -demand.load;
+      const int entry_index = scratch.pool_delta_index_[demand.pool];
+      if (entry_index == KempeScratch::UNSET_INDEX) {
+        scratch.pool_delta_index_[demand.pool] = scratch.touched_pool_deltas_.size();
+        scratch.touched_pool_deltas_.push_back({.pool = demand.pool, .delta = signed_load});
+      } else {
+        scratch.touched_pool_deltas_[entry_index].delta += signed_load;
+      }
+    }
+
+    for (ExamId neighbor : problem.conflicts_csr[exam].indices) {
+      if (scratch.in_chain_[neighbor] == 0 && assigned_slots_[neighbor] == destination_slot) {
+        scratch.in_chain_[neighbor] = 1;
+        scratch.exams_.push_back(neighbor);
+        scratch.destination_slots_.push_back(current_slot);
+      }
+    }
+  }
+
+  return std::ranges::all_of(
+      scratch.touched_pool_deltas_, [&](const evaluation::PoolLoadDelta& entry) -> bool {
+        return fits_load_delta(target_slot, entry.pool, entry.delta)
+               && fits_load_delta(source_slot, entry.pool, -entry.delta);
+      }
+  );
+}
+
+auto SlotState::evaluate_kempe_chain(
+    ExamId seed_exam,
+    SlotId target_slot,
+    KempeScratch& scratch,
+    Vector<ExamTransition>& transitions
+) const -> std::optional<double> {
+  const SlotId source_slot = assigned_slots_[seed_exam];
+  if (source_slot == UNASSIGNED_SLOT || target_slot == source_slot) {
+    return std::nullopt;
+  }
+
+  std::optional<double> delta;
+  if (build_kempe_chain(seed_exam, target_slot, scratch)) {
+    delta = evaluator_->delta_symmetric_reassignments(
+        schedule_view(),
+        {
+            .source_slot = source_slot,
+            .target_slot = target_slot,
+            .exams = scratch.exams_,
+            .new_slots = scratch.destination_slots_,
+            .in_subset = scratch.in_chain_,
+            .pool_deltas = scratch.touched_pool_deltas_,
+        }
+    );
+    transitions.clear();
+    for (int index = 0; index < scratch.exams_.size(); ++index) {
+      const ExamId exam = scratch.exams_[index];
+      transitions.push_back({
+          .exam = exam,
+          .old_slot = assigned_slots_[exam],
+          .new_slot = scratch.destination_slots_[index],
+      });
+    }
+  }
+
+  for (ExamId exam : scratch.exams_) {
+    scratch.in_chain_[exam] = 0;
+  }
+  for (const evaluation::PoolLoadDelta& entry : scratch.touched_pool_deltas_) {
+    scratch.pool_delta_index_[entry.pool] = KempeScratch::UNSET_INDEX;
+  }
+  return delta;
 }
 
 void SlotState::apply(const NeighborhoodMove& move) {
