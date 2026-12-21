@@ -21,9 +21,17 @@ public:
     num_iterations_ = num_iterations;
   }
 
+  [[nodiscard]] auto has_finite_stopping_limit() const noexcept -> bool {
+    return num_iterations_.has_value();
+  }
+
+  [[nodiscard]] auto stopping_parameter_label() const noexcept -> std::string_view {
+    return num_iterations_label_;
+  }
+
   void validate_stopping(const SearchBudget& budget, bool has_callback) const {
     validate_stopping_condition(
-        num_iterations_.has_value(), budget, has_callback, num_iterations_label_
+        has_finite_stopping_limit(), budget, has_callback, stopping_parameter_label()
     );
   }
 

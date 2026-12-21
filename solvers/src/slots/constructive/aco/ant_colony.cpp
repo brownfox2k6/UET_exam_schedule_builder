@@ -7,8 +7,6 @@
 #include <cstdint>
 #include <optional>
 #include <random>
-#include <type_traits>
-#include <variant>
 
 #include "domain/problem_data.hpp"
 #include "domain/types.hpp"
@@ -21,11 +19,7 @@
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_result.hpp"
 #include "slots/core/slot_state.hpp"
-#include "slots/trajectory/great_deluge/great_deluge.hpp"                // IWYU pragma: keep
-#include "slots/trajectory/late_acceptance/late_acceptance.hpp"          // IWYU pragma: keep
-#include "slots/trajectory/local_search/local_search.hpp"                // IWYU pragma: keep
-#include "slots/trajectory/simulated_annealing/simulated_annealing.hpp"  // IWYU pragma: keep
-#include "slots/trajectory/tabu_search/tabu_search.hpp"                  // IWYU pragma: keep
+#include "slots/trajectory/trajectory_improver.hpp"
 #include "utils/matrix.hpp"
 #include "utils/random.hpp"
 #include "utils/span.hpp"
@@ -146,17 +140,9 @@ private:
   }
 
   [[nodiscard]] auto intensify_state(SlotState& state, SearchBudget remaining_budget) -> bool {
-    const uint64_t seed = next_intensifier_seed();
-    return std::visit(
-        [&](const auto& intensifier_params) -> bool {
-          using ParamsType = std::decay_t<decltype(intensifier_params)>;
-          if constexpr (std::is_same_v<ParamsType, std::monostate>) {
-            return false;
-          } else {
-            return improve_in_place(state, *sampler_, intensifier_params, remaining_budget, seed);
-          }
-        },
-        params_.intensifier()
+    assert(params_.has_intensifier());
+    return improve_slots_in_place(
+        state, *sampler_, *params_.intensifier(), remaining_budget, next_intensifier_seed()
     );
   }
 
@@ -213,13 +199,13 @@ private:
     const double beta = params_.beta();
     const double smoothing = params_.heuristic_smoothing();
     const double delta_span = range.max_delta - range.min_delta;
-    const double inverse_delta_span = delta_span > 0.0 ? 1.0 / delta_span : 0.0;
+    const double inverse_delta_span = (delta_span > 0.0) ? (1.0 / delta_span) : 0.0;
 
     auto max_log_weight = -double(INFINITY);
     bool has_nan_weight = false;
     for (SlotId slot : available_slots) {
       const double normalized_delta =
-          delta_span > 0.0
+          (delta_span > 0.0)
               ? (worker.slot_delta_penalties[slot] - range.min_delta) * inverse_delta_span
               : 0.0;
 

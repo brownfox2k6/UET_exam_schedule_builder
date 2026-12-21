@@ -4,15 +4,9 @@
 #include <optional>
 #include <random>
 
-#include "domain/problem_data.hpp"
-#include "domain/types.hpp"
-#include "evaluation/params.hpp"
 #include "slots/core/neighborhood.hpp"
-#include "slots/core/search_budget.hpp"
 #include "slots/core/search_run.hpp"
-#include "slots/core/slot_result.hpp"
 #include "slots/core/slot_state.hpp"
-#include "slots/core/trajectory_runner.hpp"
 #include "slots/trajectory/local_search/params.hpp"
 
 namespace cetp::slots::local_search {
@@ -94,56 +88,14 @@ void run_local_search_loop(
 
 }  // namespace
 
-auto improve(
-    const ProblemData& problem,
-    const Schedule& schedule,
-    Params params,
-    evaluation::Params evaluation_params,
-    SearchBudget budget,
-    uint64_t base_seed,
-    const SlotProgressCallback& callback
-) -> SlotResult {
-  params.validate_stopping(budget, bool(callback));
-  return run_trajectory_search(
-      problem,
-      schedule,
-      evaluation_params,
-      budget,
-      base_seed,
-      callback,
-      DEFAULT_TRAJECTORY_POLLING,
-      [&params](
-          SlotState& state,
-          NeighborhoodSampler& sampler,
-          std::mt19937& random_engine,
-          SearchRun& run
-      ) -> void { run_local_search_loop(state, sampler, params, random_engine, run); }
-  );
-}
-
-auto improve_in_place(
+void run(
     SlotState& state,
     NeighborhoodSampler& sampler,
     const Params& params,
-    SearchBudget budget,
-    uint64_t base_seed
-) -> bool {
-  params.validate_stopping(budget, false);
-  return run_trajectory_search_in_place(
-      state,
-      sampler,
-      budget,
-      base_seed,
-      DEFAULT_TRAJECTORY_POLLING,
-      [&params](
-          SlotState& current_state,
-          NeighborhoodSampler& current_sampler,
-          std::mt19937& random_engine,
-          SearchRun& run
-      ) -> void {
-        run_local_search_loop(current_state, current_sampler, params, random_engine, run);
-      }
-  );
+    std::mt19937& random_engine,
+    SearchRun& search_run
+) {
+  run_local_search_loop(state, sampler, params, random_engine, search_run);
 }
 
 }  // namespace cetp::slots::local_search

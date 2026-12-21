@@ -7,15 +7,10 @@
 #include <optional>
 #include <random>
 
-#include "domain/problem_data.hpp"
 #include "domain/types.hpp"
-#include "evaluation/params.hpp"
 #include "slots/core/neighborhood.hpp"
-#include "slots/core/search_budget.hpp"
 #include "slots/core/search_run.hpp"
-#include "slots/core/slot_result.hpp"
 #include "slots/core/slot_state.hpp"
-#include "slots/core/trajectory_runner.hpp"
 #include "slots/trajectory/tabu_search/params.hpp"
 #include "utils/matrix.hpp"
 #include "utils/random.hpp"
@@ -24,7 +19,6 @@
 namespace cetp::slots::tabu_search {
 namespace {
 
-constexpr int CALLBACK_POLL_MASK = 63;
 constexpr int MAX_SAMPLE_ATTEMPT_MULTIPLIER = 4;
 
 struct TabuAssignment {
@@ -263,54 +257,14 @@ private:
 
 }  // namespace
 
-auto improve(
-    const ProblemData& problem,
-    const Schedule& schedule,
-    Params params,
-    evaluation::Params evaluation_params,
-    SearchBudget budget,
-    uint64_t base_seed,
-    const SlotProgressCallback& callback
-) -> SlotResult {
-  params.validate_stopping(budget, bool(callback));
-  return run_trajectory_search(
-      problem,
-      schedule,
-      evaluation_params,
-      budget,
-      base_seed,
-      callback,
-      {.clock_check_mask = 0, .callback_poll_mask = CALLBACK_POLL_MASK},
-      [&params](
-          SlotState& state,
-          NeighborhoodSampler& sampler,
-          std::mt19937& random_engine,
-          SearchRun& run
-      ) -> void { TabuSolver(state, sampler, params, random_engine, run).run(); }
-  );
-}
-
-auto improve_in_place(
+void run(
     SlotState& state,
     NeighborhoodSampler& sampler,
     const Params& params,
-    SearchBudget budget,
-    uint64_t base_seed
-) -> bool {
-  params.validate_stopping(budget, false);
-  return run_trajectory_search_in_place(
-      state,
-      sampler,
-      budget,
-      base_seed,
-      {.clock_check_mask = 0, .callback_poll_mask = CALLBACK_POLL_MASK},
-      [&params](
-          SlotState& current_state,
-          NeighborhoodSampler& current_sampler,
-          std::mt19937& random_engine,
-          SearchRun& run
-      ) -> void { TabuSolver(current_state, current_sampler, params, random_engine, run).run(); }
-  );
+    std::mt19937& random_engine,
+    SearchRun& search_run
+) {
+  TabuSolver(state, sampler, params, random_engine, search_run).run();
 }
 
 }  // namespace cetp::slots::tabu_search

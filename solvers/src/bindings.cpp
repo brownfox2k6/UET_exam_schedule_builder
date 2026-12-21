@@ -2,7 +2,6 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -30,16 +29,12 @@
 #include "slots/constructive/dsatur/params.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/slot_result.hpp"
-#include "slots/trajectory/great_deluge/great_deluge.hpp"
 #include "slots/trajectory/great_deluge/params.hpp"
-#include "slots/trajectory/late_acceptance/late_acceptance.hpp"
 #include "slots/trajectory/late_acceptance/params.hpp"
-#include "slots/trajectory/local_search/local_search.hpp"
 #include "slots/trajectory/local_search/params.hpp"
 #include "slots/trajectory/simulated_annealing/params.hpp"
-#include "slots/trajectory/simulated_annealing/simulated_annealing.hpp"
 #include "slots/trajectory/tabu_search/params.hpp"
-#include "slots/trajectory/tabu_search/tabu_search.hpp"
+#include "slots/trajectory/trajectory_improver.hpp"
 #include "utils/exception.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/random.hpp"
@@ -308,58 +303,6 @@ void bind_slot_constructor(
   bind_stopping_validator<Params>(module);
 }
 
-template <typename Params, typename ImproveFunction>
-void bind_slot_improver(
-    nb::module_& module,
-    ImproveFunction improve_function,
-    const char* params_argument_name,
-    bool has_default
-) {
-  auto wrapped = [improve_function](
-                     const cetp::ProblemData& problem,
-                     const cetp::Schedule& schedule,
-                     Params params,
-                     evaluation::Params evaluation_params,
-                     slots::SearchBudget budget,
-                     uint64_t base_seed,
-                     const nb::object& python_callback
-                 ) -> slots::SlotResult {
-    slots::SlotProgressCallback callback = make_progress_callback(python_callback);
-    nb::gil_scoped_release release;
-    return improve_function(
-        problem, schedule, params, evaluation_params, budget, base_seed, callback
-    );
-  };
-  if (has_default) {
-    module.def(
-        "improve_slots",
-        wrapped,
-        "problem"_a,
-        "schedule"_a,
-        nb::arg(params_argument_name) = Params{},
-        "evaluation_params"_a = evaluation::Params{},
-        nb::kw_only(),
-        "budget"_a = slots::SearchBudget(),
-        "base_seed"_a = DEFAULT_BASE_SEED,
-        "callback"_a = nb::none()
-    );
-  } else {
-    module.def(
-        "improve_slots",
-        wrapped,
-        "problem"_a,
-        "schedule"_a,
-        nb::arg(params_argument_name),
-        "evaluation_params"_a = evaluation::Params{},
-        nb::kw_only(),
-        "budget"_a = slots::SearchBudget(),
-        "base_seed"_a = DEFAULT_BASE_SEED,
-        "callback"_a = nb::none()
-    );
-  }
-  bind_stopping_validator<Params>(module);
-}
-
 template <typename Params, typename ToDict>
 auto bind_params_class(nb::module_& module, const char* name, ToDict to_dict)
     -> nb::class_<Params> {
@@ -551,19 +494,18 @@ void bind_construction_params(nb::module_& module) {
 }
 
 auto intensifier_to_object(const aco::IntensifierParams& intensifier) -> nb::object {
+  if (!intensifier.has_value()) {
+    return nb::none();
+  }
   return std::visit(
       [](const auto& params) -> nb::object {
-        if constexpr (std::is_same_v<std::decay_t<decltype(params)>, std::monostate>) {
-          return nb::none();
-        } else {
-          const nb::object bound_params = nb::cast(params);
-          nb::dict result;
-          result["type"] = bound_params.type().attr("__name__");
-          result["params"] = bound_params.attr("to_dict")();
-          return result;
-        }
+        const nb::object bound_params = nb::cast(params);
+        nb::dict result;
+        result["type"] = bound_params.type().attr("__name__");
+        result["params"] = bound_params.attr("to_dict")();
+        return result;
       },
-      intensifier
+      *intensifier
   );
 }
 
@@ -626,7 +568,7 @@ void bind_aco_params(nb::module_& module) {
       "max_retries"_a = defaults.max_retries(),
       "num_workers"_a = defaults.num_workers(),
       "heuristic_smoothing"_a = defaults.heuristic_smoothing(),
-      "intensifier"_a.none() = defaults.intensifier()
+      "intensifier"_a = defaults.intensifier()
   );
   bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw("num_ants", &Params::num_ants, &Params::set_num_ants);
@@ -640,12 +582,7 @@ void bind_aco_params(nb::module_& module) {
   bound.def_prop_rw("tau_max", &Params::tau_max, &Params::set_tau_max);
   bound.def_prop_rw("max_retries", &Params::max_retries, &Params::set_max_retries);
   bound.def_prop_rw("num_workers", &Params::num_workers, &Params::set_num_workers);
-  bound.def_prop_rw(
-      "intensifier",
-      &Params::intensifier,
-      &Params::set_intensifier,
-      nb::for_setter(nb::arg().none())
-  );
+  bound.def_prop_rw("intensifier", &Params::intensifier, &Params::set_intensifier);
   bound.def("set_tau_bounds", &Params::set_tau_bounds, "tau_min"_a, "tau_max"_a);
 }
 
@@ -1074,20 +1011,38 @@ void bind_solvers(nb::module_& module) {
   );
   bind_slot_constructor<aco::Params>(module, &aco::solve, "ant_colony_params", false);
 
-  bind_slot_improver<local_search::Params>(
-      module, &local_search::improve, "local_search_params", true
+  module.def(
+      "improve_slots",
+      [](const cetp::ProblemData& problem,
+         const cetp::Schedule& schedule,
+         const slots::TrajectoryParams& improver_params,
+         evaluation::Params evaluation_params,
+         slots::SearchBudget budget,
+         uint64_t base_seed,
+         const nb::object& python_callback) -> slots::SlotResult {
+        slots::SlotProgressCallback callback = make_progress_callback(python_callback);
+        nb::gil_scoped_release release;
+        return slots::improve_slots(
+            problem, schedule, improver_params, evaluation_params, budget, base_seed, callback
+        );
+      },
+      "problem"_a,
+      "schedule"_a,
+      "improver_params"_a = slots::TrajectoryParams{local_search::Params{}},
+      "evaluation_params"_a = evaluation::Params{},
+      nb::kw_only(),
+      "budget"_a = slots::SearchBudget(),
+      "base_seed"_a = DEFAULT_BASE_SEED,
+      "callback"_a = nb::none()
   );
-  bind_slot_improver<tabu_search::Params>(
-      module, &tabu_search::improve, "tabu_search_params", false
-  );
-  bind_slot_improver<simulated_annealing::Params>(
-      module, &simulated_annealing::improve, "simulated_annealing_params", false
-  );
-  bind_slot_improver<late_acceptance::Params>(
-      module, &late_acceptance::improve, "late_acceptance_params", false
-  );
-  bind_slot_improver<great_deluge::Params>(
-      module, &great_deluge::improve, "great_deluge_params", false
+  module.def(
+      "validate_stopping_condition",
+      [](const slots::TrajectoryParams& params,
+         const slots::SearchBudget& budget,
+         bool has_callback) -> void { slots::validate_stopping(params, budget, has_callback); },
+      "params"_a,
+      "budget"_a = slots::SearchBudget(),
+      "has_callback"_a = false
   );
 
   module.def(

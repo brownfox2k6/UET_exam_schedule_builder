@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <string_view>
 
 #include "slots/core/move_probabilities.hpp"
 #include "slots/core/search_budget.hpp"
@@ -28,10 +29,18 @@ public:
     patience_ = patience;
   }
 
-  void validate_stopping(const SearchBudget& budget, bool has_callback) const {
+  [[nodiscard]] auto has_finite_stopping_limit() const noexcept -> bool {
     const bool may_search = !max_improvements_.has_value() || *max_improvements_ > 0;
+    return patience_.has_value() || !may_search;
+  }
+
+  [[nodiscard]] static auto stopping_parameter_label() noexcept -> std::string_view {
+    return "LS.patience";
+  }
+
+  void validate_stopping(const SearchBudget& budget, bool has_callback) const {
     validate_stopping_condition(
-        patience_.has_value() || !may_search, budget, has_callback, "LS.patience"
+        has_finite_stopping_limit(), budget, has_callback, stopping_parameter_label()
     );
   }
 

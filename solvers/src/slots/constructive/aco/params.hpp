@@ -1,28 +1,14 @@
 #pragma once
 
 #include <optional>
-#include <stdexcept>
-#include <type_traits>
-#include <variant>
 
 #include "slots/core/search_budget.hpp"
-#include "slots/trajectory/great_deluge/params.hpp"
-#include "slots/trajectory/late_acceptance/params.hpp"
-#include "slots/trajectory/local_search/params.hpp"
-#include "slots/trajectory/simulated_annealing/params.hpp"
-#include "slots/trajectory/tabu_search/params.hpp"
-#include "utils/exception.hpp"
+#include "slots/trajectory/trajectory_improver.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::aco {
 
-using IntensifierParams = std::variant<
-    std::monostate,
-    local_search::Params,
-    tabu_search::Params,
-    simulated_annealing::Params,
-    late_acceptance::Params,
-    great_deluge::Params>;
+using IntensifierParams = std::optional<TrajectoryParams>;
 
 class Params {
 public:
@@ -38,9 +24,7 @@ public:
   [[nodiscard]] auto tau_max() const noexcept -> double { return tau_max_; }
   [[nodiscard]] auto max_retries() const noexcept -> int { return max_retries_; }
   [[nodiscard]] auto num_workers() const noexcept -> int { return num_workers_; }
-  [[nodiscard]] auto has_intensifier() const noexcept -> bool {
-    return !std::holds_alternative<std::monostate>(intensifier_);
-  }
+  [[nodiscard]] auto has_intensifier() const noexcept -> bool { return intensifier_.has_value(); }
   [[nodiscard]] auto intensifier() const noexcept -> const IntensifierParams& {
     return intensifier_;
   }
@@ -103,23 +87,8 @@ public:
     validate_stopping_condition(
         num_iterations_.has_value(), budget, has_callback, "ACO.num_iterations"
     );
-    if (!has_intensifier()) {
-      return;
-    }
-    try {
-      std::visit(
-          [](const auto& intensifier_params) -> void {
-            using ParamsType = std::decay_t<decltype(intensifier_params)>;
-            if constexpr (!std::is_same_v<ParamsType, std::monostate>) {
-              intensifier_params.validate_stopping(SearchBudget{}, false);
-            }
-          },
-          intensifier_
-      );
-    } catch (const std::invalid_argument& error) {
-      throw invalid_argument(
-          "ACO.intensifier must define a finite self-stopping limit ({})", error.what()
-      );
+    if (intensifier_.has_value()) {
+      validate_self_stopping(*intensifier_, "ACO.intensifier");
     }
   }
 
