@@ -275,30 +275,23 @@ void bind_slot_constructor(
     nb::gil_scoped_release release;
     return solve_function(problem, params, evaluation_params, budget, base_seed, callback);
   };
+  auto define_construct_slots = [&](auto&& params_argument) -> void {
+    module.def(
+        "construct_slots",
+        wrapped,
+        "problem"_a,
+        std::forward<decltype(params_argument)>(params_argument),
+        "evaluation_params"_a = evaluation::Params{},
+        nb::kw_only(),
+        "budget"_a = slots::SearchBudget(),
+        "base_seed"_a = DEFAULT_BASE_SEED,
+        "callback"_a = nb::none()
+    );
+  };
   if (has_default) {
-    module.def(
-        "construct_slots",
-        wrapped,
-        "problem"_a,
-        nb::arg(params_argument_name) = Params{},
-        "evaluation_params"_a = evaluation::Params{},
-        nb::kw_only(),
-        "budget"_a = slots::SearchBudget(),
-        "base_seed"_a = DEFAULT_BASE_SEED,
-        "callback"_a = nb::none()
-    );
+    define_construct_slots(nb::arg(params_argument_name) = Params{});
   } else {
-    module.def(
-        "construct_slots",
-        wrapped,
-        "problem"_a,
-        nb::arg(params_argument_name),
-        "evaluation_params"_a = evaluation::Params{},
-        nb::kw_only(),
-        "budget"_a = slots::SearchBudget(),
-        "base_seed"_a = DEFAULT_BASE_SEED,
-        "callback"_a = nb::none()
-    );
+    define_construct_slots(nb::arg(params_argument_name));
   }
   bind_stopping_validator<Params>(module);
 }
@@ -346,6 +339,23 @@ auto bind_trajectory_params_class(nb::module_& module, const char* name, ExtraFi
       "weight_2_swap"_a,
       "weight_kempe"_a
   );
+  return bound;
+}
+
+template <typename Params, typename ExtraFields>
+auto bind_iteration_trajectory_params_class(
+    nb::module_& module,
+    const char* name,
+    ExtraFields extra_fields
+) -> nb::class_<Params> {
+  auto with_iterations = [extra_fields = std::move(extra_fields)](const Params& self) -> nb::dict {
+    nb::dict result;
+    result["num_iterations"] = self.num_iterations();
+    extra_fields(self, result);
+    return result;
+  };
+  auto bound = bind_trajectory_params_class<Params>(module, name, std::move(with_iterations));
+  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   return bound;
 }
 
@@ -630,14 +640,11 @@ void bind_local_search_params(nb::module_& module) {
 void bind_tabu_params(nb::module_& module) {
   using Params = tabu_search::Params;
   const Params defaults;
-  auto bound = bind_trajectory_params_class<Params>(
-      module, "TabuSearch", [](const Params& self) -> nb::dict {
-        nb::dict result;
-        result["num_iterations"] = self.num_iterations();
+  auto bound = bind_iteration_trajectory_params_class<Params>(
+      module, "TabuSearch", [](const Params& self, nb::dict& result) -> void {
         result["min_tenure"] = self.min_tenure();
         result["max_tenure"] = self.max_tenure();
         result["candidate_list_size"] = self.candidate_list_size();
-        return result;
       }
   );
   bound.def(
@@ -671,7 +678,6 @@ void bind_tabu_params(nb::module_& module) {
       "weight_2_swap"_a = defaults.weight_2_swap(),
       "weight_kempe"_a = defaults.weight_kempe()
   );
-  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw("min_tenure", &Params::min_tenure, &Params::set_min_tenure);
   bound.def_prop_rw("max_tenure", &Params::max_tenure, &Params::set_max_tenure);
   bound.def_prop_rw(
@@ -683,14 +689,11 @@ void bind_tabu_params(nb::module_& module) {
 void bind_simulated_annealing_params(nb::module_& module) {
   using Params = simulated_annealing::Params;
   const Params defaults;
-  auto bound = bind_trajectory_params_class<Params>(
-      module, "SimulatedAnnealing", [](const Params& self) -> nb::dict {
-        nb::dict result;
-        result["num_iterations"] = self.num_iterations();
+  auto bound = bind_iteration_trajectory_params_class<Params>(
+      module, "SimulatedAnnealing", [](const Params& self, nb::dict& result) -> void {
         result["initial_temp"] = self.initial_temp();
         result["cooling_rate"] = self.cooling_rate();
         result["min_temp"] = self.min_temp();
-        return result;
       }
   );
   bound.def(
@@ -724,7 +727,6 @@ void bind_simulated_annealing_params(nb::module_& module) {
       "weight_2_swap"_a = defaults.weight_2_swap(),
       "weight_kempe"_a = defaults.weight_kempe()
   );
-  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw("initial_temp", &Params::initial_temp, &Params::set_initial_temp);
   bound.def_prop_rw("cooling_rate", &Params::cooling_rate, &Params::set_cooling_rate);
   bound.def_prop_rw("min_temp", &Params::min_temp, &Params::set_min_temp);
@@ -734,12 +736,9 @@ void bind_simulated_annealing_params(nb::module_& module) {
 void bind_late_acceptance_params(nb::module_& module) {
   using Params = late_acceptance::Params;
   const Params defaults;
-  auto bound = bind_trajectory_params_class<Params>(
-      module, "LateAcceptance", [](const Params& self) -> nb::dict {
-        nb::dict result;
-        result["num_iterations"] = self.num_iterations();
+  auto bound = bind_iteration_trajectory_params_class<Params>(
+      module, "LateAcceptance", [](const Params& self, nb::dict& result) -> void {
         result["history_length"] = self.history_length();
-        return result;
       }
   );
   bound.def(
@@ -768,19 +767,15 @@ void bind_late_acceptance_params(nb::module_& module) {
       "weight_2_swap"_a = defaults.weight_2_swap(),
       "weight_kempe"_a = defaults.weight_kempe()
   );
-  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw("history_length", &Params::history_length, &Params::set_history_length);
 }
 
 void bind_great_deluge_params(nb::module_& module) {
   using Params = great_deluge::Params;
   const Params defaults;
-  auto bound = bind_trajectory_params_class<Params>(
-      module, "GreatDeluge", [](const Params& self) -> nb::dict {
-        nb::dict result;
-        result["num_iterations"] = self.num_iterations();
+  auto bound = bind_iteration_trajectory_params_class<Params>(
+      module, "GreatDeluge", [](const Params& self, nb::dict& result) -> void {
         result["initial_level_factor"] = self.initial_level_factor();
-        return result;
       }
   );
   bound.def(
@@ -809,7 +804,6 @@ void bind_great_deluge_params(nb::module_& module) {
       "weight_2_swap"_a = defaults.weight_2_swap(),
       "weight_kempe"_a = defaults.weight_kempe()
   );
-  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
   bound.def_prop_rw(
       "initial_level_factor", &Params::initial_level_factor, &Params::set_initial_level_factor
   );
@@ -870,31 +864,16 @@ void bind_results(nb::module_& module) {
              Vector<slots::ProgressPoint> history,
              std::optional<double> proximity_penalty,
              std::optional<double> high_load_penalty) -> slots::SlotResult {
-            double resolved_proximity = INFINITY;
-            double resolved_high_load = INFINITY;
-            if (proximity_penalty.has_value() && high_load_penalty.has_value()) {
-              resolved_proximity = *proximity_penalty;
-              resolved_high_load = *high_load_penalty;
-            } else if (proximity_penalty.has_value()) {
-              resolved_proximity = *proximity_penalty;
-              resolved_high_load = std::isinf(penalty) ? INFINITY : (penalty - *proximity_penalty);
-            } else if (high_load_penalty.has_value()) {
-              resolved_high_load = *high_load_penalty;
-              resolved_proximity = std::isinf(penalty) ? INFINITY : (penalty - *high_load_penalty);
-            } else if (!std::isinf(penalty)) {
-              resolved_proximity = penalty;
-              resolved_high_load = 0.0;
-            }
-            return {
+            return slots::make_slot_result({
                 .schedule = std::move(schedule),
                 .penalty = penalty,
-                .proximity_penalty = resolved_proximity,
-                .high_load_penalty = resolved_high_load,
                 .elapsed_seconds = elapsed_seconds,
                 .iterations = iterations,
                 .stopped_early = stopped_early,
                 .history = std::move(history),
-            };
+                .proximity_penalty = proximity_penalty,
+                .high_load_penalty = high_load_penalty,
+            });
           }
       ),
       "schedule"_a = cetp::Schedule{},
