@@ -38,23 +38,22 @@ constexpr PollingOptions DEFAULT_TRAJECTORY_POLLING{
     .callback_poll_mask = 1023,
 };
 
-template <typename ParamsType>
-[[nodiscard]] auto polling_options_for_type() noexcept -> PollingOptions {
-  if constexpr (std::is_same_v<ParamsType, tabu_search::Params>) {
-    return tabu_search::POLLING_OPTIONS;
-  } else {
-    return DEFAULT_TRAJECTORY_POLLING;
-  }
-}
-
-template <typename ParamsType>
-void execute_typed_trajectory(
+template <typename ParamsType, typename OnFinish>
+auto run_typed_trajectory(
     SlotState& state,
     NeighborhoodSampler& sampler,
     const ParamsType& params,
+    const SearchBudget& budget,
     std::mt19937& random_engine,
-    SearchRun& search_run
+    const SlotProgressCallback& callback,
+    OnFinish on_finish
 ) {
+  PollingOptions polling = DEFAULT_TRAJECTORY_POLLING;
+  if constexpr (std::is_same_v<ParamsType, tabu_search::Params>) {
+    polling = tabu_search::POLLING_OPTIONS;
+  }
+  SearchRun search_run(budget, callback, polling);
+  search_run.record_initial(state);
   if constexpr (std::is_same_v<ParamsType, local_search::Params>) {
     local_search::run(state, sampler, params, random_engine, search_run);
   } else if constexpr (std::is_same_v<ParamsType, tabu_search::Params>) {
@@ -66,8 +65,9 @@ void execute_typed_trajectory(
   } else if constexpr (std::is_same_v<ParamsType, great_deluge::Params>) {
     great_deluge::run(state, sampler, params, random_engine, search_run);
   } else {
-    std::unreachable();
+    static_assert(false, "Unhandled TrajectoryParams alternative");
   }
+  return on_finish(search_run);
 }
 
 template <typename OnFinish>
@@ -83,11 +83,9 @@ auto run_trajectory(
   std::mt19937 random_engine = make_random_engine(base_seed);
   return std::visit(
       [&](const auto& typed_params) {
-        using ParamsType = std::decay_t<decltype(typed_params)>;
-        SearchRun search_run(budget, callback, polling_options_for_type<ParamsType>());
-        search_run.record_initial(state);
-        execute_typed_trajectory(state, sampler, typed_params, random_engine, search_run);
-        return on_finish(search_run);
+        return run_typed_trajectory(
+            state, sampler, typed_params, budget, random_engine, callback, on_finish
+        );
       },
       params
   );

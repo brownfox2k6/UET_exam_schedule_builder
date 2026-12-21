@@ -2,13 +2,13 @@
 
 #include <algorithm>
 #include <climits>
-#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <random>
 
 #include "domain/types.hpp"
 #include "slots/core/neighborhood.hpp"
+#include "slots/core/reservoir_selector.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_state.hpp"
 #include "slots/core/tolerance.hpp"
@@ -32,30 +32,28 @@ struct TabuAssignment {
   return value > limit ? INT_MAX : value * multiplier;
 }
 
-class CandidateChoice {
+class StoredCandidate {
 public:
-  explicit CandidateChoice(int max_transitions) { transitions_.reserve(max_transitions); }
-
-  [[nodiscard]] auto has_move() const noexcept -> bool { return !transitions_.empty(); }
-  [[nodiscard]] auto delta() const noexcept -> double { return delta_; }
-  [[nodiscard]] auto move() const noexcept -> NeighborhoodMove {
-    return {.transitions = transitions_, .delta = delta_};
-  }
+  explicit StoredCandidate(int max_transitions) { transitions_.reserve(max_transitions); }
 
   void reset() noexcept {
     transitions_.clear();
     delta_ = 0.0;
-    tie_count_ = 0;
+    selector_.reset();
   }
 
-  void record_winner(const NeighborhoodMove& candidate) {
+  [[nodiscard]] auto has_value() const noexcept -> bool { return selector_.has_value(); }
+  [[nodiscard]] auto move() const noexcept -> NeighborhoodMove {
+    return {.transitions = transitions_, .delta = delta_};
+  }
+
+  void replace(const NeighborhoodMove& candidate) {
+    selector_.select_strictly_better(candidate.delta);
     assign(candidate);
-    tie_count_ = 1;
   }
 
-  void consider_tie(const NeighborhoodMove& candidate, std::mt19937& random_engine) {
-    ++tie_count_;
-    if (random_int(random_engine, 0, tie_count_) == 0) {
+  void consider(const NeighborhoodMove& candidate, double tolerance, std::mt19937& random_engine) {
+    if (selector_.consider(candidate.delta, tolerance, random_engine)) {
       assign(candidate);
     }
   }
@@ -66,74 +64,9 @@ private:
     transitions_.assign_range(candidate.transitions);
   }
 
+  ReservoirMinSelector selector_;
   Vector<ExamTransition> transitions_;
   double delta_ = 0.0;
-  int tie_count_ = 0;
-};
-
-class SelectionState {
-public:
-  explicit SelectionState(int max_transitions)
-      : best_(max_transitions),
-        fallback_(max_transitions) {}
-
-  void reset() noexcept {
-    best_.reset();
-    fallback_.reset();
-    fallback_expiry_ = INT64_MAX;
-  }
-
-  [[nodiscard]] auto has_admissible() const noexcept -> bool { return best_.has_move(); }
-
-  void consider_admissible(
-      double current_penalty,
-      const NeighborhoodMove& candidate,
-      std::mt19937& random_engine
-  ) {
-    const double tolerance = improvement_tolerance(current_penalty);
-    if (!best_.has_move() || candidate.delta < (best_.delta() - tolerance)) {
-      best_.record_winner(candidate);
-      return;
-    }
-    if (std::abs(candidate.delta - best_.delta()) <= tolerance) {
-      best_.consider_tie(candidate, random_engine);
-    }
-  }
-
-  void consider_fallback(
-      double current_penalty,
-      const NeighborhoodMove& candidate,
-      int64_t expiry,
-      std::mt19937& random_engine
-  ) {
-    const double tolerance = improvement_tolerance(current_penalty);
-    const bool strictly_better =
-        !fallback_.has_move() || expiry < fallback_expiry_
-        || (expiry == fallback_expiry_ && candidate.delta < (fallback_.delta() - tolerance));
-    if (strictly_better) {
-      fallback_.record_winner(candidate);
-      fallback_expiry_ = expiry;
-      return;
-    }
-    if (expiry == fallback_expiry_ && std::abs(candidate.delta - fallback_.delta()) <= tolerance) {
-      fallback_.consider_tie(candidate, random_engine);
-    }
-  }
-
-  [[nodiscard]] auto chosen() const noexcept -> const CandidateChoice* {
-    if (best_.has_move()) {
-      return &best_;
-    }
-    if (fallback_.has_move()) {
-      return &fallback_;
-    }
-    return nullptr;
-  }
-
-private:
-  CandidateChoice best_;
-  CandidateChoice fallback_;
-  int64_t fallback_expiry_ = INT64_MAX;
 };
 
 class TabuSolver {
@@ -151,7 +84,8 @@ public:
         random_engine_(random_engine),
         run_(run),
         tabu_until_(state.problem().num_exams, state.problem().num_slots, 0),
-        selection_(state.problem().num_exams) {}
+        best_admissible_(state.problem().num_exams),
+        best_fallback_(state.problem().num_exams) {}
 
   void run() {
     const int64_t max_iterations = resolve_optional_limit(params_.num_iterations());
@@ -192,17 +126,28 @@ private:
       double best_penalty
   ) {
     const int64_t expiry = move_tabu_expiry(candidate);
+    const double tolerance = improvement_tolerance(state_.penalty());
     if (expiry < iteration || meets_aspiration(candidate, best_penalty)) {
-      selection_.consider_admissible(state_.penalty(), candidate, random_engine_);
+      best_admissible_.consider(candidate, tolerance, random_engine_);
       return;
     }
-    if (!selection_.has_admissible()) {
-      selection_.consider_fallback(state_.penalty(), candidate, expiry, random_engine_);
+    if (best_admissible_.has_value()) {
+      return;
+    }
+    if (!best_fallback_.has_value() || expiry < fallback_expiry_) {
+      fallback_expiry_ = expiry;
+      best_fallback_.replace(candidate);
+      return;
+    }
+    if (expiry == fallback_expiry_) {
+      best_fallback_.consider(candidate, tolerance, random_engine_);
     }
   }
 
   void select_best_candidate(int64_t iteration) {
-    selection_.reset();
+    best_admissible_.reset();
+    best_fallback_.reset();
+    fallback_expiry_ = INT64_MAX;
     const double best_penalty = run_.best_penalty();
     const int target_candidates = params_.candidate_list_size();
     const int max_attempts = saturating_multiply(target_candidates, MAX_SAMPLE_ATTEMPT_MULTIPLIER);
@@ -233,7 +178,9 @@ private:
   }
 
   [[nodiscard]] auto commit_selection(int64_t iteration) -> bool {
-    const CandidateChoice* chosen = selection_.chosen();
+    const StoredCandidate* chosen = best_admissible_.has_value() ? &best_admissible_
+                                    : best_fallback_.has_value() ? &best_fallback_
+                                                                 : nullptr;
     if (chosen == nullptr) {
       return false;
     }
@@ -252,7 +199,9 @@ private:
   // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 
   Matrix<int64_t> tabu_until_;
-  SelectionState selection_;
+  StoredCandidate best_admissible_;
+  StoredCandidate best_fallback_;
+  int64_t fallback_expiry_ = INT64_MAX;
 };
 
 }  // namespace

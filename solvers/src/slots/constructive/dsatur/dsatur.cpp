@@ -11,6 +11,7 @@
 #include "evaluation/slot_evaluator.hpp"
 #include "slots/constructive/constructive_state.hpp"
 #include "slots/constructive/dsatur/params.hpp"
+#include "slots/core/reservoir_selector.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_result.hpp"
@@ -35,23 +36,15 @@ struct ScoredSlot {
     std::mt19937& random_engine
 ) -> ScoredSlot {
   assert(!feasible_slots.empty());
-  double anchor_delta = state.delta_penalty(exam, feasible_slots[0]);
-  ScoredSlot best{.delta = anchor_delta, .slot = feasible_slots[0]};
-  int tie_count = 1;
+  ReservoirMinSelector selector;
+  ScoredSlot best{.delta = state.delta_penalty(exam, feasible_slots[0]), .slot = feasible_slots[0]};
+  selector.select_strictly_better(best.delta);
 
   for (int index = 1; index < feasible_slots.size(); ++index) {
     const SlotId slot = feasible_slots[index];
     const double delta = state.delta_penalty(exam, slot);
-    const double tolerance = improvement_tolerance(anchor_delta);
-    if (delta < anchor_delta - tolerance) {
-      anchor_delta = delta;
+    if (selector.consider(delta, improvement_tolerance(selector.anchor_score()), random_engine)) {
       best = {.delta = delta, .slot = slot};
-      tie_count = 1;
-    } else if (delta <= anchor_delta + tolerance) {
-      ++tie_count;
-      if (random_int(random_engine, 0, tie_count) == 0) {
-        best = {.delta = delta, .slot = slot};
-      }
     }
   }
   return best;
