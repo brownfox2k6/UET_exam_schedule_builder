@@ -1071,7 +1071,9 @@ void bind_solvers(nb::module_& module) {
 
   module.def(
       "validate_schedule",
-      &cetp::validate_schedule,
+      [](const cetp::ProblemData& problem, const cetp::Schedule& schedule) -> void {
+        (void)cetp::validate_schedule(problem, schedule);
+      },
       "problem"_a,
       "schedule"_a,
       nb::call_guard<nb::gil_scoped_release>()

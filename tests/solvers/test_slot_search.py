@@ -1418,7 +1418,7 @@ def test_improve_slots_tabu_rejects_invalid_schedule():
         ([], "Schedule length"),
         ([0], "Schedule length"),
         ([0, 0], "conflict"),
-        ([0, 2], "infeasible slot"),
+        ([0, 2], "out-of-range slot"),
     ):
         with pytest.raises(ValueError, match=match):
             solvers.improve_slots(problem, bad_schedule, tabu_params, evaluation_params)

@@ -18,20 +18,15 @@ struct Stage1FeasibilityReport {
 /** Checks that `schedule` has length `num_exams` and every slot lies in `[0, num_slots)`. */
 void validate_schedule_bounds(const ProblemData& problem, ScheduleView schedule);
 
-/** Checks a complete schedule against slot-length, feasible-slot, and student-conflict rules. */
-void validate_slot_conflicts(const ProblemData& problem, const Schedule& schedule);
+/** Checks a complete schedule against slot-length, bounds, feasible-slot, and conflict rules. */
+void validate_slot_conflicts(const ProblemData& problem, ScheduleView schedule);
 
 /**
  * Checks a complete schedule against all Stage-1 feasibility rules and returns its computed
  * per-slot room-pool load matrix.
  */
-[[nodiscard]] auto validate_schedule_and_compute_loads(
-    const ProblemData& problem,
-    ScheduleView schedule
-) -> Matrix<SlotLoad>;
-
-/** Checks a complete schedule against conflict rules and Stage-1 global/pool capacity bounds. */
-void validate_schedule(const ProblemData& problem, const Schedule& schedule);
+[[nodiscard]] auto validate_schedule(const ProblemData& problem, ScheduleView schedule)
+    -> Matrix<SlotLoad>;
 
 /**
  * Evaluates all Stage-1 feasibility rules without throwing on domain violations, returning counts

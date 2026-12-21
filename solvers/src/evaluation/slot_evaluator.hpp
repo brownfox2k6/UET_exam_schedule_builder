@@ -118,12 +118,6 @@ public:
   ) const -> double;
 
 private:
-  friend auto diagnose_schedule(
-      const ProblemData& problem,
-      const Schedule& schedule,
-      const Params& params
-  ) -> ScheduleDiagnostics;
-
   struct SingleMoveQuery {
     ExamId exam = INVALID_EXAM;
     SlotId new_slot = UNASSIGNED_SLOT;

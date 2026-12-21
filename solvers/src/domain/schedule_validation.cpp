@@ -25,18 +25,6 @@ void validate_schedule_length(const ProblemData& problem, ScheduleView schedule)
   }
 }
 
-void validate_structural_schedule(
-    const ProblemData& problem,
-    ScheduleView schedule,
-    FeasibilityCheckMode mode
-) {
-  if (mode == FeasibilityCheckMode::CollectAll) {
-    validate_schedule_bounds(problem, schedule);
-  } else {
-    validate_schedule_length(problem, schedule);
-  }
-}
-
 void check_slot_and_conflict_rules(
     const ProblemData& problem,
     ScheduleView schedule,
@@ -48,7 +36,7 @@ void check_slot_and_conflict_rules(
     if (!std::ranges::binary_search(problem.feasible_slots_by_exam[exam], slot)) {
       if (mode == FeasibilityCheckMode::ThrowOnFirst) {
         throw invalid_argument(
-            "Exam '{}' assigned to invalid or infeasible slot {}", problem.exam_codes[exam], slot
+            "Exam '{}' assigned to infeasible slot {}", problem.exam_codes[exam], slot
         );
       }
       ++report.infeasible_slot_assignments;
@@ -77,9 +65,6 @@ auto build_slot_loads(const ProblemData& problem, ScheduleView schedule) -> Matr
   Matrix<SlotLoad> slot_loads(problem.num_slots, problem.num_room_pools, SlotLoad{});
   for (ExamId exam : problem.exams()) {
     const SlotId slot = schedule[exam];
-    if (slot == UNASSIGNED_SLOT) {
-      continue;
-    }
     for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
       slot_loads[slot, demand.pool] += demand.load;
     }
@@ -130,7 +115,7 @@ auto run_stage_1_feasibility_checks(
     ScheduleView schedule,
     FeasibilityCheckMode mode
 ) -> Stage1FeasibilityReport {
-  validate_structural_schedule(problem, schedule, mode);
+  validate_schedule_bounds(problem, schedule);
   Stage1FeasibilityReport report;
   check_slot_and_conflict_rules(problem, schedule, mode, report);
   check_pool_capacity_rules(problem, schedule, mode, report);
@@ -151,20 +136,15 @@ void validate_schedule_bounds(const ProblemData& problem, ScheduleView schedule)
   }
 }
 
-void validate_slot_conflicts(const ProblemData& problem, const Schedule& schedule) {
-  validate_structural_schedule(problem, schedule, FeasibilityCheckMode::ThrowOnFirst);
+void validate_slot_conflicts(const ProblemData& problem, ScheduleView schedule) {
+  validate_schedule_bounds(problem, schedule);
   Stage1FeasibilityReport report;
   check_slot_and_conflict_rules(problem, schedule, FeasibilityCheckMode::ThrowOnFirst, report);
 }
 
-auto validate_schedule_and_compute_loads(const ProblemData& problem, ScheduleView schedule)
-    -> Matrix<SlotLoad> {
+auto validate_schedule(const ProblemData& problem, ScheduleView schedule) -> Matrix<SlotLoad> {
   return run_stage_1_feasibility_checks(problem, schedule, FeasibilityCheckMode::ThrowOnFirst)
       .slot_loads;
-}
-
-void validate_schedule(const ProblemData& problem, const Schedule& schedule) {
-  run_stage_1_feasibility_checks(problem, schedule, FeasibilityCheckMode::ThrowOnFirst);
 }
 
 auto check_stage_1_feasibility(const ProblemData& problem, ScheduleView schedule)

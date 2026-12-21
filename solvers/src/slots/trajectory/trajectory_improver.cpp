@@ -133,7 +133,7 @@ auto improve_slots(
     const SlotProgressCallback& callback
 ) -> SlotResult {
   validate_stopping(params, budget, bool(callback));
-  validate_schedule(problem, schedule);
+  (void)validate_schedule(problem, schedule);
 
   const evaluation::SlotEvaluator evaluator(problem, evaluation_params);
   SlotState state(evaluator);

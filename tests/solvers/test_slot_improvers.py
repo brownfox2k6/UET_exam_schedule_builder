@@ -165,8 +165,8 @@ def test_slot_improver_rejects_invalid_schedules(spec):
     for bad_schedule, match in (
         ([], "Schedule length"),
         ([0], "Schedule length"),
-        ([-1, 0], "infeasible slot"),
-        ([0, 5], "infeasible slot"),
+        ([-1, 0], "out-of-range slot"),
+        ([0, 5], "out-of-range slot"),
         ([0, 1], "infeasible slot"),
         ([0, 0], "conflict"),
     ):

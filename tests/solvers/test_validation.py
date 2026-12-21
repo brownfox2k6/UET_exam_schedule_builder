@@ -707,8 +707,8 @@ def test_validate_schedule_enforces_exact_min_seat_and_room_demands():
     [
         ([], "Schedule length"),
         ([0, 1], "Schedule length"),
-        ([-1], "infeasible slot"),
-        ([2], "infeasible slot"),
+        ([-1], "out-of-range slot"),
+        ([2], "out-of-range slot"),
     ],
 )
 def test_assign_rooms_rejects_incomplete_or_out_of_range_schedule(schedule, match):
@@ -977,16 +977,16 @@ def test_stage_1_feasibility_validation_and_diagnostics_agree_across_all_categor
     assert room_overload_diagnostics.infeasible_slot_assignments == 0
 
     # 5. Structural errors (length mismatch and out-of-range slots).
-    for bad_schedule, validate_pattern, diagnose_pattern in (
-        ([], "Schedule length", "Schedule length"),
-        ([-1, 0, 0], "infeasible slot", "out-of-range slot"),
-        ([2, 0, 0], "infeasible slot", "out-of-range slot"),
+    for bad_schedule, expected_pattern in (
+        ([], "Schedule length"),
+        ([-1, 0, 0], "out-of-range slot"),
+        ([2, 0, 0], "out-of-range slot"),
     ):
-        with pytest.raises(ValueError, match=validate_pattern):
+        with pytest.raises(ValueError, match=expected_pattern):
             solvers.validate_schedule(problem, bad_schedule)
-        with pytest.raises(ValueError, match=validate_pattern):
+        with pytest.raises(ValueError, match=expected_pattern):
             solvers.evaluate_schedule(problem, bad_schedule)
-        with pytest.raises(ValueError, match=diagnose_pattern):
+        with pytest.raises(ValueError, match=expected_pattern):
             solvers.diagnose_schedule(problem, bad_schedule)
 
 

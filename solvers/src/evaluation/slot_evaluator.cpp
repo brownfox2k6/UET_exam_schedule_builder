@@ -338,23 +338,24 @@ auto SlotEvaluator::delta_symmetric_reassignments(
 auto diagnose_schedule(const ProblemData& problem, const Schedule& schedule, const Params& params)
     -> ScheduleDiagnostics {
   const Stage1FeasibilityReport feasibility = check_stage_1_feasibility(problem, schedule);
-  ScheduleDiagnostics diagnostics{
+  const PenaltyBreakdown breakdown =
+      SlotEvaluator(problem, params)
+          .evaluate_schedule_breakdown(
+              {.schedule = schedule, .slot_loads = &feasibility.slot_loads}
+          );
+  return {
+      .proximity_penalty = breakdown.proximity_penalty,
+      .high_load_penalty = breakdown.high_load_penalty,
       .student_conflicts = feasibility.student_conflicts,
       .student_conflict_pairs = feasibility.student_conflict_pairs,
       .pool_violations = feasibility.pool_violations,
       .infeasible_slot_assignments = feasibility.infeasible_slot_assignments,
   };
-  const SlotEvaluator evaluator(problem, params);
-  diagnostics.proximity_penalty = evaluator.evaluate_proximity_penalty(schedule);
-  if (evaluator.has_high_load_penalty()) {
-    diagnostics.high_load_penalty = evaluator.evaluate_high_load_penalty(feasibility.slot_loads);
-  }
-  return diagnostics;
 }
 
 auto evaluate_schedule(const ProblemData& problem, const Schedule& schedule, const Params& params)
     -> double {
-  const Matrix<SlotLoad> slot_loads = validate_schedule_and_compute_loads(problem, schedule);
+  const Matrix<SlotLoad> slot_loads = validate_schedule(problem, schedule);
   return SlotEvaluator(problem, params)
       .evaluate_schedule({.schedule = schedule, .slot_loads = &slot_loads});
 }
