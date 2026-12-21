@@ -54,6 +54,40 @@ auto NeighborhoodSampler::sample_single_move(const SlotState& state, std::mt1993
   };
 }
 
+auto NeighborhoodSampler::can_swap_capacity(const SlotState& state, ExamId exam_1, ExamId exam_2)
+    -> bool {
+  const SlotId slot_1 = state.assigned_slot(exam_1);
+  const SlotId slot_2 = state.assigned_slot(exam_2);
+  return for_each_swap_pool_delta(
+      state.problem(), exam_1, exam_2, [&](PoolId pool, SlotLoad delta) -> bool {
+        return state.fits_load_delta(slot_1, pool, delta)
+               && state.fits_load_delta(slot_2, pool, -delta);
+      }
+  );
+}
+
+auto NeighborhoodSampler::can_swap(const SlotState& state, ExamId exam_1, ExamId exam_2) -> bool {
+  const SlotId slot_1 = state.assigned_slot(exam_1);
+  const SlotId slot_2 = state.assigned_slot(exam_2);
+  if (slot_1 == UNASSIGNED_SLOT || slot_2 == UNASSIGNED_SLOT || slot_1 == slot_2) {
+    return false;
+  }
+  if (!state.has_feasible_slot(exam_1, slot_2) || !state.has_feasible_slot(exam_2, slot_1)) {
+    return false;
+  }
+
+  // Both exams vacate their current slots simultaneously, so a direct conflict between them does
+  // not block the swap.
+  const int mutual_conflict = state.problem().conflicts_matrix[exam_1, exam_2] > 0 ? 1 : 0;
+  const int conflicts_in_slot_1 = state.conflict_count(exam_2, slot_1) - mutual_conflict;
+  const int conflicts_in_slot_2 = state.conflict_count(exam_1, slot_2) - mutual_conflict;
+  if (conflicts_in_slot_1 != 0 || conflicts_in_slot_2 != 0) {
+    return false;
+  }
+
+  return can_swap_capacity(state, exam_1, exam_2);
+}
+
 auto NeighborhoodSampler::sample_swap_move(const SlotState& state, std::mt19937& random_engine)
     -> std::optional<NeighborhoodMove> {
   const int num_exams = state.problem().num_exams;
@@ -73,7 +107,7 @@ auto NeighborhoodSampler::sample_swap_move(const SlotState& state, std::mt19937&
       break;
     }
   }
-  if (exam_2 == INVALID_EXAM || !state.can_swap(exam_1, exam_2)) {
+  if (exam_2 == INVALID_EXAM || !can_swap(state, exam_1, exam_2)) {
     return std::nullopt;
   }
   const SlotId slot_2 = state.assigned_slot(exam_2);
@@ -160,6 +194,8 @@ auto NeighborhoodSampler::sample_kempe_move(const SlotState& state, std::mt19937
   std::optional<NeighborhoodMove> move;
   if (feasible) {
     const double delta = state.delta_symmetric_reassignments({
+        .source_slot = source_slot,
+        .target_slot = target_slot,
         .exams = kempe_exams_,
         .new_slots = kempe_destination_slots_,
         .in_subset = in_chain_,

@@ -6,7 +6,6 @@
 #include "domain/problem_data.hpp"
 #include "domain/types.hpp"
 #include "evaluation/slot_evaluator.hpp"
-#include "utils/span.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp::slots {
@@ -109,39 +108,6 @@ auto SlotState::delta_high_load_penalty(ExamId exam, SlotId new_slot) const -> d
   return evaluator_->delta_high_load_move(schedule_view(), exam, new_slot);
 }
 
-auto SlotState::can_swap_capacity(ExamId exam_1, ExamId exam_2) const -> bool {
-  const SlotId slot_1 = assigned_slots_[exam_1];
-  const SlotId slot_2 = assigned_slots_[exam_2];
-  return for_each_swap_pool_delta(
-      *problem_, exam_1, exam_2, [&](PoolId pool, SlotLoad delta) -> bool {
-        return fits_load_delta(slot_1, pool, delta) && fits_load_delta(slot_2, pool, -delta);
-      }
-  );
-}
-
-auto SlotState::can_swap(ExamId exam_1, ExamId exam_2) const -> bool {
-  const SlotId slot_1 = assigned_slots_[exam_1];
-  const SlotId slot_2 = assigned_slots_[exam_2];
-  if (slot_1 == UNASSIGNED_SLOT || slot_2 == UNASSIGNED_SLOT || slot_1 == slot_2) {
-    return false;
-  }
-  if (!available_slots_by_exam_.has_option(exam_1, slot_2)
-      || !available_slots_by_exam_.has_option(exam_2, slot_1)) {
-    return false;
-  }
-
-  // Both exams vacate their current slots simultaneously, so a direct conflict between them does
-  // not block the swap.
-  const int mutual_conflict = problem_->conflicts_matrix[exam_1, exam_2] > 0 ? 1 : 0;
-  const int conflicts_in_slot_1 = conflicting_exams_count_[exam_2, slot_1] - mutual_conflict;
-  const int conflicts_in_slot_2 = conflicting_exams_count_[exam_1, slot_2] - mutual_conflict;
-  if (conflicts_in_slot_1 != 0 || conflicts_in_slot_2 != 0) {
-    return false;
-  }
-
-  return can_swap_capacity(exam_1, exam_2);
-}
-
 auto SlotState::delta_swap(ExamId exam_1, ExamId exam_2) const -> double {
   return evaluator_->delta_swap(schedule_view(), exam_1, exam_2);
 }
@@ -151,19 +117,16 @@ auto SlotState::delta_symmetric_reassignments(evaluation::SymmetricReassignment 
   return evaluator_->delta_symmetric_reassignments(schedule_view(), reassignment);
 }
 
-void SlotState::apply_reassignments(
-    Span<const ExamTransition> transitions,
-    double precomputed_delta
-) {
-  assert(!transitions.empty());
-  for (const ExamTransition& transition : transitions) {
+void SlotState::apply(const NeighborhoodMove& move) {
+  assert(!move.transitions.empty());
+  for (const ExamTransition& transition : move.transitions) {
     assert(assigned_slots_[transition.exam] == transition.old_slot);
     remove_exam(transition.exam);
   }
-  for (const ExamTransition& transition : transitions) {
+  for (const ExamTransition& transition : move.transitions) {
     place_exam(transition.exam, transition.new_slot);
   }
-  record_penalty_delta(precomputed_delta);
+  record_penalty_delta(move.delta);
 }
 
 auto SlotState::exact_penalty_breakdown() const -> evaluation::PenaltyBreakdown {

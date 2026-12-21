@@ -69,7 +69,7 @@ template <typename Policy>
   };
   bool improved = false;
   if (evaluate_acceptance(policy, step, random_engine)) {
-    state.apply_reassignments(move->transitions, move->delta);
+    state.apply(*move);
     improved = run.record_candidate(state);
   }
   if constexpr (requires { policy.after_sample(state.penalty()); }) {

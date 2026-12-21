@@ -229,7 +229,7 @@ private:
     for (const ExamTransition& transition : move.transitions) {
       mark_tabu({.exam = transition.exam, .slot = transition.old_slot}, tabu_expiry);
     }
-    state_.apply_reassignments(move.transitions, move.delta);
+    state_.apply(move);
   }
 
   [[nodiscard]] auto commit_selection(int64_t iteration) -> bool {

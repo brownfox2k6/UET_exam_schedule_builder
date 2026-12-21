@@ -283,16 +283,16 @@ auto SlotEvaluator::delta_symmetric_high_load(
   if (!has_high_load_penalty() || reassignment.exams.empty()) {
     return 0.0;
   }
-  const SlotId source_slot = state.schedule[reassignment.exams[0]];
-  const SlotId target_slot = reassignment.new_slots[0];
-  if (source_slot == target_slot) {
+  assert(reassignment.source_slot != UNASSIGNED_SLOT);
+  assert(reassignment.target_slot != UNASSIGNED_SLOT);
+  if (reassignment.source_slot == reassignment.target_slot) {
     return 0.0;
   }
   double delta = 0.0;
   for (const PoolLoadDelta& entry : reassignment.pool_deltas) {
     assert(entry.pool >= 0 && entry.pool < problem_->num_room_pools);
-    delta += pool_load_delta(*state.slot_loads, target_slot, entry.pool, entry.delta);
-    delta += pool_load_delta(*state.slot_loads, source_slot, entry.pool, -entry.delta);
+    delta += pool_load_delta(*state.slot_loads, reassignment.target_slot, entry.pool, entry.delta);
+    delta += pool_load_delta(*state.slot_loads, reassignment.source_slot, entry.pool, -entry.delta);
   }
   return delta;
 }
@@ -303,11 +303,18 @@ auto SlotEvaluator::delta_symmetric_reassignments(
 ) const -> double {
   assert(state.slot_loads != nullptr);
   assert(reassignment.exams.size() == reassignment.new_slots.size());
+  assert(reassignment.exams.empty() || reassignment.source_slot != UNASSIGNED_SLOT);
+  assert(reassignment.exams.empty() || reassignment.target_slot != UNASSIGNED_SLOT);
+  assert(reassignment.exams.empty() || reassignment.source_slot != reassignment.target_slot);
   double delta = 0.0;
   for (int index = 0; index < reassignment.exams.size(); ++index) {
     const ExamId exam = reassignment.exams[index];
     const SlotId old_slot = state.schedule[exam];
     const SlotId new_slot = reassignment.new_slots[index];
+    assert(
+        (old_slot == reassignment.source_slot && new_slot == reassignment.target_slot)
+        || (old_slot == reassignment.target_slot && new_slot == reassignment.source_slot)
+    );
     const Span<const ExamId> conflict_exams = problem_->conflicts_csr[exam].indices;
     const Span<const double> weights = conflict_weights_[exam];
 

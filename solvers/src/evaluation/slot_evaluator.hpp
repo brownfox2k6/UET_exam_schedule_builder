@@ -43,8 +43,13 @@ struct PoolLoadDelta {
 /**
  * Input subset, destination slots, and pre-aggregated room-pool deltas for
  * `SlotEvaluator::delta_symmetric_reassignments`.
+ *
+ * `pool_deltas` represents net load changes added to `target_slot` (and subtracted from
+ * `source_slot`).
  */
 struct SymmetricReassignment {
+  SlotId source_slot = UNASSIGNED_SLOT;
+  SlotId target_slot = UNASSIGNED_SLOT;
   Span<const ExamId> exams;
   Span<const SlotId> new_slots;
   Span<const uint8_t> in_subset;

@@ -21,6 +21,18 @@ struct ExamTransition {
 };
 
 /**
+ * Feasible neighborhood move proposal backed by a `NeighborhoodSampler`'s reusable buffer.
+ *
+ * `transitions` remains valid until the next `NeighborhoodSampler::sample` call on the
+ * same sampler; callers that retain a move across samples must copy its transitions into
+ * their own reusable storage.
+ */
+struct NeighborhoodMove {
+  Span<const ExamTransition> transitions;
+  double delta = 0.0;
+};
+
+/**
  * Mutable Stage-1 feasible schedule state used by slot-scheduling metaheuristics.
  *
  * Encapsulates student-conflict counts, per-exam conflict-free slots, unified Stage-1 capacity
@@ -72,9 +84,6 @@ public:
   [[nodiscard]] auto conflict_free_count(ExamId exam) const -> int {
     return available_slots_by_exam_.get_available_count(exam);
   }
-  [[nodiscard]] auto has_feasible_slot(ExamId exam, SlotId slot) const -> bool {
-    return available_slots_by_exam_.has_option(exam, slot);
-  }
   [[nodiscard]] auto is_conflict_free(ExamId exam, SlotId slot) const -> bool {
     return available_slots_by_exam_.is_available(exam, slot);
   }
@@ -84,25 +93,8 @@ public:
   [[nodiscard]] auto slot_load(SlotId slot, PoolId pool) const noexcept -> SlotLoad {
     return slot_loads_[slot, pool];
   }
-  [[nodiscard]] auto fits_load_delta(SlotId slot, PoolId pool, SlotLoad delta) const -> bool {
-    return problem_->pool_limits[pool].accepts(slot_loads_[slot, pool] + delta);
-  }
 
   [[nodiscard]] auto can_fit_capacity(ExamId exam, SlotId slot) const -> bool;
-
-  [[nodiscard]] auto sample_other_conflict_free_slot(ExamId exam, std::mt19937& random_engine) const
-      -> SlotId {
-    const SlotId current_slot = assigned_slots_[exam];
-    assert(current_slot != UNASSIGNED_SLOT);
-    return available_slots_by_exam_.sample_available_excluding(exam, current_slot, random_engine);
-  }
-
-  [[nodiscard]] auto sample_other_feasible_slot(ExamId exam, std::mt19937& random_engine) const
-      -> SlotId {
-    const SlotId current_slot = assigned_slots_[exam];
-    assert(current_slot != UNASSIGNED_SLOT);
-    return available_slots_by_exam_.sample_initial_excluding(exam, current_slot, random_engine);
-  }
 
   /** Total Stage-1 penalty change of assigning or moving `exam` to `new_slot`. */
   [[nodiscard]] auto delta_penalty(ExamId exam, SlotId new_slot) const -> double;
@@ -110,19 +102,38 @@ public:
   /** Soft high-load penalty change of assigning or moving `exam` to `new_slot`. */
   [[nodiscard]] auto delta_high_load_penalty(ExamId exam, SlotId new_slot) const -> double;
 
-  [[nodiscard]] auto can_swap(ExamId exam_1, ExamId exam_2) const -> bool;
+  /** Atomically applies a feasible neighborhood move with its precomputed `delta`. */
+  void apply(const NeighborhoodMove& move);
 
+private:
+  friend class NeighborhoodSampler;
+
+  [[nodiscard]] auto has_feasible_slot(ExamId exam, SlotId slot) const -> bool {
+    return available_slots_by_exam_.has_option(exam, slot);
+  }
+  [[nodiscard]] auto conflict_count(ExamId exam, SlotId slot) const noexcept -> int {
+    return conflicting_exams_count_[exam, slot];
+  }
+  [[nodiscard]] auto fits_load_delta(SlotId slot, PoolId pool, SlotLoad delta) const -> bool {
+    return problem_->pool_limits[pool].accepts(slot_loads_[slot, pool] + delta);
+  }
+  [[nodiscard]] auto sample_other_conflict_free_slot(ExamId exam, std::mt19937& random_engine) const
+      -> SlotId {
+    const SlotId current_slot = assigned_slots_[exam];
+    assert(current_slot != UNASSIGNED_SLOT);
+    return available_slots_by_exam_.sample_available_excluding(exam, current_slot, random_engine);
+  }
+  [[nodiscard]] auto sample_other_feasible_slot(ExamId exam, std::mt19937& random_engine) const
+      -> SlotId {
+    const SlotId current_slot = assigned_slots_[exam];
+    assert(current_slot != UNASSIGNED_SLOT);
+    return available_slots_by_exam_.sample_initial_excluding(exam, current_slot, random_engine);
+  }
   [[nodiscard]] auto delta_swap(ExamId exam_1, ExamId exam_2) const -> double;
-
-  /** Total Stage-1 penalty change of a two-slot symmetric reassignment. */
   [[nodiscard]] auto delta_symmetric_reassignments(
       evaluation::SymmetricReassignment reassignment
   ) const -> double;
 
-  /** Atomically applies one or more feasible exam transitions with their precomputed `delta`. */
-  void apply_reassignments(Span<const ExamTransition> transitions, double precomputed_delta);
-
-private:
   [[nodiscard]] auto schedule_view() const noexcept -> evaluation::SlotScheduleView {
     return {.schedule = assigned_slots_, .slot_loads = &slot_loads_};
   }
@@ -131,7 +142,6 @@ private:
   void place_exam(ExamId exam, SlotId slot);
   void remove_exam(ExamId exam);
   void record_penalty_delta(double delta);
-  [[nodiscard]] auto can_swap_capacity(ExamId exam_1, ExamId exam_2) const -> bool;
 
   const ProblemData* problem_ = nullptr;
   const evaluation::SlotEvaluator* evaluator_ = nullptr;
