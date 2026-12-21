@@ -4,7 +4,7 @@
 
 ## Decision
 
-All C++ and Python code must use clear, unabbreviated identifiers (for example, `index` instead of `idx`, `iteration` instead of `it`/`iter`, `elapsed_seconds` instead of `el`, `penalty` instead of `pen`, `callback` instead of `cb`, `history` instead of `hist`, `point` instead of `pt`, `feasible_slots` instead of `out`), keeping only established domain acronyms (`aco`, `cetp`) and existing public Python parameter names/suffixes (such as `prob` and `temp`) consistent.
+All C++ and Python code must use clear, unabbreviated identifiers (for example, `index` instead of `idx`, `iteration` instead of `it`/`iter`, `elapsed_seconds` instead of `el`, `penalty` instead of `pen`, `callback` instead of `cb`, `history` instead of `hist`, `point` instead of `pt`, `feasible_slots` instead of `out`), keeping only established domain acronyms (`aco`, `cetp`) and existing public Python parameter names/suffixes (such as `temp`) consistent.
 
 For explicit 64-bit signed integers in C++, use `int64_t` (from `<cstdint>`) instead of `long long`.
 

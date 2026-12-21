@@ -8,7 +8,7 @@ We will test the C++ solver library exclusively through its `nanobind` Python bi
 
 ## Rationale
 
-The Python package (`solvers` and the upcoming `app`) is the only consumer of the C++ code; maintaining a second C++ test adapter would complicate `CMakeLists.txt` and cross-platform CI (`macOS`, `Ubuntu`, `Windows` under `COMPILE_WARNING_AS_ERROR ON`) without representing a second production consumer. Running `pytest` against CI `Debug` builds already enforces all C++ `assert` invariants, while exposing solver entry points (`construct_slots`, `evaluate_schedule`, `LsParams.prob_kempe`) to Python ensures every C++ mechanism is exercised and covered by `pytest` without bloating the binding surface with internal state wrappers.
+The Python package (`solvers` and the upcoming `app`) is the only consumer of the C++ code; maintaining a second C++ test adapter would complicate `CMakeLists.txt` and cross-platform CI (`macOS`, `Ubuntu`, `Windows` under `COMPILE_WARNING_AS_ERROR ON`) without representing a second production consumer. Running `pytest` against CI `Debug` builds already enforces all C++ `assert` invariants, while exposing solver entry points (`construct_slots`, `evaluate_schedule`, `LocalSearch.weight_kempe`) to Python ensures every C++ mechanism is exercised and covered by `pytest` without bloating the binding surface with internal state wrappers.
 
 ## Consequences
 
