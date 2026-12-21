@@ -1663,3 +1663,407 @@ def test_prepare_timetable_plan_snapshots_configs_and_permits_zero_improvement_l
     assert timetable.slots.found
     assert timetable.rooms is not None
     assert timetable.rooms.found
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected_error", "expected_message"),
+    [
+        pytest.param(
+            {"constructor": solvers.TabuSearch()},
+            TypeError,
+            (
+                r"constructor must be a Stage-1a config "
+                r"\(DsaturConstruction or AntColonyOptimization\), got TabuSearch"
+            ),
+            id="invalid-constructor",
+        ),
+        pytest.param(
+            {"improver": solvers.DsaturConstruction()},
+            TypeError,
+            (
+                r"improver must be a Stage-1b config "
+                r"\(LocalSearch, TabuSearch, SimulatedAnnealing, "
+                r"LateAcceptance, or GreatDeluge\), got DsaturConstruction"
+            ),
+            id="invalid-improver",
+        ),
+        pytest.param(
+            {"evaluation_params": "bad"},
+            TypeError,
+            r"evaluation_params must be EvaluationParams or None, got str",
+            id="invalid-evaluation-params",
+        ),
+        pytest.param(
+            {"room_params": "bad"},
+            TypeError,
+            r"room_params must be RoomAssignmentParams or None, got str",
+            id="invalid-room-params",
+        ),
+        pytest.param(
+            {"budget": "bad"},
+            TypeError,
+            r"budget must be SearchBudget or None, got str",
+            id="invalid-budget",
+        ),
+        pytest.param(
+            {"improver_budget": "bad"},
+            TypeError,
+            r"improver_budget must be SearchBudget or None, got str",
+            id="invalid-improver-budget",
+        ),
+        pytest.param(
+            {"run_stage_2": 1},
+            ValueError,
+            r"run_stage_2 must be a boolean, got 1",
+            id="non-bool-run-stage-2",
+        ),
+        pytest.param(
+            {"has_callback": 1},
+            ValueError,
+            r"has_callback must be a boolean, got 1",
+            id="non-bool-has-callback",
+        ),
+    ],
+)
+def test_prepare_timetable_plan_rejects_invalid_parameter_types_and_non_bool_flags(
+    kwargs: dict[str, Any],
+    expected_error: type[Exception],
+    expected_message: str,
+):
+    """Scenario: SC-001 | Requirement: REQ-1, IMP-1 | Priority: P0."""
+    with pytest.raises(expected_error, match=expected_message):
+        solvers.prepare_timetable_plan(**kwargs)
+
+
+def test_pipeline_entrypoints_reject_non_callable_callback_before_plan_validation():
+    """Scenario: SC-002 | Requirement: REQ-2 | Priority: P0."""
+    exam = make_exam(0, 4, ["R0"], [0])
+    problem = make_problem([exam], [10])
+
+    with pytest.raises(TypeError, match=r"^callback must be callable or None$"):
+        solvers.solve_slots(
+            problem,
+            cast(Any, "invalid_constructor"),
+            callback=cast(Any, 123),
+        )
+
+    with pytest.raises(TypeError, match=r"^callback must be callable or None$"):
+        solvers.solve_timetable(
+            problem,
+            cast(Any, "invalid_constructor"),
+            callback=cast(Any, 123),
+        )
+
+    with pytest.raises(TypeError, match=r"^callback must be callable or None$"):
+        solvers.prepare_timetable_plan().run_slots(problem, callback=cast(Any, 123))
+
+
+def test_prepare_timetable_plan_defaults_stage_2_and_disables_room_params_when_false():
+    """Scenario: SC-003 | Requirement: REQ-3 | Priority: P0."""
+    default_plan = solvers.prepare_timetable_plan()
+    assert default_plan.room_params is not None
+    assert default_plan.improver is None
+    assert default_plan.improver_budget is None
+    assert default_plan.stage_1a_time_fraction is None
+
+    stage_1_only_plan = solvers.prepare_timetable_plan(
+        room_params=solvers.RoomAssignmentParams(num_workers=1),
+        run_stage_2=False,
+    )
+    assert stage_1_only_plan.room_params is None
+
+    exam = make_exam(0, 4, ["R0"], [0])
+    problem = make_problem([exam], [10])
+    timetable = stage_1_only_plan.run_timetable(problem, base_seed=42)
+    assert timetable.slots.found
+    assert timetable.rooms is None
+
+
+def test_prepare_timetable_plan_snapshots_split_and_explicit_improver_budgets():
+    """Scenario: SC-004 | Requirement: REQ-4, INV-1 | Priority: P0."""
+    split_plan = solvers.prepare_timetable_plan(
+        solvers.AntColonyOptimization(num_iterations=5, num_workers=1),
+        improver=solvers.TabuSearch(num_iterations=10),
+        budget=solvers.SearchBudget(time_limit=10.0),
+        stage_1a_time_fraction=0.3,
+    )
+    assert split_plan.stage_1a_time_fraction == pytest.approx(0.3)
+    assert split_plan.stage_1a_budget.time_limit == pytest.approx(3.0)
+    assert split_plan.improver_budget is None
+
+    returned_stage_1a_budget = split_plan.stage_1a_budget
+    returned_stage_1a_budget.time_limit = 99.0
+    returned_improver = split_plan.improver
+    assert isinstance(returned_improver, solvers.TabuSearch)
+    returned_improver.num_iterations = 999
+
+    assert split_plan.stage_1a_budget.time_limit == pytest.approx(3.0)
+    assert isinstance(split_plan.improver, solvers.TabuSearch)
+    assert split_plan.improver.num_iterations == 10
+
+    explicit_budget = solvers.SearchBudget(time_limit=2.5)
+    explicit_plan = solvers.prepare_timetable_plan(
+        improver=solvers.TabuSearch(num_iterations=10),
+        improver_budget=explicit_budget,
+    )
+    explicit_budget.time_limit = 99.0
+    returned_improver_budget = explicit_plan.improver_budget
+    assert returned_improver_budget is not None
+    returned_improver_budget.time_limit = 88.0
+
+    assert explicit_plan.improver_budget is not None
+    assert explicit_plan.improver_budget.time_limit == pytest.approx(2.5)
+
+
+def test_prepare_timetable_plan_uses_explicit_improver_budget_for_stage_1b_stopping():
+    """Scenario: SC-005 | Requirement: REQ-5, INV-2 | Priority: P0."""
+    finite_plan = solvers.prepare_timetable_plan(
+        improver=solvers.TabuSearch(num_iterations=None),
+        budget=solvers.SearchBudget(time_limit=None),
+        improver_budget=solvers.SearchBudget(time_limit=1.0),
+    )
+    assert finite_plan.improver_budget is not None
+    assert finite_plan.improver_budget.time_limit == pytest.approx(1.0)
+
+    with pytest.raises(ValueError, match="Tabu.num_iterations=None"):
+        solvers.prepare_timetable_plan(
+            improver=solvers.TabuSearch(num_iterations=None),
+            budget=solvers.SearchBudget(time_limit=None),
+            improver_budget=solvers.SearchBudget(time_limit=None),
+        )
+
+
+def test_timetable_plan_run_slots_enforces_stopping_when_invoked_without_callback():
+    """Scenario: SC-006 | Requirement: REQ-5, INV-2 | Priority: P0."""
+    plan = solvers.prepare_timetable_plan(
+        solvers.AntColonyOptimization(num_iterations=None),
+        budget=solvers.SearchBudget(time_limit=None),
+        has_callback=True,
+    )
+    exam = make_exam(0, 4, ["R0"], [0])
+    problem = make_problem([exam], [10])
+
+    with pytest.raises(ValueError, match="ACO.num_iterations=None"):
+        plan.run_slots(problem, callback=None)
+
+
+def test_solve_slots_forwards_custom_evaluation_params_to_both_stages(monkeypatch):
+    """Scenario: SC-007 | Requirement: REQ-6 | Priority: P0."""
+    exam = make_exam(0, 4, ["R0"], [0])
+    problem = make_problem([exam], [10])
+    custom_evaluation = solvers.EvaluationParams(
+        penalty_decay_base=3.5,
+        max_penalty_days=4.0,
+        high_load_penalty_weight=125.0,
+        high_load_threshold=0.65,
+    )
+    captured_evaluations: dict[str, tuple[float, float | None, float, float]] = {}
+
+    def record_evaluation(
+        stage: str, evaluation_params: solvers.EvaluationParams
+    ) -> solvers.SlotResult:
+        captured_evaluations[stage] = (
+            evaluation_params.penalty_decay_base,
+            evaluation_params.max_penalty_days,
+            evaluation_params.high_load_penalty_weight,
+            evaluation_params.high_load_threshold,
+        )
+        return solvers.SlotResult(
+            schedule=[0],
+            penalty=0.0,
+            elapsed_seconds=0.1,
+            iterations=1,
+            stopped_early=False,
+            history=[],
+        )
+
+    def fake_construct_slots(
+        _problem,
+        _constructor,
+        evaluation_params,
+        *,
+        budget,
+        base_seed,
+        callback=None,
+    ):
+        del budget, base_seed, callback
+        return record_evaluation("stage_1a", evaluation_params)
+
+    def fake_improve_slots(
+        _problem,
+        _schedule,
+        _improver,
+        evaluation_params,
+        *,
+        budget,
+        base_seed,
+        callback=None,
+    ):
+        del budget, base_seed, callback
+        return record_evaluation("stage_1b", evaluation_params)
+
+    monkeypatch.setattr(pipeline, "construct_slots", fake_construct_slots)
+    monkeypatch.setattr(pipeline, "improve_slots", fake_improve_slots)
+
+    result = solvers.solve_slots(
+        problem,
+        solvers.DsaturConstruction(),
+        custom_evaluation,
+        improver=solvers.LocalSearch(),
+    )
+
+    assert result.found
+    expected_tuple = (3.5, 4.0, 125.0, 0.65)
+    assert captured_evaluations == {
+        "stage_1a": expected_tuple,
+        "stage_1b": expected_tuple,
+    }
+
+
+def test_solve_slots_allows_unbounded_params_when_callback_cancels():
+    """Scenario: SC-008 | Requirement: REQ-6 | Priority: P0."""
+    exam = make_exam(0, 4, ["R0"], [0])
+    problem = make_problem([exam], [10])
+    constructor = solvers.AntColonyOptimization(num_iterations=None, num_ants=2, num_workers=1)
+    budget = solvers.SearchBudget(time_limit=None)
+    seen_iterations: list[int] = []
+
+    def cancel_on_first_iteration(iteration: int, _elapsed_seconds: float, _penalty: float) -> bool:
+        seen_iterations.append(iteration)
+        return False
+
+    result = solvers.solve_slots(
+        problem,
+        constructor,
+        budget=budget,
+        base_seed=42,
+        callback=cancel_on_first_iteration,
+    )
+
+    assert seen_iterations == [1]
+    assert result.found
+    assert result.stopped_early
+    assert result.iterations == 1
+
+    with pytest.raises(ValueError, match="ACO.num_iterations=None"):
+        solvers.solve_slots(problem, constructor, budget=budget, callback=None)
+
+
+def test_solve_timetable_allows_unbounded_params_when_callback_cancels():
+    """Scenario: SC-008 | Requirement: REQ-6 | Priority: P0."""
+    exam = make_exam(0, 4, ["R0"], [0])
+    problem = make_problem([exam], [10])
+    constructor = solvers.AntColonyOptimization(num_iterations=None, num_ants=2, num_workers=1)
+    budget = solvers.SearchBudget(time_limit=None)
+    seen_iterations: list[int] = []
+
+    def cancel_on_first_iteration(iteration: int, _elapsed_seconds: float, _penalty: float) -> bool:
+        seen_iterations.append(iteration)
+        return False
+
+    timetable = solvers.solve_timetable(
+        problem,
+        constructor,
+        budget=budget,
+        base_seed=42,
+        callback=cancel_on_first_iteration,
+    )
+
+    assert seen_iterations == [1]
+    assert timetable.slots.found
+    assert timetable.slots.stopped_early
+    assert timetable.slots.iterations == 1
+    assert timetable.rooms is not None
+    assert timetable.rooms.found
+
+    with pytest.raises(ValueError, match="ACO.num_iterations=None"):
+        solvers.solve_timetable(problem, constructor, budget=budget, callback=None)
+
+
+@pytest.mark.parametrize(
+    ("primary_history", "improved_history", "expected_elapsed", "expected_penalties"),
+    [
+        pytest.param(
+            [],
+            [
+                solvers.ProgressPoint(elapsed_seconds=0.2, penalty=10.0),
+                solvers.ProgressPoint(elapsed_seconds=0.4, penalty=8.0),
+            ],
+            [1.2, 1.4],
+            [10.0, 8.0],
+            id="empty-primary-history",
+        ),
+        pytest.param(
+            [solvers.ProgressPoint(elapsed_seconds=0.5, penalty=12.0)],
+            [
+                solvers.ProgressPoint(elapsed_seconds=0.2, penalty=11.0),
+                solvers.ProgressPoint(elapsed_seconds=0.4, penalty=11.0),
+                solvers.ProgressPoint(elapsed_seconds=0.45, penalty=9.0),
+            ],
+            [0.5, 1.2, 1.45],
+            [12.0, 11.0, 9.0],
+            id="primary-history-above-final-penalty",
+        ),
+    ],
+)
+def test_solve_slots_merges_history_when_primary_history_is_empty_or_lags_final_penalty(
+    monkeypatch,
+    primary_history: list[solvers.ProgressPoint],
+    improved_history: list[solvers.ProgressPoint],
+    expected_elapsed: list[float],
+    expected_penalties: list[float],
+):
+    """Scenario: SC-009 | Requirement: REQ-7, INV-3 | Priority: P1."""
+    exam = make_exam(0, 4, ["R0"], [0])
+    problem = make_problem([exam], [10])
+
+    def fake_construct_slots(
+        _problem,
+        _constructor,
+        _evaluation_params,
+        *,
+        budget,
+        base_seed,
+        callback=None,
+    ):
+        del budget, base_seed, callback
+        return solvers.SlotResult(
+            schedule=[0],
+            penalty=10.0,
+            elapsed_seconds=1.0,
+            iterations=2,
+            stopped_early=False,
+            history=primary_history,
+        )
+
+    def fake_improve_slots(
+        _problem,
+        schedule,
+        _improver,
+        _evaluation_params,
+        *,
+        budget,
+        base_seed,
+        callback=None,
+    ):
+        del budget, base_seed, callback
+        return solvers.SlotResult(
+            schedule=schedule,
+            penalty=expected_penalties[-1],
+            elapsed_seconds=0.5,
+            iterations=3,
+            stopped_early=False,
+            history=improved_history,
+        )
+
+    monkeypatch.setattr(pipeline, "construct_slots", fake_construct_slots)
+    monkeypatch.setattr(pipeline, "improve_slots", fake_improve_slots)
+
+    result = solvers.solve_slots(
+        problem,
+        solvers.DsaturConstruction(),
+        improver=solvers.LocalSearch(),
+    )
+
+    assert [point.elapsed_seconds for point in result.history] == pytest.approx(expected_elapsed)
+    assert [point.penalty for point in result.history] == pytest.approx(expected_penalties)
