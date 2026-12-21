@@ -11,6 +11,7 @@
 #include "slots/core/neighborhood.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_state.hpp"
+#include "slots/core/tolerance.hpp"
 #include "slots/trajectory/tabu_search/params.hpp"
 #include "utils/matrix.hpp"
 #include "utils/random.hpp"
@@ -89,7 +90,7 @@ public:
       const NeighborhoodMove& candidate,
       std::mt19937& random_engine
   ) {
-    const double tolerance = SearchRun::improvement_tolerance(current_penalty);
+    const double tolerance = improvement_tolerance(current_penalty);
     if (!best_.has_move() || candidate.delta < (best_.delta() - tolerance)) {
       best_.record_winner(candidate);
       return;
@@ -105,7 +106,7 @@ public:
       int64_t expiry,
       std::mt19937& random_engine
   ) {
-    const double tolerance = SearchRun::improvement_tolerance(current_penalty);
+    const double tolerance = improvement_tolerance(current_penalty);
     const bool strictly_better =
         !fallback_.has_move() || expiry < fallback_expiry_
         || (expiry == fallback_expiry_ && candidate.delta < (fallback_.delta() - tolerance));
@@ -182,8 +183,7 @@ private:
 
   [[nodiscard]] auto meets_aspiration(const NeighborhoodMove& move, double best_penalty) const
       -> bool {
-    return (state_.penalty() + move.delta)
-           < (best_penalty - SearchRun::improvement_tolerance(best_penalty));
+    return (state_.penalty() + move.delta) < (best_penalty - improvement_tolerance(best_penalty));
   }
 
   void evaluate_candidate(

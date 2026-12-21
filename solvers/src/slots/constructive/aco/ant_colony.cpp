@@ -307,18 +307,21 @@ private:
       return {.improved = false, .budget_expired = expired};
     }
 
-    if (params_.has_intensifier() && !expired) {
-      const std::optional<SearchBudget> sub_budget = run.remaining_budget();
-      if (!sub_budget.has_value() || intensify_state(best_worker->state.slot_state(), *sub_budget)
-          || run.is_time_expired()) {
-        expired = true;
+    bool improved = false;
+    best_worker->state.with_finalized_state([&](SlotState& final_state) -> void {
+      if (params_.has_intensifier() && !expired) {
+        const std::optional<SearchBudget> sub_budget = run.remaining_budget();
+        if (!sub_budget.has_value() || intensify_state(final_state, *sub_budget)
+            || run.is_time_expired()) {
+          expired = true;
+        }
       }
-    }
 
-    const bool improved = run.record_candidate(best_worker->state.slot_state());
-    if (!expired) {
-      update_pheromone(best_worker->state.assigned_slots());
-    }
+      improved = run.record_candidate(final_state);
+      if (!expired) {
+        update_pheromone(final_state.assigned_slots());
+      }
+    });
     return {.improved = improved, .budget_expired = expired};
   }
 };

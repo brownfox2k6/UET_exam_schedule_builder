@@ -7,6 +7,7 @@
 #include "slots/core/neighborhood.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_state.hpp"
+#include "slots/core/tolerance.hpp"
 #include "slots/trajectory/great_deluge/params.hpp"
 #include "slots/trajectory/single_sample_loop.hpp"
 
@@ -29,7 +30,7 @@ public:
   [[nodiscard]] auto accept(const AcceptanceStep& step) const noexcept -> bool {
     const double water_level =
         has_horizon_ ? initial_level_ * (1.0 - step.budget_progress) : fallback_water_level_;
-    const double tolerance = SearchRun::improvement_tolerance(water_level);
+    const double tolerance = improvement_tolerance(water_level);
     return step.delta <= 0.0 || (step.current_penalty + step.delta) <= water_level + tolerance;
   }
 

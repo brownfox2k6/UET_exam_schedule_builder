@@ -7,6 +7,7 @@
 #include "slots/core/neighborhood.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_state.hpp"
+#include "slots/core/tolerance.hpp"
 #include "slots/trajectory/late_acceptance/params.hpp"
 #include "slots/trajectory/single_sample_loop.hpp"
 #include "utils/vector.hpp"
@@ -24,7 +25,7 @@ public:
     ++valid_steps_;
 
     const double threshold = fitness_history_[current_history_index_];
-    const double tolerance = SearchRun::improvement_tolerance(threshold);
+    const double tolerance = improvement_tolerance(threshold);
     return step.delta <= 0.0 || (step.current_penalty + step.delta) <= threshold + tolerance;
   }
 

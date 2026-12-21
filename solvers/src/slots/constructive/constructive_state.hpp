@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 
 #include "domain/problem_data.hpp"
 #include "domain/types.hpp"
@@ -31,20 +32,17 @@ public:
 
   [[nodiscard]] auto problem() const noexcept -> const ProblemData& { return state_.problem(); }
   [[nodiscard]] auto penalty() const noexcept -> double { return state_.penalty(); }
-  [[nodiscard]] auto assigned_slots() const noexcept -> const Schedule& {
-    return state_.assigned_slots();
-  }
 
   /**
-   * Returns the underlying `SlotState` for zero-copy handoff to `SearchRun` or in-place trajectory
-   * intensification. Mutating the returned state directly invalidates constructive caches until the
-   * next `reset()`.
+   * Passes the underlying `SlotState` to `callback` for zero-copy handoff (e.g. `SearchRun` or
+   * in-place trajectory intensification) and immediately resets constructive caches so they can
+   * never drift from `state_`.
    */
-  [[nodiscard]] auto slot_state() noexcept -> SlotState& {
-#ifndef NDEBUG
-    cache_valid_ = false;
-#endif
-    return state_;
+  template <typename Callback>
+  void with_finalized_state(Callback&& callback) {
+    std::forward<Callback>(callback)(state_);
+    is_clean_ = false;
+    reset();
   }
 
   /** Returns the most constrained unscheduled exam or `INVALID_EXAM` for a complete schedule. */
@@ -69,9 +67,7 @@ private:
   Vector<SlotLoad> pool_peak_loads_;
   Vector<uint8_t> slot_in_tight_list_;
   Vector<SlotId> tight_slots_;
-#ifndef NDEBUG
-  bool cache_valid_ = true;
-#endif
+  bool is_clean_ = false;
 };
 
 }  // namespace cetp::slots

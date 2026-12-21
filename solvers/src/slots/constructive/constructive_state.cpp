@@ -10,7 +10,7 @@
 #include "domain/problem_data.hpp"
 #include "domain/types.hpp"
 #include "evaluation/slot_evaluator.hpp"
-#include "slots/core/search_run.hpp"
+#include "slots/core/tolerance.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp::slots {
@@ -41,18 +41,19 @@ ConstructiveState::ConstructiveState(const evaluation::SlotEvaluator& evaluator)
 }
 
 void ConstructiveState::reset() {
+  if (is_clean_) {
+    return;
+  }
   state_.reset();
   proximity_delta_.fill(0.0);
   std::ranges::fill(pool_peak_loads_, SlotLoad{});
   tight_slots_.clear();
   std::ranges::fill(slot_in_tight_list_, uint8_t{0});
-#ifndef NDEBUG
-  cache_valid_ = true;
-#endif
 
   for (SlotId slot : problem().slots()) {
     record_tight_slot(slot);
   }
+  is_clean_ = true;
 }
 
 void ConstructiveState::record_tight_slot(SlotId slot) {
@@ -99,9 +100,6 @@ auto ConstructiveState::count_feasible_slots_capped(ExamId exam, int max_count) 
 }
 
 void ConstructiveState::collect_feasible_slots(ExamId exam, Vector<SlotId>& feasible_slots) const {
-#ifndef NDEBUG
-  assert(cache_valid_);
-#endif
   feasible_slots.clear();
   if (tight_slots_.empty() || can_fit_peak_loads(exam)) {
     feasible_slots.assign_range(state_.conflict_free_slots(exam));
@@ -115,9 +113,6 @@ void ConstructiveState::collect_feasible_slots(ExamId exam, Vector<SlotId>& feas
 }
 
 auto ConstructiveState::select_next_exam() const -> ExamId {
-#ifndef NDEBUG
-  assert(cache_valid_);
-#endif
   // Ordering from van Bulck et al., DOI 10.1007/s10951-023-00799-1, tightened with capacity.
   // Forward-checking dead-end short-circuit: if any unscheduled exam has 0 feasible slots,
   // construction cannot succeed from this state so return it immediately.
@@ -157,20 +152,13 @@ auto ConstructiveState::select_next_exam() const -> ExamId {
 }
 
 auto ConstructiveState::delta_penalty(ExamId exam, SlotId slot) const -> double {
-#ifndef NDEBUG
-  assert(cache_valid_);
-#endif
   const double delta = proximity_delta_[exam, slot] + state_.delta_high_load_penalty(exam, slot);
-  assert(
-      std::abs(delta - state_.delta_penalty(exam, slot)) <= SearchRun::improvement_tolerance(delta)
-  );
+  assert(std::abs(delta - state_.delta_penalty(exam, slot)) <= improvement_tolerance(delta));
   return delta;
 }
 
 void ConstructiveState::assign(ExamId exam, SlotId slot, double precomputed_delta) {
-#ifndef NDEBUG
-  assert(cache_valid_);
-#endif
+  is_clean_ = false;
   state_.assign(exam, slot, precomputed_delta);
   for (const PoolDemand& demand : problem().exam_pool_demands[exam]) {
     const SlotLoad load = state_.slot_load(slot, demand.pool);

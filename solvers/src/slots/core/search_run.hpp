@@ -13,6 +13,7 @@
 #include "slots/core/search_budget.hpp"
 #include "slots/core/slot_result.hpp"
 #include "slots/core/slot_state.hpp"
+#include "slots/core/tolerance.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp::slots {
@@ -38,12 +39,6 @@ struct PollingOptions {
  */
 class SearchRun {
 public:
-  static constexpr double MIN_IMPROVEMENT = 1e-12;
-
-  [[nodiscard]] static auto improvement_tolerance(double reference) noexcept -> double {
-    return std::max(MIN_IMPROVEMENT, MIN_IMPROVEMENT * std::abs(reference));
-  }
-
   SearchRun(
       const SearchBudget& budget,
       const SlotProgressCallback& callback,

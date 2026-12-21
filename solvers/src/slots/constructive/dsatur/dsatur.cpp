@@ -14,6 +14,8 @@
 #include "slots/core/search_budget.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_result.hpp"
+#include "slots/core/slot_state.hpp"
+#include "slots/core/tolerance.hpp"
 #include "utils/random.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
@@ -40,7 +42,7 @@ struct ScoredSlot {
   for (int index = 1; index < feasible_slots.size(); ++index) {
     const SlotId slot = feasible_slots[index];
     const double delta = state.delta_penalty(exam, slot);
-    const double tolerance = SearchRun::improvement_tolerance(anchor_delta);
+    const double tolerance = improvement_tolerance(anchor_delta);
     if (delta < anchor_delta - tolerance) {
       anchor_delta = delta;
       best = {.delta = delta, .slot = slot};
@@ -136,7 +138,12 @@ auto construct_slots(
     const bool constructed = construct_single_attempt(
         state, random_engine, params.candidate_list_size(), feasible_slots, scored_slots
     );
-    const bool improved = constructed && run.record_candidate(state.slot_state());
+    bool improved = false;
+    if (constructed) {
+      state.with_finalized_state([&](SlotState& final_state) -> void {
+        improved = run.record_candidate(final_state);
+      });
+    }
     if (!run.step_iteration(improved) || constructed) {
       break;
     }
