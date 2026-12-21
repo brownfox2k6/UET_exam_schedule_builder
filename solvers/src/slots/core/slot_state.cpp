@@ -129,13 +129,10 @@ void SlotState::apply(const NeighborhoodMove& move) {
   record_penalty_delta(move.delta);
 }
 
-auto SlotState::exact_penalty_breakdown() const -> evaluation::PenaltyBreakdown {
-  return evaluator_->evaluate_schedule_breakdown(schedule_view());
-}
-
 auto SlotState::recompute_exact_penalty_breakdown() -> evaluation::PenaltyBreakdown {
   mutation_count_ = 0;
-  const evaluation::PenaltyBreakdown breakdown = exact_penalty_breakdown();
+  const evaluation::PenaltyBreakdown breakdown =
+      evaluator_->evaluate_schedule_breakdown(schedule_view());
   penalty_ = breakdown.total();
   return breakdown;
 }

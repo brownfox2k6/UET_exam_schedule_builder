@@ -61,12 +61,6 @@ public:
   [[nodiscard]] auto penalty() const noexcept -> double { return penalty_; }
 
   /**
-   * Evaluates the exact Stage-1 penalty breakdown via zero-allocation `SlotScheduleView` without
-   * mutating internal penalty state.
-   */
-  [[nodiscard]] auto exact_penalty_breakdown() const -> evaluation::PenaltyBreakdown;
-
-  /**
    * Evaluates the exact Stage-1 penalty breakdown via zero-allocation `SlotScheduleView`, updates
    * internal penalty state, resets `mutation_count_` to 0, and returns the exact breakdown.
    */

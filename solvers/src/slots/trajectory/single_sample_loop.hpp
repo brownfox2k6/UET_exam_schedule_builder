@@ -52,7 +52,6 @@ template <typename Policy>
     SlotState& state,
     NeighborhoodSampler& sampler,
     const SingleSampleOptions& options,
-    int64_t iteration,
     std::mt19937& random_engine,
     SearchRun& run,
     Policy& policy
@@ -65,7 +64,7 @@ template <typename Policy>
   const AcceptanceStep step{
       .current_penalty = state.penalty(),
       .delta = move->delta,
-      .budget_progress = run.budget_progress(iteration, options.num_iterations),
+      .budget_progress = run.budget_progress(options.num_iterations),
   };
   bool improved = false;
   if (evaluate_acceptance(policy, step, random_engine)) {
@@ -85,7 +84,7 @@ template <typename Policy>
  * `GreatDeluge`, `LateAcceptance`).
  *
  * Handles zero-iteration/pre-loop budget guards, neighborhood sampling, consistent
- * `budget_progress(iteration, num_iterations)` horizon indexing, incumbent recording, and callback
+ * `budget_progress(num_iterations)` horizon indexing, incumbent recording, and callback
  * polling, delegating acceptance/history updates to `make_policy`.
  */
 template <std::invocable<SingleSampleInitialState> PolicyFactory>
@@ -102,8 +101,7 @@ void run_single_sample_loop(
     return;
   }
 
-  const bool has_horizon =
-      options.num_iterations.has_value() || run.clock().time_limit().has_value();
+  const bool has_horizon = options.num_iterations.has_value() || run.has_time_limit();
   auto policy = std::forward<PolicyFactory>(make_policy)(
       SingleSampleInitialState{.initial_penalty = state.penalty(), .has_horizon = has_horizon}
   );
@@ -112,9 +110,8 @@ void run_single_sample_loop(
     if (iteration > 0 && run.check_budget()) {
       break;
     }
-    const bool improved = detail::try_single_sample_move(
-        state, sampler, options, iteration, random_engine, run, policy
-    );
+    const bool improved =
+        detail::try_single_sample_move(state, sampler, options, random_engine, run, policy);
     if constexpr (requires { policy.after_iteration(); }) {
       policy.after_iteration();
     }

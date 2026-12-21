@@ -102,7 +102,7 @@ public:
         if (outcome.improved) {
           (void)run.step_iteration(true);
         }
-        (void)run.check_budget(true);
+        run.mark_budget_expired();
         break;
       }
       if (!run.step_iteration(outcome.improved)) {
@@ -258,7 +258,7 @@ private:
     }
     bool is_feasible = false;
     for (int retry = 0; !is_feasible && retry < params_.max_retries(); ++retry) {
-      if (run.clock().is_expired()) {
+      if (run.is_time_expired()) {
         budget_expired.store(true, std::memory_order_relaxed);
         break;
       }
@@ -308,10 +308,9 @@ private:
     }
 
     if (params_.has_intensifier() && !expired) {
-      const std::optional<double> remaining = run.clock().remaining_seconds();
-      if ((remaining.has_value() && *remaining <= 0.0)
-          || intensify_state(best_worker->state.slot_state(), SearchBudget(remaining))
-          || run.clock().is_expired()) {
+      const std::optional<SearchBudget> sub_budget = run.remaining_budget();
+      if (!sub_budget.has_value() || intensify_state(best_worker->state.slot_state(), *sub_budget)
+          || run.is_time_expired()) {
         expired = true;
       }
     }

@@ -154,7 +154,6 @@ auto improve_slots_in_place(
     uint64_t base_seed
 ) -> bool {
   validate_stopping(params, budget, false);
-  (void)state.recompute_exact_penalty_breakdown();
   const SlotProgressCallback no_callback;
   return run_trajectory(
       state,
@@ -164,9 +163,7 @@ auto improve_slots_in_place(
       base_seed,
       no_callback,
       [&state](SearchRun& search_run) -> bool {
-        if (search_run.has_incumbent() && state.assigned_slots() != search_run.best_schedule()) {
-          state.load(search_run.best_schedule());
-        }
+        search_run.restore_incumbent(state);
         return search_run.stopped_early();
       }
   );

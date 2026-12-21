@@ -34,9 +34,7 @@ void record_improvement(SlotState& state, SearchRun& run, LoopProgress& progress
     progress.consecutive_failures = 0;
     ++progress.improvements;
   } else {
-    if (run.has_incumbent()) {
-      state.load(run.best_schedule());
-    }
+    run.restore_incumbent(state);
     ++progress.consecutive_failures;
   }
   if (!run.step_iteration(improved)) {
