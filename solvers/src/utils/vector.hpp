@@ -13,6 +13,8 @@
 #include <vector>
 #include <version>
 
+namespace cetp {
+
 /**
  * std::vector wrapper with `int` (`size_type`) sizes, counts, and indices. Targets C++23.
  *
@@ -277,7 +279,7 @@ public:
     return data_.emplace_back(std::forward<Args>(args)...);
   }
 
-  constexpr auto pop_back() -> void {
+  constexpr auto pop_back() noexcept -> void {
     assert(!empty());
     data_.pop_back();
   }
@@ -356,3 +358,5 @@ constexpr auto erase_if(Vector<T, Allocator>& values, Predicate predicate) ->
       std::erase_if(values.std_vector(), std::move(predicate))
   );
 }
+
+}  // namespace cetp

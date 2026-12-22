@@ -6,6 +6,8 @@
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
 
+namespace cetp {
+
 /**
  * Variable-length 2D array stored in flat contiguous memory (`values` + row `offsets`).
  * Provides cache-friendly row iteration via zero-copy `Span` views without nested heap vectors.
@@ -99,3 +101,5 @@ private:
   Vector<T> values_;
   Vector<int> offsets_{0};
 };
+
+}  // namespace cetp

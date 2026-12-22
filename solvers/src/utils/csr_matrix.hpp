@@ -6,6 +6,8 @@
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
 
+namespace cetp {
+
 template <typename T>
 struct CsrRowView {
   // NOLINTBEGIN(*-non-private-*)
@@ -70,3 +72,5 @@ private:
   Vector<T> values_;
   Vector<int> offsets_{0};
 };
+
+}  // namespace cetp

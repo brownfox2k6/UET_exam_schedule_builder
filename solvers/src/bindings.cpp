@@ -46,11 +46,12 @@ NAMESPACE_BEGIN(detail)
 
 /** Converts Python sequences/lists directly to and from `Vector` (avoid `std::vector`). */
 template <typename Type, typename Allocator>
-struct type_caster<Vector<Type, Allocator>> : list_caster<Vector<Type, Allocator>, Type> {};
+struct type_caster<cetp::Vector<Type, Allocator>>
+    : list_caster<cetp::Vector<Type, Allocator>, Type> {};
 
 /** Converts read-only `Span<const Type>` views directly to Python `list[Type]`. */
 template <typename Type>
-struct type_caster<Span<const Type>> : list_caster<Span<const Type>, Type> {};
+struct type_caster<cetp::Span<const Type>> : list_caster<cetp::Span<const Type>, Type> {};
 
 NAMESPACE_END(detail)
 NAMESPACE_END(NB_NAMESPACE)
@@ -60,6 +61,11 @@ namespace nb = nanobind;
 namespace {
 
 using nb::literals::operator""_a;
+
+using cetp::DEFAULT_BASE_SEED;
+using cetp::invalid_argument;
+using cetp::JaggedArray;
+using cetp::Vector;
 
 namespace evaluation = cetp::evaluation;
 namespace rooms = cetp::rooms;

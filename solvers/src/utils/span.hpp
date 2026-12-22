@@ -7,6 +7,8 @@
 #include <type_traits>
 #include <utility>
 
+namespace cetp {
+
 /**
  * Non-owning contiguous view with `int` (`size_type`) sizes, counts, and indices. Targets C++23.
  *
@@ -135,8 +137,10 @@ Span(Iterator, Sentinel) -> Span<std::remove_reference_t<std::iter_reference_t<I
 template <std::ranges::contiguous_range Range>
 Span(Range&&) -> Span<std::remove_reference_t<std::ranges::range_reference_t<Range>>>;
 
-template <typename T>
-inline constexpr bool std::ranges::enable_borrowed_range<Span<T>> = true;
+}  // namespace cetp
 
 template <typename T>
-inline constexpr bool std::ranges::enable_view<Span<T>> = true;
+inline constexpr bool std::ranges::enable_borrowed_range<cetp::Span<T>> = true;
+
+template <typename T>
+inline constexpr bool std::ranges::enable_view<cetp::Span<T>> = true;

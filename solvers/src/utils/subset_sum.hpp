@@ -2,12 +2,12 @@
 
 #include <algorithm>
 #include <cassert>
-#include <climits>
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <ranges>
 
+#include "utils/limits.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
 
@@ -47,7 +47,7 @@ public:
     Vector<uint8_t> reachable(target, 0);
     reachable[0] = 1;
     int max_reachable = 0;
-    int best_sum = INT_MAX;
+    int best_sum = I32_MAX;
     for (int value : values) {
       relax_value(value, target, reachable, max_reachable, best_sum);
       if (best_sum == target) {

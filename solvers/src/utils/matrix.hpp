@@ -2,15 +2,18 @@
 
 #include <algorithm>
 #include <cassert>
+#include <type_traits>
 
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
+
+namespace cetp {
 
 /** Generic 2D dense matrix backed by a flat contiguous 1D vector. */
 template <typename T>
 class Matrix {
 public:
-  Matrix() = default;
+  Matrix() noexcept = default;
 
   /** Initializes a matrix of size `rows` x `cols` with a default value. */
   Matrix(int rows, int cols, T value = T())
@@ -51,10 +54,14 @@ public:
   }
 
   /** Fills the entire matrix with `value`. */
-  void fill(T value) { std::ranges::fill(data_, value); }
+  void fill(T value) noexcept(std::is_nothrow_copy_assignable_v<T>) {
+    std::ranges::fill(data_, value);
+  }
 
 private:
   Vector<T> data_;
   int num_rows_ = 0;
   int num_cols_ = 0;
 };
+
+}  // namespace cetp
