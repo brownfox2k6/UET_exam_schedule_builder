@@ -34,7 +34,7 @@ private:
       -> std::optional<NeighborhoodMove>;
 
   Vector<ExamTransition> transitions_;
-  KempeScratch kempe_scratch_;
+  MoveScratch move_scratch_;
 };
 
 }  // namespace cetp::slots

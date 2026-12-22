@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "domain/problem_data.hpp"
+#include "domain/room_pool.hpp"
 #include "domain/types.hpp"
 #include "evaluation/slot_evaluator.hpp"
 #include "slots/core/tolerance.hpp"
@@ -33,10 +34,10 @@ struct ExamPriority {
 ConstructiveState::ConstructiveState(const evaluation::SlotEvaluator& evaluator)
     : state_(evaluator),
       evaluator_(&evaluator),
-      proximity_delta_(evaluator.problem().num_exams, evaluator.problem().num_slots, 0.0),
-      pool_peak_loads_(evaluator.problem().num_room_pools, SlotLoad{}),
-      slot_in_tight_list_(evaluator.problem().num_slots, uint8_t{0}) {
-  tight_slots_.reserve(evaluator.problem().num_slots);
+      proximity_delta_(evaluator.problem()->num_exams, evaluator.problem()->num_slots, 0.0),
+      pool_peak_loads_(evaluator.problem()->num_room_pools, SlotLoad{}),
+      slot_in_tight_list_(evaluator.problem()->num_slots, uint8_t{0}) {
+  tight_slots_.reserve(evaluator.problem()->num_slots);
   reset();
 }
 

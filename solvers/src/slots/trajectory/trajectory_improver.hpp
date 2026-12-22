@@ -40,7 +40,7 @@ void validate_self_stopping(const TrajectoryParams& params, std::string_view con
 /** Validates `schedule`, runs the selected trajectory improver, and returns its `SlotResult`. */
 [[nodiscard]] auto improve_slots(
     const ProblemData& problem,
-    const Schedule& schedule,
+    ScheduleView schedule,
     const TrajectoryParams& params,
     evaluation::Params evaluation_params,
     SearchBudget budget = SearchBudget{},

@@ -29,8 +29,10 @@ struct RoomAssignmentDiagnostics {
            && capacity_violations == 0 && room_count_violations == 0;
   }
 
-  friend auto operator==(const RoomAssignmentDiagnostics&, const RoomAssignmentDiagnostics&)
-      -> bool = default;
+  friend auto operator==(
+      const RoomAssignmentDiagnostics&,
+      const RoomAssignmentDiagnostics&
+  ) noexcept -> bool = default;
 };  // struct RoomAssignmentDiagnostics
 
 /**

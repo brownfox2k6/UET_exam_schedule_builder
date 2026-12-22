@@ -86,7 +86,7 @@ struct SlotSolution {
 class SlotSolver {
 public:
   SlotSolver(const ProblemData& problem, Span<const ExamId> slot_exams)
-      : problem_(problem),
+      : problem_(&problem),
         slot_exams_(slot_exams),
         section_campus_indices_(problem.num_campuses, UNSET_CAMPUS_INDEX) {
     section_campus_variables_.reserve(problem.num_campuses);
@@ -138,7 +138,7 @@ private:
 
   // Adds per-section constraints for an exam and, if it has 2+ sections, penalizes campus splits.
   void add_exam_constraints(ExamId exam) {
-    const auto exam_sections = problem_.sections_of_exam(exam);
+    const auto exam_sections = problem_->sections_of_exam(exam);
     const int section_count = int(exam_sections.size());
     const bool multi_section = section_count > 1;
     if (multi_section) {
@@ -160,12 +160,12 @@ private:
     sat::LinearExpr section_rooms;
 
     // Create one 0/1 decision variable per eligible room: `choice == 1` iff this section uses it.
-    for (RoomId room : problem_.feasible_rooms_by_section[section]) {
+    for (RoomId room : problem_->feasible_rooms_by_section[section]) {
       const sat::BoolVar choice = model_.NewBoolVar();
       room_choices_.push_back(choice);
       room_uses_.push_back({.room = room, .choice = choice});
 
-      const int seats = problem_.room_capacities[room];
+      const int seats = problem_->room_capacities[room];
       section_capacity += seats * choice;
       section_rooms += choice;
       total_capacity_ += seats * choice;
@@ -173,7 +173,7 @@ private:
 
       // Lazily create one 0/1 variable per campus reachable by this section.
       // `AddImplication(choice, campus_variable)` forces the campus flag to 1 when room is used.
-      const CampusId campus = problem_.room_campus_ids[room];
+      const CampusId campus = problem_->room_campus_ids[room];
       int& campus_index = section_campus_indices_[campus];
       if (campus_index == UNSET_CAMPUS_INDEX) {
         campus_index = section_campus_variables_.size();
@@ -193,11 +193,11 @@ private:
     //   single-room sections; reported `unused_capacity` excludes them to match room diagnostics.
     // - Seated sections enforce `section_rooms >= min_rooms` and `section_capacity >= students`.
     model_.AddExactlyOne(section_campus_variables_.std_vector());
-    if (problem_.section_single_room[section]) {
+    if (problem_->section_single_room[section]) {
       model_.AddEquality(section_rooms, 1);
     } else {
-      model_.AddGreaterOrEqual(section_rooms, problem_.section_min_rooms[section]);
-      model_.AddGreaterOrEqual(section_capacity, problem_.section_student_counts[section]);
+      model_.AddGreaterOrEqual(section_rooms, problem_->section_min_rooms[section]);
+      model_.AddGreaterOrEqual(section_capacity, problem_->section_student_counts[section]);
     }
   }
 
@@ -257,7 +257,7 @@ private:
       if (room_group.size() > 1) {
         model_.AddAtMostOne(room_group.std_vector());
       }
-      max_slot_capacity += problem_.room_capacities[room];
+      max_slot_capacity += problem_->room_capacities[room];
       begin = end;
     }
     return max_slot_capacity;
@@ -288,25 +288,25 @@ private:
     solution.metrics = metrics;
     // Each room can be opened at most once per slot, bounding total assigned room entries.
     solution.rooms_by_section.reserve_num_elements(
-        std::min(problem_.num_rooms, room_choices_.size())
+        std::min(problem_->num_rooms, room_choices_.size())
     );
 
-    Vector<int> exam_campus_stamp(problem_.num_campuses, UNSET_CAMPUS_INDEX);
+    Vector<ExamId> exam_campus_stamp(problem_->num_campuses, INVALID_EXAM);
     int choice_index = 0;
     for (ExamId exam : slot_exams_) {
       int exam_distinct_campuses = 0;
-      for (SectionId section : problem_.sections_of_exam(exam)) {
-        const bool single_room = problem_.section_single_room[section];
+      for (SectionId section : problem_->sections_of_exam(exam)) {
+        const bool single_room = problem_->section_single_room[section];
         if (!single_room) {
-          solution.unused_capacity -= int64_t(problem_.section_student_counts[section]);
+          solution.unused_capacity -= int64_t(problem_->section_student_counts[section]);
         }
-        for (RoomId room : problem_.feasible_rooms_by_section[section]) {
+        for (RoomId room : problem_->feasible_rooms_by_section[section]) {
           if (sat::SolutionBooleanValue(response, room_choices_[choice_index++])) {
             solution.rooms_by_section.append(room);
             if (!single_room) {
-              solution.unused_capacity += int64_t(problem_.room_capacities[room]);
+              solution.unused_capacity += int64_t(problem_->room_capacities[room]);
             }
-            const CampusId campus = problem_.room_campus_ids[room];
+            const CampusId campus = problem_->room_campus_ids[room];
             if (exam_campus_stamp[campus] != exam) {
               exam_campus_stamp[campus] = exam;
               ++exam_distinct_campuses;
@@ -323,8 +323,7 @@ private:
     return solution;
   }
 
-  // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
-  const ProblemData& problem_;
+  const ProblemData* problem_ = nullptr;
   Span<const ExamId> slot_exams_;
   sat::CpModelBuilder model_;
   // All (section, room) BoolVars in traversal order, read back by `extract_solution`.
@@ -455,7 +454,7 @@ private:
 
 auto assign_rooms(
     const ProblemData& problem,
-    const Schedule& schedule,
+    ScheduleView schedule,
     Params params,
     uint64_t base_seed
 ) -> RoomAssignment {

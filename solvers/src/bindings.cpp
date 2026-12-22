@@ -18,7 +18,7 @@
 #include "domain/schedule_validation.hpp"
 #include "domain/types.hpp"
 #include "evaluation/params.hpp"
-#include "evaluation/slot_evaluator.hpp"
+#include "evaluation/schedule_diagnostics.hpp"
 #include "rooms/params.hpp"
 #include "rooms/room_allocator.hpp"
 #include "rooms/room_assignment.hpp"
@@ -1040,7 +1040,12 @@ void bind_solvers(nb::module_& module) {
 
   module.def(
       "assign_rooms",
-      &rooms::assign_rooms,
+      [](const cetp::ProblemData& problem,
+         const cetp::Schedule& schedule,
+         rooms::Params room_params,
+         uint64_t base_seed) -> rooms::RoomAssignment {
+        return rooms::assign_rooms(problem, schedule, room_params, base_seed);
+      },
       "problem"_a,
       "schedule"_a,
       "room_params"_a = rooms::Params{},
@@ -1100,7 +1105,11 @@ void bind_solvers(nb::module_& module) {
 
   module.def(
       "diagnose_schedule",
-      &evaluation::diagnose_schedule,
+      [](const cetp::ProblemData& problem,
+         const cetp::Schedule& schedule,
+         const evaluation::Params& evaluation_params) -> evaluation::ScheduleDiagnostics {
+        return evaluation::diagnose_schedule(problem, schedule, evaluation_params);
+      },
       "problem"_a,
       "schedule"_a,
       "evaluation_params"_a = evaluation::Params{},
@@ -1109,7 +1118,11 @@ void bind_solvers(nb::module_& module) {
 
   module.def(
       "evaluate_schedule",
-      &evaluation::evaluate_schedule,
+      [](const cetp::ProblemData& problem,
+         const cetp::Schedule& schedule,
+         const evaluation::Params& evaluation_params) -> double {
+        return evaluation::evaluate_schedule(problem, schedule, evaluation_params);
+      },
       "problem"_a,
       "schedule"_a,
       "evaluation_params"_a = evaluation::Params{},

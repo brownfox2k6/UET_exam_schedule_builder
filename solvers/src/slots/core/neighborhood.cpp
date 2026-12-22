@@ -17,7 +17,7 @@ constexpr int MAX_SWAP_PARTNER_ATTEMPTS = 4;
 }  // namespace
 
 NeighborhoodSampler::NeighborhoodSampler(const ProblemData& problem)
-    : kempe_scratch_(problem) {
+    : move_scratch_(problem) {
   transitions_.reserve(problem.num_exams);
 }
 
@@ -67,7 +67,7 @@ auto NeighborhoodSampler::sample_swap_move(const SlotState& state, std::mt19937&
   if (exam_2 == INVALID_EXAM) {
     return std::nullopt;
   }
-  const std::optional<double> delta = state.evaluate_swap(exam_1, exam_2);
+  const std::optional<double> delta = state.evaluate_swap(exam_1, exam_2, move_scratch_);
   if (!delta.has_value()) {
     return std::nullopt;
   }
@@ -89,7 +89,7 @@ auto NeighborhoodSampler::sample_kempe_move(const SlotState& state, std::mt19937
     return std::nullopt;
   }
   const SlotId target_slot = state.sample_other_feasible_slot(seed_exam, random_engine);
-  return state.evaluate_kempe_chain(seed_exam, target_slot, kempe_scratch_, transitions_)
+  return state.evaluate_kempe_chain(seed_exam, target_slot, move_scratch_, transitions_)
       .transform([this](double delta) -> NeighborhoodMove {
         return {.transitions = transitions_, .delta = delta};
       });

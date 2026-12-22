@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "domain/problem_data.hpp"
+#include "domain/room_pool.hpp"
 #include "domain/types.hpp"
 #include "evaluation/slot_evaluator.hpp"
 #include "slots/core/slot_state.hpp"

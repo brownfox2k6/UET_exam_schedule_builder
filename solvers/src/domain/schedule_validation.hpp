@@ -1,6 +1,7 @@
 #pragma once
 
 #include "domain/problem_data.hpp"
+#include "domain/room_pool.hpp"
 #include "domain/types.hpp"
 #include "utils/matrix.hpp"
 

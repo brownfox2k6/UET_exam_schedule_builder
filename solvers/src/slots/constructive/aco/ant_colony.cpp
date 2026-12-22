@@ -49,10 +49,10 @@ public:
 
   AntWorker(const evaluation::SlotEvaluator& evaluator, uint64_t base_seed, int ant)
       : state(evaluator),
-        slot_weights(evaluator.problem().num_slots, 0.0),
-        slot_delta_penalties(evaluator.problem().num_slots, 0.0),
+        slot_weights(evaluator.problem()->num_slots, 0.0),
+        slot_delta_penalties(evaluator.problem()->num_slots, 0.0),
         random_engine_(make_random_engine(base_seed, ant)) {
-    feasible_slots.reserve(evaluator.problem().num_slots);
+    feasible_slots.reserve(evaluator.problem()->num_slots);
   }
 
   // Selects an available slot in proportion to its normalized weight in `slot_weights`.
@@ -76,7 +76,7 @@ private:
 class AntColony {
 public:
   AntColony(const evaluation::SlotEvaluator& evaluator, const Params& params, uint64_t base_seed)
-      : problem_(evaluator.problem()),
+      : problem_(*evaluator.problem()),
         params_(params),
         pheromone_(problem_.num_exams, problem_.num_slots, params_.tau_max()),
         intensifier_seed_engine_(make_random_engine(base_seed, INTENSIFIER_STREAM_ID)) {

@@ -10,7 +10,7 @@
 namespace cetp::rooms {
 
 // Ordered from best outcome to most severe failure so status aggregation is simply `std::max`.
-enum class RoomAssignmentStatus : std::int8_t { OPTIMAL, FEASIBLE, UNKNOWN, INFEASIBLE };
+enum class RoomAssignmentStatus : int8_t { OPTIMAL, FEASIBLE, UNKNOWN, INFEASIBLE };
 
 /** Returns true when `status` represents a valid (optimal or feasible) room allocation. */
 [[nodiscard]] constexpr auto is_found(RoomAssignmentStatus status) noexcept -> bool {

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -15,10 +14,12 @@
 
 #include "domain/exam.hpp"
 #include "domain/room.hpp"
+#include "domain/room_pool.hpp"
 #include "domain/types.hpp"
 #include "utils/csr_matrix.hpp"
 #include "utils/exception.hpp"
 #include "utils/jagged_array.hpp"
+#include "utils/limits.hpp"
 #include "utils/matrix.hpp"
 #include "utils/span.hpp"
 #include "utils/subset_sum.hpp"
@@ -36,11 +37,9 @@ auto validate_input(const Vector<Exam>& exams, const Vector<Room>& rooms)
     throw invalid_argument("ProblemData: rooms must not be empty");
   }
 
-  const int num_rooms = rooms.size();
-
   std::unordered_map<std::string_view, RoomId> room_ids;
-  room_ids.reserve(size_t(num_rooms));
-  for (RoomId room_id = 0; room_id < num_rooms; ++room_id) {
+  room_ids.reserve(size_t(rooms.size()));
+  for (RoomId room_id = 0; room_id < rooms.size(); ++room_id) {
     const std::string_view code = rooms[room_id].code();
     if (!room_ids.emplace(code, room_id).second) {
       throw invalid_argument("Duplicate room code '{}'", code);
@@ -71,8 +70,6 @@ auto validate_input(const Vector<Exam>& exams, const Vector<Room>& rooms)
 }
 
 void populate_exams(ProblemData& data, const Vector<Exam>& exams) {
-  assert(!exams.empty());
-
   data.num_exams = exams.size();
 
   data.exam_codes.reserve(data.num_exams);
@@ -178,16 +175,13 @@ auto populate_conflicts(ProblemData& data, const JaggedArray<StudentId>& section
 
   data.weighted_conflict_degrees.reserve(data.num_exams);
   for (ExamId exam : data.exams()) {
-    const auto row = data.conflicts_csr[exam].values;
-    const int count = std::ranges::fold_left(row, 0, std::plus{});
+    const int count = std::ranges::fold_left(data.conflicts_csr[exam].values, 0, std::plus{});
     data.weighted_conflict_degrees.push_back(count);
   }
   return conflict_adjacency;
 }
 
 void populate_rooms(ProblemData& data, const Vector<Room>& rooms) {
-  assert(!rooms.empty());
-
   data.num_rooms = rooms.size();
 
   data.room_codes.reserve(data.num_rooms);
@@ -268,11 +262,9 @@ struct SectionPoolInfo {
 
 auto bound_single_room_section(const ProblemData& data, SectionRoomScratch& scratch)
     -> SectionBounds {
-  int min_capacity = INT_MAX;
+  int min_capacity = I32_MAX;
   for (RoomId room : scratch.section_rooms) {
-    const int capacity = data.room_capacities[room];
-    assert(capacity > 0);
-    min_capacity = std::min(min_capacity, capacity);
+    min_capacity = std::min(min_capacity, data.room_capacities[room]);
   }
   scratch.pruned_rooms.assign_range(scratch.section_rooms);
   std::ranges::sort(scratch.pruned_rooms);
@@ -298,8 +290,8 @@ auto prune_and_bound_section_rooms(
   });
 
   const int students = data.section_student_counts[section];
-  int min_rooms = INT_MAX;
-  int seat_demand = INT_MAX;
+  int min_rooms = I32_MAX;
+  int seat_demand = I32_MAX;
 
   int campus_begin = 0;
   while (campus_begin < scratch.section_rooms.size()) {
@@ -314,7 +306,6 @@ auto prune_and_bound_section_rooms(
     int64_t campus_capacity = 0;
     for (int index = campus_begin; index < campus_end; ++index) {
       const int capacity = data.room_capacities[scratch.section_rooms[index]];
-      assert(capacity > 0);
       scratch.campus_capacities.push_back(capacity);
       campus_capacity += int64_t(capacity);
     }
@@ -336,10 +327,9 @@ auto prune_and_bound_section_rooms(
   }
 
   if (scratch.pruned_rooms.empty()) {
-    const ExamId exam = data.section_to_exam[section];
     throw invalid_argument(
         "Exam '{}', section '{}': no single campus can accommodate {} students",
-        data.exam_codes[exam],
+        data.exam_codes[data.section_to_exam[section]],
         data.section_codes[section],
         students
     );
@@ -530,7 +520,6 @@ ProblemData::ProblemData(const Vector<Exam>& exams, const Vector<Room>& rooms) {
 
 auto ProblemData::sections_of_exam(ExamId exam) const noexcept
     -> std::ranges::iota_view<SectionId, SectionId> {
-  assert(exam >= 0 && exam < num_exams);
   return std::views::iota(exam_section_offsets[exam], exam_section_offsets[exam + 1]);
 }
 

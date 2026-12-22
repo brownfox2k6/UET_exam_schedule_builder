@@ -6,6 +6,7 @@
 #include <string>
 
 #include "domain/problem_data.hpp"
+#include "domain/room_pool.hpp"
 #include "domain/types.hpp"
 #include "utils/exception.hpp"
 #include "utils/matrix.hpp"
@@ -13,7 +14,7 @@
 namespace cetp {
 namespace {
 
-enum class FeasibilityCheckMode : std::int8_t { ThrowOnFirst, CollectAll };
+enum class FeasibilityCheckMode : int8_t { ThrowOnFirst, CollectAll };
 
 void validate_schedule_length(const ProblemData& problem, ScheduleView schedule) {
   if (schedule.size() != problem.num_exams) {

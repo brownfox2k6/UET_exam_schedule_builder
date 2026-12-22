@@ -1,74 +1,19 @@
 #pragma once
 
-#include <algorithm>
 #include <cstdint>
 #include <ranges>
 #include <string>
 
 #include "domain/exam.hpp"
 #include "domain/room.hpp"
+#include "domain/room_pool.hpp"
 #include "domain/types.hpp"
 #include "utils/csr_matrix.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/matrix.hpp"
-#include "utils/span.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp {
-
-/** Aggregate minimum-seat and minimum-room demand or usage for one slot and room pool. */
-struct SlotLoad {
-  // NOLINTBEGIN(*-non-private-*)
-  int students = 0;
-  int min_rooms = 0;
-  // NOLINTEND(*-non-private-*)
-
-  constexpr auto operator+=(SlotLoad other) noexcept -> SlotLoad& {
-    students += other.students;
-    min_rooms += other.min_rooms;
-    return *this;
-  }
-
-  constexpr auto operator-=(SlotLoad other) noexcept -> SlotLoad& {
-    students -= other.students;
-    min_rooms -= other.min_rooms;
-    return *this;
-  }
-
-  [[nodiscard]] friend constexpr auto operator-(SlotLoad load) noexcept -> SlotLoad {
-    return {.students = -load.students, .min_rooms = -load.min_rooms};
-  }
-
-  [[nodiscard]] friend constexpr auto operator+(SlotLoad lhs, SlotLoad rhs) noexcept -> SlotLoad {
-    lhs += rhs;
-    return lhs;
-  }
-
-  [[nodiscard]] friend constexpr auto operator-(SlotLoad lhs, SlotLoad rhs) noexcept -> SlotLoad {
-    lhs -= rhs;
-    return lhs;
-  }
-
-  friend constexpr auto operator==(SlotLoad, SlotLoad) -> bool = default;
-};
-
-/** Stage-1 upper bound for a room pool (pool 0 represents all rooms globally). */
-struct CapacityLimit {
-  // NOLINTBEGIN(*-non-private-*)
-  int64_t seats = 0;
-  int rooms = 0;
-  // NOLINTEND(*-non-private-*)
-
-  [[nodiscard]] constexpr auto accepts(SlotLoad load) const noexcept -> bool {
-    return int64_t(load.students) <= seats && load.min_rooms <= rooms;
-  }
-};
-
-/** Demand placed by an exam on one room pool (`pool == GLOBAL_POOL` is the global pool). */
-struct PoolDemand {
-  PoolId pool = GLOBAL_POOL;
-  SlotLoad load;
-};
 
 /**
  * Stores the immutable, preprocessed data of an exam timetabling problem.
@@ -151,6 +96,11 @@ struct ProblemData {
   // NOLINTEND(*-non-private-member-*)
 
   ProblemData(const Vector<Exam>& exams, const Vector<Room>& rooms);
+  ~ProblemData() = default;
+  ProblemData(const ProblemData&) = delete;
+  auto operator=(const ProblemData&) -> ProblemData& = delete;
+  ProblemData(ProblemData&&) noexcept = default;
+  auto operator=(ProblemData&&) noexcept -> ProblemData& = default;
 
   [[nodiscard]] auto exams() const noexcept -> std::ranges::iota_view<ExamId, ExamId> {
     return std::views::iota(0, num_exams);
@@ -180,40 +130,5 @@ struct ProblemData {
 private:
   Matrix<uint8_t> conflict_adjacency_;
 };  // struct ProblemData
-
-/**
- * Visits each room pool touched by swapping `exam_1` and `exam_2`, passing the pool index and net
- * load delta applied to `exam_1`'s slot (`incoming - outgoing`). Stops early if `callback` returns
- * `false`.
- */
-template <typename Callback>
-auto for_each_swap_pool_delta(
-    const ProblemData& problem,
-    ExamId exam_1,
-    ExamId exam_2,
-    Callback callback
-) -> bool {
-  const Span<const PoolDemand> demands_1 = problem.exam_pool_demands[exam_1];
-  const Span<const PoolDemand> demands_2 = problem.exam_pool_demands[exam_2];
-  int index_1 = 0;
-  int index_2 = 0;
-
-  while (index_1 < demands_1.size() || index_2 < demands_2.size()) {
-    const PoolId pool_1 =
-        index_1 < demands_1.size() ? demands_1[index_1].pool : problem.num_room_pools;
-    const PoolId pool_2 =
-        index_2 < demands_2.size() ? demands_2[index_2].pool : problem.num_room_pools;
-    const PoolId pool = std::min(pool_1, pool_2);
-    const SlotLoad outgoing_load = pool_1 == pool ? demands_1[index_1++].load : SlotLoad{};
-    const SlotLoad incoming_load = pool_2 == pool ? demands_2[index_2++].load : SlotLoad{};
-    if (incoming_load == outgoing_load) {
-      continue;
-    }
-    if (!callback(pool, incoming_load - outgoing_load)) {
-      return false;
-    }
-  }
-  return true;
-}
 
 }  // namespace cetp
