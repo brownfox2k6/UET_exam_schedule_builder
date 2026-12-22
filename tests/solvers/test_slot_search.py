@@ -571,9 +571,9 @@ def test_aco_run_one_iteration(large_problem_data):
 @pytest.mark.parametrize(
     ("tau_bounds", "alpha", "beta"),
     [
-        ((2.0, 3.0), 1000.0, 1.0),
-        ((0.01, 0.02), 200.0, 2.0),
-        ((0.01, 0.02), 5.0, 200.0),
+        ((2.0, 3.0), 10.0, 1.0),
+        ((0.01, 0.02), 10.0, 2.0),
+        ((0.01, 0.02), 5.0, 10.0),
     ],
 )
 def test_aco_log_space_weights_handle_extreme_parameters(tau_bounds, alpha, beta):
@@ -597,32 +597,8 @@ def test_aco_log_space_weights_handle_extreme_parameters(tau_bounds, alpha, beta
     assert result.penalty == pytest.approx(
         compute_exact_penalty(problem, exams, result.schedule, eval_p.penalty_decay_base)
     )
-    if beta >= 200.0:
+    if beta >= 10.0:
         assert result.schedule == [0, 2]
-
-
-def test_aco_log_space_weights_handle_inf_minus_inf_nan():
-    exams = [
-        solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
-        solvers.Exam("E1", 3, [solvers.ExamSection("S1", ["shared"], ["R0"])], [DAY, 30 * DAY]),
-    ]
-    problem = solvers.ProblemData(exams, [solvers.Room("R0", 10)])
-    aco = solvers.AntColonyOptimization()
-    aco.num_ants = 10
-    aco.num_iterations = 5
-    aco.rho = 0.5
-    aco.set_tau_bounds(0.5, 2.0)
-    aco.alpha = 1e308
-    aco.beta = 1e308
-    evaluation_params = solvers.EvaluationParams()
-
-    result = solvers.construct_slots(problem, aco, evaluation_params, base_seed=42)
-    assert result.found
-    assert isfinite(result.penalty)
-    assert_valid_schedule(problem, exams, result.schedule)
-    assert result.penalty == pytest.approx(
-        compute_exact_penalty(problem, exams, result.schedule, evaluation_params.penalty_decay_base)
-    )
 
 
 def test_aco_solves_tight_graph_coloring_with_multi_section_conflicts():
@@ -2026,9 +2002,7 @@ def test_tabu_all_tabu_fallback_and_periodic_penalty_recompute():
 def test_aco_score_available_slots_handles_extreme_beta_and_zero_beta_without_nan():
     rooms = [solvers.Room("R0", 20)]
     # E1 has two symmetric feasible slots at equal distance from E0 (identical delta > 0 and tau).
-    # With beta=1e308, beta * log(eta) overflows to -inf for every slot; without a finite
-    # log-sum-exp fallback, exp(-inf - -inf) produces NaN weights and sample_slot degenerates
-    # into always picking available_slots.back().
+    # With max beta=10.0, symmetric slots must still receive equal weights and sample both choices.
     exams = [
         solvers.Exam("E0", 10, [solvers.ExamSection("S0", ["shared"], ["R0"])], [5 * DAY]),
         solvers.Exam(
@@ -2046,7 +2020,7 @@ def test_aco_score_available_slots_handles_extreme_beta_and_zero_beta_without_na
         result = solvers.construct_slots(
             problem,
             solvers.AntColonyOptimization(
-                num_iterations=1, num_ants=1, alpha=1.0, beta=1e308, num_workers=1
+                num_iterations=1, num_ants=1, alpha=1.0, beta=10.0, num_workers=1
             ),
             evaluation_params,
             base_seed=seed,
@@ -2362,7 +2336,7 @@ def test_aco_cached_proximity_delta_matches_exact_evaluation_across_retries():
             num_iterations=5,
             num_ants=6,
             alpha=0.0,
-            beta=50.0,
+            beta=10.0,
             max_retries=50,
             num_workers=1,
         ),

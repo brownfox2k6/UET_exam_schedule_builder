@@ -25,7 +25,11 @@ def test_aco_rejects_nonpositive_counts_without_mutating(field, value):
 
 @pytest.mark.parametrize(
     ("field", "value"),
-    [(field, value) for field in ("alpha", "beta") for value in (-1.0, float("nan"), float("inf"))]
+    [
+        (field, value)
+        for field in ("alpha", "beta")
+        for value in (-1.0, 10.1, 1e308, float("nan"), float("inf"))
+    ]
     + [("rho", value) for value in (-0.1, 1.1, float("nan"), float("inf"))]
     + [("tau_min", value) for value in (0.0, -1.0, 1.0, float("nan"), float("inf"))]
     + [("tau_max", value) for value in (0.0, 0.01, float("nan"), float("inf"))]

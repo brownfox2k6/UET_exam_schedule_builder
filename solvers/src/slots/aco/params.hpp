@@ -40,12 +40,12 @@ public:
   }
 
   void set_alpha(double alpha) {
-    require_finite_non_negative(alpha, "ACO.alpha");
+    require_finite_in_range(alpha, 0.0, MAX_EXPONENT, "ACO.alpha");
     alpha_ = alpha;
   }
 
   void set_beta(double beta) {
-    require_finite_non_negative(beta, "ACO.beta");
+    require_finite_in_range(beta, 0.0, MAX_EXPONENT, "ACO.beta");
     beta_ = beta;
   }
 
@@ -95,6 +95,8 @@ public:
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
+  static constexpr double MAX_EXPONENT = 10.0;
+
   static constexpr BoundsConstraint TAU_BOUNDS{
       .owner_label = "ACO",
       .lower_name = "tau_min",

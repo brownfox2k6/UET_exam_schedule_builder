@@ -93,6 +93,19 @@ inline void require_finite_non_negative(double value, std::string_view label) {
   }
 }
 
+inline void require_finite_in_range(
+    double value,
+    double min_inclusive,
+    double max_inclusive,
+    std::string_view label
+) {
+  if (!std::isfinite(value) || value < min_inclusive || value > max_inclusive) {
+    throw invalid_argument(
+        "{} must be finite and in [{}, {}] (got: {})", label, min_inclusive, max_inclusive, value
+    );
+  }
+}
+
 inline void require_finite_positive(double value, std::string_view label) {
   if (!std::isfinite(value) || value <= 0.0) {
     throw invalid_argument("{} must be finite and positive (got: {})", label, value);
