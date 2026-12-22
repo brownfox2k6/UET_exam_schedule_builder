@@ -1,28 +1,18 @@
 #include <cmath>
 #include <cstdint>
 #include <optional>
-#include <string>
 #include <utility>
 #include <variant>
 
 #include <nanobind/nanobind.h>
-#include <nanobind/nb_defs.h>
-#include <nanobind/stl/detail/nb_list.h>
 #include <nanobind/stl/optional.h>
-#include <nanobind/stl/string.h>
 #include <nanobind/stl/variant.h>
 
-#include "domain/exam.hpp"
+#include "bindings/common.hpp"
+#include "bindings/register.hpp"
 #include "domain/problem_data.hpp"
-#include "domain/room.hpp"
-#include "domain/schedule_validation.hpp"
 #include "domain/types.hpp"
 #include "evaluation/params.hpp"
-#include "evaluation/schedule_diagnostics.hpp"
-#include "rooms/params.hpp"
-#include "rooms/room_allocator.hpp"
-#include "rooms/room_assignment.hpp"
-#include "rooms/room_diagnostics.hpp"
 #include "slots/aco/ant_colony.hpp"
 #include "slots/aco/params.hpp"
 #include "slots/constructive/dsatur/dsatur.hpp"
@@ -36,95 +26,22 @@
 #include "slots/trajectory/simulated_annealing/params.hpp"
 #include "slots/trajectory/tabu_search/params.hpp"
 #include "slots/trajectory/trajectory_improver.hpp"
-#include "utils/exception.hpp"
-#include "utils/jagged_array.hpp"
+#include "utils/limits.hpp"
 #include "utils/random.hpp"
-#include "utils/span.hpp"
 #include "utils/vector.hpp"
 
-NAMESPACE_BEGIN(NB_NAMESPACE)
-NAMESPACE_BEGIN(detail)
-
-/** Converts Python sequences/lists directly to and from `Vector` (avoid `std::vector`). */
-template <typename Type, typename Allocator>
-struct type_caster<cetp::Vector<Type, Allocator>>
-    : list_caster<cetp::Vector<Type, Allocator>, Type> {};
-
-/** Converts read-only `Span<const Type>` views directly to Python `list[Type]`. */
-template <typename Type>
-struct type_caster<cetp::Span<const Type>> : list_caster<cetp::Span<const Type>, Type> {};
-
-NAMESPACE_END(detail)
-NAMESPACE_END(NB_NAMESPACE)
-
-namespace nb = nanobind;
-
+namespace cetp::bindings {
 namespace {
 
 using nb::literals::operator""_a;
 
-using cetp::DEFAULT_BASE_SEED;
-using cetp::invalid_argument;
-using cetp::JaggedArray;
-using cetp::Vector;
-
-namespace evaluation = cetp::evaluation;
-namespace rooms = cetp::rooms;
-namespace slots = cetp::slots;
 namespace aco = slots::aco;
+namespace dsatur = slots::dsatur;
 namespace great_deluge = slots::great_deluge;
 namespace late_acceptance = slots::late_acceptance;
 namespace local_search = slots::local_search;
 namespace simulated_annealing = slots::simulated_annealing;
 namespace tabu_search = slots::tabu_search;
-
-auto format_double(double value, bool json_safe) -> nb::object {
-  if (json_safe && !std::isfinite(value)) {
-    return nb::none();
-  }
-  return nb::cast(value);
-}
-
-auto status_name(rooms::RoomAssignmentStatus status) noexcept -> const char* {
-  switch (status) {
-    using enum rooms::RoomAssignmentStatus;
-  case OPTIMAL:
-    return "OPTIMAL";
-  case FEASIBLE:
-    return "FEASIBLE";
-  case UNKNOWN:
-    return "UNKNOWN";
-  case INFEASIBLE:
-    return "INFEASIBLE";
-  }
-  std::unreachable();
-}
-
-auto format_repr(const char* class_name, const nb::dict& fields) -> std::string {
-  std::string output = class_name;
-  output += '(';
-  bool first = true;
-  for (const auto& [key, value] : fields) {
-    if (!first) {
-      output += ", ";
-    }
-    first = false;
-    output += nb::str(key).c_str();
-    output += '=';
-    output += nb::repr(value).c_str();
-  }
-  output += ')';
-  return output;
-}
-
-template <typename Type>
-void bind_equality(nb::class_<Type>& bound) {
-  bound.def(
-      "__eq__",
-      [](const Type& self, const Type& other) -> bool { return self == other; },
-      nb::is_operator()
-  );
-}
 
 auto progress_point_fields(const slots::ProgressPoint& point, bool json_safe) -> nb::dict {
   nb::dict fields;
@@ -153,79 +70,6 @@ auto slot_result_fields(const slots::SlotResult& self, bool json_safe) -> nb::di
     fields["history"] = nb::cast(self.history);
   }
   return fields;
-}
-
-auto room_assignment_fields(const rooms::RoomAssignment& self, bool json_safe) -> nb::dict {
-  nb::dict fields;
-  fields["found"] = self.found();
-  fields["status"] = json_safe ? nb::cast(status_name(self.status)) : nb::cast(self.status);
-  fields["room_count"] = self.room_count();
-  fields["extra_campuses"] = self.extra_campuses;
-  fields["unused_capacity"] = self.unused_capacity;
-  fields["elapsed_seconds"] = format_double(self.elapsed_seconds, json_safe);
-  fields["non_empty_slot_count"] = self.non_empty_slot_count;
-  fields["optimal_slot_count"] = self.optimal_slot_count;
-  fields["feasible_slot_count"] = self.feasible_slot_count;
-  fields["max_slot_elapsed_seconds"] = format_double(self.max_slot_elapsed_seconds, json_safe);
-  fields["total_objective_gap"] = format_double(self.total_objective_gap, json_safe);
-  fields["max_slot_relative_gap"] = format_double(self.max_slot_relative_gap, json_safe);
-  if (json_safe) {
-    nb::list rooms_by_section;
-    for (cetp::SectionId section_index = 0; section_index < self.rooms_by_section.num_rows();
-         ++section_index) {
-      rooms_by_section.append(nb::cast(self.rooms_by_section[section_index]));
-    }
-    fields["rooms_by_section"] = std::move(rooms_by_section);
-  }
-  return fields;
-}
-
-auto room_assignment_diagnostics_fields(
-    const rooms::RoomAssignmentDiagnostics& self,
-    bool /*json_safe*/
-) -> nb::dict {
-  nb::dict fields;
-  fields["room_count"] = self.room_count;
-  fields["extra_campuses"] = self.extra_campuses;
-  fields["unused_capacity"] = self.unused_capacity;
-  fields["shared_room_conflicts"] = self.shared_room_conflicts;
-  fields["unassigned_sections"] = self.unassigned_sections;
-  fields["duplicate_room_assignments"] = self.duplicate_room_assignments;
-  fields["infeasible_room_assignments"] = self.infeasible_room_assignments;
-  fields["multi_campus_sections"] = self.multi_campus_sections;
-  fields["capacity_violations"] = self.capacity_violations;
-  fields["room_count_violations"] = self.room_count_violations;
-  fields["stage_2_feasible"] = self.stage_2_feasible();
-  return fields;
-}
-
-auto schedule_diagnostics_fields(const evaluation::ScheduleDiagnostics& self, bool json_safe)
-    -> nb::dict {
-  nb::dict fields;
-  fields["proximity_penalty"] = format_double(self.proximity_penalty, json_safe);
-  fields["high_load_penalty"] = format_double(self.high_load_penalty, json_safe);
-  fields["total_penalty"] = format_double(self.total_penalty(), json_safe);
-  fields["student_conflicts"] = self.student_conflicts;
-  fields["student_conflict_pairs"] = self.student_conflict_pairs;
-  fields["pool_violations"] = self.pool_violations;
-  fields["infeasible_slot_assignments"] = self.infeasible_slot_assignments;
-  fields["stage_1_feasible"] = self.stage_1_feasible();
-  return fields;
-}
-
-template <typename Result, typename FieldsFunction>
-void bind_result_serialization(
-    nb::class_<Result>& bound,
-    const char* name,
-    FieldsFunction fields_function
-) {
-  bind_equality(bound);
-  bound.def("__repr__", [name, fields_function](const Result& self) -> std::string {
-    return format_repr(name, fields_function(self, false));
-  });
-  bound.def("to_dict", [fields_function](const Result& self) -> nb::dict {
-    return fields_function(self, true);
-  });
 }
 
 auto make_progress_callback(const nb::object& python_callback) -> slots::SlotProgressCallback {
@@ -272,7 +116,7 @@ void bind_slot_constructor(
     bool has_default
 ) {
   auto wrapped = [solve_function](
-                     const cetp::ProblemData& problem,
+                     const ProblemData& problem,
                      Params params,
                      evaluation::Params evaluation_params,
                      slots::SearchBudget budget,
@@ -304,20 +148,6 @@ void bind_slot_constructor(
     define_construct_slots(nb::arg(params_argument_name));
   }
   bind_stopping_validator<Params>(module);
-}
-
-template <typename Params, typename ToDict>
-auto bind_params_class(nb::module_& module, const char* name, ToDict to_dict)
-    -> nb::class_<Params> {
-  auto bound = nb::class_<Params>(module, name);
-  bound.def("__copy__", [](const Params& self) -> Params { return self; });
-  bound.def("__deepcopy__", [](const Params& self, const nb::object&) -> Params { return self; });
-  bind_equality(bound);
-  bound.def("to_dict", to_dict);
-  bound.def("__repr__", [name, to_dict](const Params& self) -> std::string {
-    return format_repr(name, to_dict(self));
-  });
-  return bound;
 }
 
 template <typename Params, typename ExtraFields>
@@ -369,114 +199,6 @@ auto bind_iteration_trajectory_params_class(
   return bound;
 }
 
-void bind_models(nb::module_& module) {
-  auto exam_section = nb::class_<cetp::ExamSection>(module, "ExamSection");
-  exam_section.def(
-      nb::init<std::string, Vector<std::string>, Vector<std::string>, bool>(),
-      "code"_a,
-      "students"_a,
-      "feasible_rooms"_a,
-      "single_room"_a = false
-  );
-  exam_section.def_prop_ro("code", &cetp::ExamSection::code);
-  exam_section.def_prop_ro("students", &cetp::ExamSection::students);
-  exam_section.def_prop_ro("feasible_rooms", &cetp::ExamSection::feasible_rooms);
-  exam_section.def_prop_ro("single_room", &cetp::ExamSection::single_room);
-
-  auto exam = nb::class_<cetp::Exam>(module, "Exam");
-  exam.def(
-      nb::init<std::string, int, Vector<cetp::ExamSection>, Vector<cetp::Timestamp>>(),
-      "code"_a,
-      "credits"_a,
-      "sections"_a,
-      "feasible_timestamps"_a
-  );
-  exam.def_prop_ro("code", &cetp::Exam::code);
-  exam.def_prop_ro("credits", &cetp::Exam::credits);
-  exam.def_prop_ro("student_count", &cetp::Exam::student_count);
-  exam.def_prop_ro("sections", &cetp::Exam::sections);
-  exam.def_prop_ro("feasible_timestamps", &cetp::Exam::feasible_timestamps);
-
-  auto room = nb::class_<cetp::Room>(module, "Room");
-  room.def(
-      nb::init<std::string, int, std::string>(), "code"_a, "capacity"_a, "campus"_a = "default"
-  );
-  room.def_prop_ro("code", &cetp::Room::code);
-  room.def_prop_ro("capacity", &cetp::Room::capacity);
-  room.def_prop_ro("campus", &cetp::Room::campus);
-
-  auto problem = nb::class_<cetp::ProblemData>(module, "ProblemData");
-  problem.def(
-      nb::init<const Vector<cetp::Exam>&, const Vector<cetp::Room>&>(),
-      "exams"_a,
-      "rooms"_a,
-      nb::call_guard<nb::gil_scoped_release>()
-  );
-  problem.def_ro("num_exams", &cetp::ProblemData::num_exams);
-  problem.def_ro("num_slots", &cetp::ProblemData::num_slots);
-  problem.def_ro("num_rooms", &cetp::ProblemData::num_rooms);
-  problem.def_ro("num_campuses", &cetp::ProblemData::num_campuses);
-  problem.def_ro("num_room_pools", &cetp::ProblemData::num_room_pools);
-  problem.def_ro("num_sections", &cetp::ProblemData::num_sections);
-  problem.def_ro("num_students", &cetp::ProblemData::num_students);
-  problem.def_ro("num_enrollments", &cetp::ProblemData::num_enrollments);
-  problem.def_ro("total_room_capacity", &cetp::ProblemData::total_room_capacity);
-  problem.def_ro("exam_codes", &cetp::ProblemData::exam_codes);
-  problem.def_ro("section_codes", &cetp::ProblemData::section_codes);
-  problem.def_ro("room_codes", &cetp::ProblemData::room_codes);
-  problem.def_ro("campus_names", &cetp::ProblemData::campus_names);
-  problem.def_ro("student_codes", &cetp::ProblemData::student_codes);
-  problem.def_ro("slot_timestamps", &cetp::ProblemData::slot_timestamps);
-  problem.def_ro("section_to_exam", &cetp::ProblemData::section_to_exam);
-}
-
-void bind_evaluation_params(nb::module_& module) {
-  using Params = evaluation::Params;
-  const Params defaults;
-  auto bound =
-      bind_params_class<Params>(module, "EvaluationParams", [](const Params& self) -> nb::dict {
-        nb::dict result;
-        result["penalty_decay_base"] = self.penalty_decay_base();
-        result["max_penalty_days"] = self.max_penalty_days();
-        result["high_load_penalty_weight"] = self.high_load_penalty_weight();
-        result["high_load_threshold"] = self.high_load_threshold();
-        return result;
-      });
-  bound.def(
-      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-      nb::new_(
-          [](double penalty_decay_base,
-             std::optional<double> max_penalty_days,
-             double high_load_penalty_weight,
-             double high_load_threshold) -> Params {
-            // NOLINTEND(bugprone-easily-swappable-parameters)
-            Params params;
-            params.set_penalty_decay_base(penalty_decay_base);
-            params.set_max_penalty_days(max_penalty_days);
-            params.set_high_load_penalty_weight(high_load_penalty_weight);
-            params.set_high_load_threshold(high_load_threshold);
-            return params;
-          }
-      ),
-      "penalty_decay_base"_a = defaults.penalty_decay_base(),
-      "max_penalty_days"_a = defaults.max_penalty_days(),
-      "high_load_penalty_weight"_a = defaults.high_load_penalty_weight(),
-      "high_load_threshold"_a = defaults.high_load_threshold()
-  );
-  bound.def_prop_rw(
-      "penalty_decay_base", &Params::penalty_decay_base, &Params::set_penalty_decay_base
-  );
-  bound.def_prop_rw("max_penalty_days", &Params::max_penalty_days, &Params::set_max_penalty_days);
-  bound.def_prop_rw(
-      "high_load_penalty_weight",
-      &Params::high_load_penalty_weight,
-      &Params::set_high_load_penalty_weight
-  );
-  bound.def_prop_rw(
-      "high_load_threshold", &Params::high_load_threshold, &Params::set_high_load_threshold
-  );
-}
-
 void bind_search_budget(nb::module_& module) {
   using Budget = slots::SearchBudget;
   const Budget defaults;
@@ -491,7 +213,7 @@ void bind_search_budget(nb::module_& module) {
 }
 
 void bind_construction_params(nb::module_& module) {
-  using Params = slots::dsatur::Params;
+  using Params = dsatur::Params;
   const Params defaults;
   auto bound =
       bind_params_class<Params>(module, "DsaturConstruction", [](const Params& self) -> nb::dict {
@@ -822,46 +544,56 @@ void bind_great_deluge_params(nb::module_& module) {
   );
 }
 
-void bind_room_params(nb::module_& module) {
-  using Params = rooms::Params;
-  const Params defaults;
-  auto bound =
-      bind_params_class<Params>(module, "RoomAssignmentParams", [](const Params& self) -> nb::dict {
-        nb::dict result;
-        result["slot_time_limit"] = self.slot_time_limit();
-        result["num_workers"] = self.num_workers();
-        return result;
-      });
-  bound.def(
-      nb::new_([](double slot_time_limit, int num_workers) -> Params {
-        Params params;
-        params.set_slot_time_limit(slot_time_limit);
-        params.set_num_workers(num_workers);
-        return params;
-      }),
-      "slot_time_limit"_a = defaults.slot_time_limit(),
-      "num_workers"_a = defaults.num_workers()
-  );
-  bound.def_prop_rw("slot_time_limit", &Params::slot_time_limit, &Params::set_slot_time_limit);
-  bound.def_prop_rw("num_workers", &Params::num_workers, &Params::set_num_workers);
+/** Input fields for constructing a `SlotResult` with optional penalty decomposition. */
+struct SlotResultInput {
+  Schedule schedule;
+  double penalty = INF;
+  double elapsed_seconds = 0.0;
+  int64_t iterations = 0;
+  bool stopped_early = false;
+  Vector<slots::ProgressPoint> history;
+  std::optional<double> proximity_penalty;
+  std::optional<double> high_load_penalty;
+};
+
+/**
+ * Constructs a `SlotResult`, resolving omitted `proximity_penalty` / `high_load_penalty` terms so
+ * finite schedules satisfy `proximity_penalty + high_load_penalty == penalty` and unfound
+ * (`INF`) schedules keep both terms at `INF`.
+ */
+[[nodiscard]] auto make_slot_result(SlotResultInput input) -> slots::SlotResult {
+  double resolved_proximity = INF;
+  double resolved_high_load = INF;
+  if (input.proximity_penalty.has_value() && input.high_load_penalty.has_value()) {
+    resolved_proximity = *input.proximity_penalty;
+    resolved_high_load = *input.high_load_penalty;
+  } else if (input.proximity_penalty.has_value()) {
+    resolved_proximity = *input.proximity_penalty;
+    resolved_high_load =
+        std::isinf(input.penalty) ? INF : (input.penalty - *input.proximity_penalty);
+  } else if (input.high_load_penalty.has_value()) {
+    resolved_high_load = *input.high_load_penalty;
+    resolved_proximity =
+        std::isinf(input.penalty) ? INF : (input.penalty - *input.high_load_penalty);
+  } else if (!std::isinf(input.penalty)) {
+    resolved_proximity = input.penalty;
+    resolved_high_load = 0.0;
+  }
+  return {
+      .schedule = std::move(input.schedule),
+      .penalty = input.penalty,
+      .proximity_penalty = resolved_proximity,
+      .high_load_penalty = resolved_high_load,
+      .elapsed_seconds = input.elapsed_seconds,
+      .iterations = input.iterations,
+      .stopped_early = input.stopped_early,
+      .history = std::move(input.history),
+  };
 }
 
-void bind_params(nb::module_& module) {
-  bind_evaluation_params(module);
-  bind_search_budget(module);
-  bind_construction_params(module);
-  bind_local_search_params(module);
-  bind_tabu_params(module);
-  bind_simulated_annealing_params(module);
-  bind_late_acceptance_params(module);
-  bind_great_deluge_params(module);
-  bind_aco_params(module);
-  bind_room_params(module);
-}
-
-void bind_results(nb::module_& module) {
+void bind_slot_results(nb::module_& module) {
   auto progress_point = nb::class_<slots::ProgressPoint>(module, "ProgressPoint");
-  progress_point.def(nb::init<double, double>(), "elapsed_seconds"_a = 0.0, "penalty"_a = INFINITY);
+  progress_point.def(nb::init<double, double>(), "elapsed_seconds"_a = 0.0, "penalty"_a = INF);
   progress_point.def_ro("elapsed_seconds", &slots::ProgressPoint::elapsed_seconds);
   progress_point.def_ro("penalty", &slots::ProgressPoint::penalty);
   bind_result_serialization(progress_point, "ProgressPoint", &progress_point_fields);
@@ -869,7 +601,7 @@ void bind_results(nb::module_& module) {
   auto slot_result = nb::class_<slots::SlotResult>(module, "SlotResult");
   slot_result.def(
       nb::new_(
-          [](cetp::Schedule schedule,
+          [](Schedule schedule,
              double penalty,
              double elapsed_seconds,
              int64_t iterations,
@@ -877,7 +609,7 @@ void bind_results(nb::module_& module) {
              Vector<slots::ProgressPoint> history,
              std::optional<double> proximity_penalty,
              std::optional<double> high_load_penalty) -> slots::SlotResult {
-            return slots::make_slot_result({
+            return make_slot_result({
                 .schedule = std::move(schedule),
                 .penalty = penalty,
                 .elapsed_seconds = elapsed_seconds,
@@ -889,8 +621,8 @@ void bind_results(nb::module_& module) {
             });
           }
       ),
-      "schedule"_a = cetp::Schedule{},
-      "penalty"_a = INFINITY,
+      "schedule"_a = Schedule{},
+      "penalty"_a = INF,
       "elapsed_seconds"_a = 0.0,
       "iterations"_a = int64_t{0},
       "stopped_early"_a = false,
@@ -908,105 +640,29 @@ void bind_results(nb::module_& module) {
   slot_result.def_ro("stopped_early", &slots::SlotResult::stopped_early);
   slot_result.def_ro("history", &slots::SlotResult::history);
   bind_result_serialization(slot_result, "SlotResult", &slot_result_fields);
-
-  auto status = nb::enum_<rooms::RoomAssignmentStatus>(module, "RoomAssignmentStatus");
-  status.value("OPTIMAL", rooms::RoomAssignmentStatus::OPTIMAL);
-  status.value("FEASIBLE", rooms::RoomAssignmentStatus::FEASIBLE);
-  status.value("UNKNOWN", rooms::RoomAssignmentStatus::UNKNOWN);
-  status.value("INFEASIBLE", rooms::RoomAssignmentStatus::INFEASIBLE);
-
-  auto room_assignment = nb::class_<rooms::RoomAssignment>(module, "RoomAssignment");
-  room_assignment.def_prop_ro("found", &rooms::RoomAssignment::found);
-  room_assignment.def_ro("status", &rooms::RoomAssignment::status);
-  room_assignment.def_prop_ro("room_count", &rooms::RoomAssignment::room_count);
-  room_assignment.def_ro("extra_campuses", &rooms::RoomAssignment::extra_campuses);
-  room_assignment.def_ro("unused_capacity", &rooms::RoomAssignment::unused_capacity);
-  room_assignment.def_ro("elapsed_seconds", &rooms::RoomAssignment::elapsed_seconds);
-  room_assignment.def_ro("non_empty_slot_count", &rooms::RoomAssignment::non_empty_slot_count);
-  room_assignment.def_ro("optimal_slot_count", &rooms::RoomAssignment::optimal_slot_count);
-  room_assignment.def_ro("feasible_slot_count", &rooms::RoomAssignment::feasible_slot_count);
-  room_assignment.def_ro(
-      "max_slot_elapsed_seconds", &rooms::RoomAssignment::max_slot_elapsed_seconds
-  );
-  room_assignment.def_ro("total_objective_gap", &rooms::RoomAssignment::total_objective_gap);
-  room_assignment.def_ro("max_slot_relative_gap", &rooms::RoomAssignment::max_slot_relative_gap);
-  room_assignment.def(
-      "rooms_for_section", &rooms::RoomAssignment::rooms_for_section, "section_id"_a
-  );
-  bind_result_serialization(room_assignment, "RoomAssignment", &room_assignment_fields);
-
-  auto room_diagnostics =
-      nb::class_<rooms::RoomAssignmentDiagnostics>(module, "RoomAssignmentDiagnostics");
-  room_diagnostics.def_ro("room_count", &rooms::RoomAssignmentDiagnostics::room_count);
-  room_diagnostics.def_ro("extra_campuses", &rooms::RoomAssignmentDiagnostics::extra_campuses);
-  room_diagnostics.def_ro("unused_capacity", &rooms::RoomAssignmentDiagnostics::unused_capacity);
-  room_diagnostics.def_ro(
-      "shared_room_conflicts", &rooms::RoomAssignmentDiagnostics::shared_room_conflicts
-  );
-  room_diagnostics.def_ro(
-      "unassigned_sections", &rooms::RoomAssignmentDiagnostics::unassigned_sections
-  );
-  room_diagnostics.def_ro(
-      "duplicate_room_assignments", &rooms::RoomAssignmentDiagnostics::duplicate_room_assignments
-  );
-  room_diagnostics.def_ro(
-      "infeasible_room_assignments", &rooms::RoomAssignmentDiagnostics::infeasible_room_assignments
-  );
-  room_diagnostics.def_ro(
-      "multi_campus_sections", &rooms::RoomAssignmentDiagnostics::multi_campus_sections
-  );
-  room_diagnostics.def_ro(
-      "capacity_violations", &rooms::RoomAssignmentDiagnostics::capacity_violations
-  );
-  room_diagnostics.def_ro(
-      "room_count_violations", &rooms::RoomAssignmentDiagnostics::room_count_violations
-  );
-  room_diagnostics.def_prop_ro(
-      "stage_2_feasible", &rooms::RoomAssignmentDiagnostics::stage_2_feasible
-  );
-  bind_result_serialization(
-      room_diagnostics, "RoomAssignmentDiagnostics", &room_assignment_diagnostics_fields
-  );
-
-  auto schedule_diagnostics =
-      nb::class_<evaluation::ScheduleDiagnostics>(module, "ScheduleDiagnostics");
-  schedule_diagnostics.def_ro(
-      "proximity_penalty", &evaluation::ScheduleDiagnostics::proximity_penalty
-  );
-  schedule_diagnostics.def_ro(
-      "high_load_penalty", &evaluation::ScheduleDiagnostics::high_load_penalty
-  );
-  schedule_diagnostics.def_prop_ro(
-      "total_penalty", &evaluation::ScheduleDiagnostics::total_penalty
-  );
-  schedule_diagnostics.def_ro(
-      "student_conflicts", &evaluation::ScheduleDiagnostics::student_conflicts
-  );
-  schedule_diagnostics.def_ro(
-      "student_conflict_pairs", &evaluation::ScheduleDiagnostics::student_conflict_pairs
-  );
-  schedule_diagnostics.def_ro("pool_violations", &evaluation::ScheduleDiagnostics::pool_violations);
-  schedule_diagnostics.def_ro(
-      "infeasible_slot_assignments", &evaluation::ScheduleDiagnostics::infeasible_slot_assignments
-  );
-  schedule_diagnostics.def_prop_ro(
-      "stage_1_feasible", &evaluation::ScheduleDiagnostics::stage_1_feasible
-  );
-  bind_result_serialization(
-      schedule_diagnostics, "ScheduleDiagnostics", &schedule_diagnostics_fields
-  );
 }
 
-void bind_solvers(nb::module_& module) {
-  bind_slot_constructor<slots::dsatur::Params>(
-      module, &slots::dsatur::solve, "construction_params", true
-  );
+}  // namespace
+
+void bind_slots(nb::module_& module) {
+  bind_search_budget(module);
+  bind_construction_params(module);
+  bind_local_search_params(module);
+  bind_tabu_params(module);
+  bind_simulated_annealing_params(module);
+  bind_late_acceptance_params(module);
+  bind_great_deluge_params(module);
+  // Registered after all 5 trajectory param classes so `intensifier` default value binds cleanly.
+  bind_aco_params(module);
+  bind_slot_results(module);
+
+  bind_slot_constructor<dsatur::Params>(module, &dsatur::solve, "construction_params", true);
   bind_slot_constructor<aco::Params>(module, &aco::solve, "ant_colony_params", false);
 
   module.def(
       "improve_slots",
-      [](const cetp::ProblemData& problem,
-         const cetp::Schedule& schedule,
+      [](const ProblemData& problem,
+         const Schedule& schedule,
          const slots::TrajectoryParams& improver_params,
          evaluation::Params evaluation_params,
          slots::SearchBudget budget,
@@ -1038,106 +694,6 @@ void bind_solvers(nb::module_& module) {
       "budget"_a = slots::SearchBudget(),
       "has_callback"_a = false
   );
-
-  module.def(
-      "assign_rooms",
-      [](const cetp::ProblemData& problem,
-         const cetp::Schedule& schedule,
-         rooms::Params room_params,
-         uint64_t base_seed) -> rooms::RoomAssignment {
-        return rooms::assign_rooms(problem, schedule, room_params, base_seed);
-      },
-      "problem"_a,
-      "schedule"_a,
-      "room_params"_a = rooms::Params{},
-      nb::kw_only(),
-      "base_seed"_a = DEFAULT_BASE_SEED,
-      nb::call_guard<nb::gil_scoped_release>()
-  );
-
-  module.def(
-      "diagnose_room_assignment",
-      [](const cetp::ProblemData& problem,
-         const cetp::Schedule& schedule,
-         const Vector<Vector<cetp::RoomId>>& rooms_by_section) -> rooms::RoomAssignmentDiagnostics {
-        JaggedArray<cetp::RoomId> flattened;
-        flattened.reserve_num_rows(rooms_by_section.size());
-        int total_elements = 0;
-        for (const Vector<cetp::RoomId>& row : rooms_by_section) {
-          total_elements += row.size();
-        }
-        flattened.reserve_num_elements(total_elements);
-        for (const Vector<cetp::RoomId>& row : rooms_by_section) {
-          flattened.append_row(row);
-        }
-        return rooms::diagnose_room_assignment(problem, schedule, flattened);
-      },
-      "problem"_a,
-      "schedule"_a,
-      "rooms_by_section"_a,
-      nb::call_guard<nb::gil_scoped_release>()
-  );
-
-  module.def(
-      "diagnose_room_assignment",
-      [](const cetp::ProblemData& problem,
-         const cetp::Schedule& schedule,
-         const rooms::RoomAssignment& room_assignment) -> rooms::RoomAssignmentDiagnostics {
-        if (!room_assignment.found()) {
-          throw invalid_argument("Cannot diagnose rooms from an unfound RoomAssignment");
-        }
-        return rooms::diagnose_room_assignment(problem, schedule, room_assignment.rooms_by_section);
-      },
-      "problem"_a,
-      "schedule"_a,
-      "room_assignment"_a,
-      nb::call_guard<nb::gil_scoped_release>()
-  );
-
-  module.def(
-      "validate_schedule",
-      [](const cetp::ProblemData& problem, const cetp::Schedule& schedule) -> void {
-        (void)cetp::validate_schedule(problem, schedule);
-      },
-      "problem"_a,
-      "schedule"_a,
-      nb::call_guard<nb::gil_scoped_release>()
-  );
-
-  module.def(
-      "diagnose_schedule",
-      [](const cetp::ProblemData& problem,
-         const cetp::Schedule& schedule,
-         const evaluation::Params& evaluation_params) -> evaluation::ScheduleDiagnostics {
-        return evaluation::diagnose_schedule(problem, schedule, evaluation_params);
-      },
-      "problem"_a,
-      "schedule"_a,
-      "evaluation_params"_a = evaluation::Params{},
-      nb::call_guard<nb::gil_scoped_release>()
-  );
-
-  module.def(
-      "evaluate_schedule",
-      [](const cetp::ProblemData& problem,
-         const cetp::Schedule& schedule,
-         const evaluation::Params& evaluation_params) -> double {
-        return evaluation::evaluate_schedule(problem, schedule, evaluation_params);
-      },
-      "problem"_a,
-      "schedule"_a,
-      "evaluation_params"_a = evaluation::Params{},
-      nb::call_guard<nb::gil_scoped_release>()
-  );
 }
 
-}  // namespace
-
-NB_MODULE(cetp_solvers, module) {
-  module.doc() =
-      "Some metaheuristic approaches for the Capacitated Examination Timetabling Problem (CETP).";
-  bind_models(module);
-  bind_params(module);
-  bind_results(module);
-  bind_solvers(module);
-}
+}  // namespace cetp::bindings
