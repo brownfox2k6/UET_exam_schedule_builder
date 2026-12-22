@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <random>
-#include <string_view>
 #include <type_traits>
 #include <variant>
 
@@ -11,22 +10,23 @@
 #include "domain/types.hpp"
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
-#include "slots/core/neighborhood.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_result.hpp"
 #include "slots/core/slot_state.hpp"
+#include "slots/trajectory/common/neighborhood.hpp"
 #include "slots/trajectory/great_deluge/great_deluge.hpp"
 #include "slots/trajectory/great_deluge/params.hpp"
 #include "slots/trajectory/late_acceptance/late_acceptance.hpp"
 #include "slots/trajectory/late_acceptance/params.hpp"
 #include "slots/trajectory/local_search/local_search.hpp"
 #include "slots/trajectory/local_search/params.hpp"
+#include "slots/trajectory/params.hpp"
 #include "slots/trajectory/simulated_annealing/params.hpp"
 #include "slots/trajectory/simulated_annealing/simulated_annealing.hpp"
 #include "slots/trajectory/tabu_search/params.hpp"
 #include "slots/trajectory/tabu_search/tabu_search.hpp"
-#include "utils/exception.hpp"
+#include "slots/trajectory/trajectory_intensifier.hpp"
 #include "utils/random.hpp"
 
 namespace cetp::slots {
@@ -86,34 +86,6 @@ auto run_trajectory(
 
 }  // namespace
 
-void validate_stopping(
-    const TrajectoryParams& params,
-    const SearchBudget& budget,
-    bool has_callback
-) {
-  std::visit(
-      [&budget, has_callback](const auto& typed_params) -> void {
-        typed_params.validate_stopping(budget, has_callback);
-      },
-      params
-  );
-}
-
-void validate_self_stopping(const TrajectoryParams& params, std::string_view context_label) {
-  std::visit(
-      [context_label](const auto& typed_params) -> void {
-        if (!typed_params.has_finite_stopping_limit()) {
-          throw invalid_argument(
-              "{} must define a finite self-stopping limit ({}=None)",
-              context_label,
-              typed_params.stopping_parameter_label()
-          );
-        }
-      },
-      params
-  );
-}
-
 auto improve_slots(
     const ProblemData& problem,
     ScheduleView schedule,
@@ -137,9 +109,8 @@ auto improve_slots(
   );
 }
 
-auto improve_slots_in_place(
+auto TrajectoryIntensifier::intensify(
     SlotState& state,
-    NeighborhoodSampler& sampler,
     const TrajectoryParams& params,
     SearchBudget budget,
     uint64_t base_seed
@@ -148,7 +119,7 @@ auto improve_slots_in_place(
   const SlotProgressCallback no_callback;
   return run_trajectory(
       state,
-      sampler,
+      sampler_,
       params,
       budget,
       base_seed,

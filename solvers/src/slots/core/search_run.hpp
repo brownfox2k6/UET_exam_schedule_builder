@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <cassert>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -14,13 +15,14 @@
 #include "slots/core/slot_result.hpp"
 #include "slots/core/slot_state.hpp"
 #include "slots/core/tolerance.hpp"
+#include "utils/limits.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp::slots {
 
-/** Converts an optional non-negative iteration/retry limit to `int64_t` (`INT64_MAX` if unset). */
+/** Converts an optional non-negative iteration/retry limit to `int64_t` (`I64_MAX` if unset). */
 [[nodiscard]] inline auto resolve_optional_limit(std::optional<int> limit) noexcept -> int64_t {
-  return limit.has_value() ? int64_t(*limit) : INT64_MAX;
+  return limit.has_value() ? int64_t(*limit) : I64_MAX;
 }
 
 /** Throttling bitmasks controlling wall-clock budget checks and progress callback polling. */
@@ -29,9 +31,33 @@ struct PollingOptions {
   int callback_poll_mask = 0;
 };
 
-inline constexpr PollingOptions DEFAULT_TRAJECTORY_POLLING{
-    .clock_check_mask = 255,
-    .callback_poll_mask = 1023,
+/** Monotonic wall-clock tracker started when a solver begins execution. */
+class SearchClock {
+public:
+  explicit SearchClock(const SearchBudget& budget = SearchBudget{}) noexcept
+      : start_(std::chrono::steady_clock::now()),
+        time_limit_(budget.time_limit()) {}
+
+  [[nodiscard]] auto time_limit() const noexcept -> std::optional<double> { return time_limit_; }
+
+  [[nodiscard]] auto elapsed_seconds() const noexcept -> double {
+    const auto now = std::chrono::steady_clock::now();
+    return std::chrono::duration<double>(now - start_).count();
+  }
+
+  [[nodiscard]] auto remaining_seconds() const noexcept -> std::optional<double> {
+    return time_limit_.transform([this](double limit) -> double {
+      return std::max(0.0, limit - elapsed_seconds());
+    });
+  }
+
+  [[nodiscard]] auto is_expired() const noexcept -> bool {
+    return time_limit_.has_value() && elapsed_seconds() >= *time_limit_;
+  }
+
+private:
+  std::chrono::steady_clock::time_point start_;
+  std::optional<double> time_limit_;
 };
 
 /**
@@ -48,7 +74,7 @@ public:
       const SearchBudget& budget,
       const SlotProgressCallback& callback,
       PollingOptions polling = {}
-  )
+  ) noexcept
       : clock_(budget),
         callback_(&callback),
         polling_(polling) {
@@ -59,6 +85,11 @@ public:
   }
 
   SearchRun(const SearchBudget&, const SlotProgressCallback&&, PollingOptions = {}) = delete;
+  ~SearchRun() = default;
+  SearchRun(const SearchRun&) = delete;
+  auto operator=(const SearchRun&) -> SearchRun& = delete;
+  SearchRun(SearchRun&&) = delete;
+  auto operator=(SearchRun&&) -> SearchRun& = delete;
 
   [[nodiscard]] auto best_penalty() const noexcept -> double { return best_penalty_; }
   [[nodiscard]] auto stopped_early() const noexcept -> bool { return stopped_early_; }
@@ -84,8 +115,10 @@ public:
 
   void mark_budget_expired() noexcept { stopped_early_ = true; }
 
-  /** Checks wall-clock budget expiration (throttled unless `force` is true) and marks
-   * `stopped_early`. */
+  /**
+   * Checks wall-clock budget expiration (throttled unless `force` is true)
+   * and marks `stopped_early`.
+   */
   [[nodiscard]] auto check_budget(bool force = false) noexcept -> bool {
     const std::optional<double> limit = clock_.time_limit();
     if (!limit.has_value()) {
@@ -191,7 +224,6 @@ private:
 
   [[nodiscard]] auto time_progress() noexcept -> double {
     if (const std::optional<double> limit = clock_.time_limit(); limit.has_value()) {
-      assert(*limit > 0.0);
       sample_elapsed_seconds(false);
       return std::clamp(last_elapsed_seconds_ / *limit, 0.0, 1.0);
     }
@@ -211,9 +243,9 @@ private:
   PollingOptions polling_;
 
   Schedule best_schedule_;
-  double best_penalty_ = INFINITY;
-  double best_proximity_penalty_ = INFINITY;
-  double best_high_load_penalty_ = INFINITY;
+  double best_penalty_ = INF;
+  double best_proximity_penalty_ = INF;
+  double best_high_load_penalty_ = INF;
   double last_elapsed_seconds_ = 0.0;
   int64_t last_clock_sample_iteration_ = -1;
   Vector<ProgressPoint> history_;

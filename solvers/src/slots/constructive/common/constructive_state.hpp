@@ -23,6 +23,7 @@ namespace cetp::slots {
 class ConstructiveState {
 public:
   explicit ConstructiveState(const evaluation::SlotEvaluator& evaluator);
+  ConstructiveState(const evaluation::SlotEvaluator&&) = delete;
   ~ConstructiveState() = default;
   ConstructiveState(const ConstructiveState&) = delete;
   auto operator=(const ConstructiveState&) -> ConstructiveState& = delete;
@@ -47,20 +48,20 @@ public:
   }
 
   /** Returns the most constrained unscheduled exam or `INVALID_EXAM` for a complete schedule. */
-  [[nodiscard]] auto select_next_exam() const -> ExamId;
+  [[nodiscard]] auto select_next_exam() const noexcept -> ExamId;
 
   void collect_feasible_slots(ExamId exam, Vector<SlotId>& feasible_slots) const;
 
   /** Cached incremental proximity delta plus exact soft high-load penalty delta. */
-  [[nodiscard]] auto delta_penalty(ExamId exam, SlotId slot) const -> double;
+  [[nodiscard]] auto delta_penalty(ExamId exam, SlotId slot) const noexcept -> double;
 
   /** Assigns `exam` to `slot` and updates all constructive caches atomically. */
   void assign(ExamId exam, SlotId slot, double precomputed_delta);
 
 private:
   void record_tight_slot(SlotId slot);
-  [[nodiscard]] auto can_fit_peak_loads(ExamId exam) const -> bool;
-  [[nodiscard]] auto count_feasible_slots_capped(ExamId exam, int max_count) const -> int;
+  [[nodiscard]] auto can_fit_peak_loads(ExamId exam) const noexcept -> bool;
+  [[nodiscard]] auto count_feasible_slots_capped(ExamId exam, int max_count) const noexcept -> int;
 
   SlotState state_;
   const evaluation::SlotEvaluator* evaluator_ = nullptr;

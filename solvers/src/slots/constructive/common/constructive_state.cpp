@@ -1,8 +1,7 @@
-#include "slots/constructive/constructive_state.hpp"
+#include "slots/constructive/common/constructive_state.hpp"
 
 #include <algorithm>
 #include <cassert>
-#include <climits>
 #include <cmath>
 #include <compare>
 #include <cstdint>
@@ -12,6 +11,7 @@
 #include "domain/types.hpp"
 #include "evaluation/slot_evaluator.hpp"
 #include "slots/core/tolerance.hpp"
+#include "utils/limits.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp::slots {
@@ -20,13 +20,29 @@ namespace {
 /** Orders unscheduled exams by remaining feasible slots, conflicts, and enrollment. */
 struct ExamPriority {
   // NOLINTBEGIN(*-non-private-*)
-  int saturation_degree = INT_MIN;
-  int conflict_degree = INT_MIN;
-  int weighted_conflict_degree = INT_MIN;
-  int student_count = INT_MIN;
+  int feasible_slots = I32_MAX;
+  int conflict_degree = I32_MIN;
+  int weighted_conflict_degree = I32_MIN;
+  int student_count = I32_MIN;
   // NOLINTEND(*-non-private-*)
 
-  auto operator<=>(const ExamPriority&) const -> std::strong_ordering = default;
+  [[nodiscard]] auto operator<=>(const ExamPriority& other) const noexcept -> std::strong_ordering {
+    // Fewer feasible slots => higher priority.
+    if (const auto ordering = other.feasible_slots <=> feasible_slots; ordering != 0) {
+      return ordering;
+    }
+    // Larger conflict degree => higher priority.
+    if (const auto ordering = conflict_degree <=> other.conflict_degree; ordering != 0) {
+      return ordering;
+    }
+    // Larger weighted conflict degree => higher priority.
+    if (const auto ordering = weighted_conflict_degree <=> other.weighted_conflict_degree;
+        ordering != 0) {
+      return ordering;
+    }
+    // Larger student count => higher priority.
+    return student_count <=> other.student_count;
+  }
 };
 
 }  // namespace
@@ -64,7 +80,7 @@ void ConstructiveState::record_tight_slot(SlotId slot) {
   }
 }
 
-auto ConstructiveState::can_fit_peak_loads(ExamId exam) const -> bool {
+auto ConstructiveState::can_fit_peak_loads(ExamId exam) const noexcept -> bool {
   return std::ranges::all_of(
       problem().exam_pool_demands[exam], [&](const PoolDemand& demand) -> bool {
         return problem().pool_limits[demand.pool].accepts(
@@ -74,7 +90,8 @@ auto ConstructiveState::can_fit_peak_loads(ExamId exam) const -> bool {
   );
 }
 
-auto ConstructiveState::count_feasible_slots_capped(ExamId exam, int max_count) const -> int {
+auto ConstructiveState::count_feasible_slots_capped(ExamId exam, int max_count) const noexcept
+    -> int {
   const int conflict_free = state_.conflict_free_count(exam);
   if (tight_slots_.empty() || can_fit_peak_loads(exam)) {
     return conflict_free;
@@ -113,13 +130,12 @@ void ConstructiveState::collect_feasible_slots(ExamId exam, Vector<SlotId>& feas
   }
 }
 
-auto ConstructiveState::select_next_exam() const -> ExamId {
+auto ConstructiveState::select_next_exam() const noexcept -> ExamId {
   // Ordering from van Bulck et al., DOI 10.1007/s10951-023-00799-1, tightened with capacity.
   // Forward-checking dead-end short-circuit: if any unscheduled exam has 0 feasible slots,
   // construction cannot succeed from this state so return it immediately.
   const ProblemData& current_problem = problem();
   ExamId best_exam = INVALID_EXAM;
-  int best_feasible = INT_MAX;
   ExamPriority best_key{};
   for (ExamId exam : current_problem.exams()) {
     if (state_.assigned_slot(exam) != UNASSIGNED_SLOT) {
@@ -129,30 +145,29 @@ auto ConstructiveState::select_next_exam() const -> ExamId {
       return exam;
     }
     const int feasibility_cap =
-        best_exam == INVALID_EXAM ? current_problem.num_slots : best_feasible;
+        best_exam == INVALID_EXAM ? current_problem.num_slots : best_key.feasible_slots;
     const int feasible_count = count_feasible_slots_capped(exam, feasibility_cap);
     if (feasible_count == 0) {
       return exam;
     }
-    if (feasible_count > best_feasible) {
+    if (feasible_count > best_key.feasible_slots) {
       continue;
     }
     const ExamPriority key{
-        .saturation_degree = -feasible_count,
+        .feasible_slots = feasible_count,
         .conflict_degree = current_problem.conflicts_csr[exam].size(),
         .weighted_conflict_degree = current_problem.weighted_conflict_degrees[exam],
         .student_count = current_problem.exam_student_counts[exam],
     };
     if (key > best_key) {
       best_exam = exam;
-      best_feasible = feasible_count;
       best_key = key;
     }
   }
   return best_exam;
 }
 
-auto ConstructiveState::delta_penalty(ExamId exam, SlotId slot) const -> double {
+auto ConstructiveState::delta_penalty(ExamId exam, SlotId slot) const noexcept -> double {
   const double delta = proximity_delta_[exam, slot] + state_.delta_high_load_penalty(exam, slot);
   assert(std::abs(delta - state_.delta_penalty(exam, slot)) <= improvement_tolerance(delta));
   return delta;

@@ -4,11 +4,11 @@
 #include <cmath>
 #include <random>
 
-#include "slots/core/neighborhood.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_state.hpp"
+#include "slots/trajectory/common/neighborhood.hpp"
+#include "slots/trajectory/common/single_sample_loop.hpp"
 #include "slots/trajectory/simulated_annealing/params.hpp"
-#include "slots/trajectory/single_sample_loop.hpp"
 #include "utils/random.hpp"
 
 namespace cetp::slots::simulated_annealing {
@@ -16,7 +16,7 @@ namespace {
 
 class SimulatedAnnealingPolicy {
 public:
-  SimulatedAnnealingPolicy(const Params& params, bool has_horizon)
+  SimulatedAnnealingPolicy(const Params& params, bool has_horizon) noexcept
       : minimum_temperature_(params.min_temp()),
         use_horizon_cooling_(!params.cooling_rate().has_value() && has_horizon),
         decay_rate_(params.cooling_rate().value_or(Params::DEFAULT_COOLING_RATE)),
@@ -27,7 +27,8 @@ public:
     }
   }
 
-  [[nodiscard]] auto accept(const AcceptanceStep& step, std::mt19937& random_engine) const -> bool {
+  [[nodiscard]] auto accept(const AcceptanceStep& step, std::mt19937& random_engine) const noexcept
+      -> bool {
     if (step.delta <= 0.0) {
       return true;
     }

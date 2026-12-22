@@ -23,8 +23,8 @@
 #include "rooms/room_allocator.hpp"
 #include "rooms/room_assignment.hpp"
 #include "rooms/room_diagnostics.hpp"
-#include "slots/constructive/aco/ant_colony.hpp"
-#include "slots/constructive/aco/params.hpp"
+#include "slots/aco/ant_colony.hpp"
+#include "slots/aco/params.hpp"
 #include "slots/constructive/dsatur/dsatur.hpp"
 #include "slots/constructive/dsatur/params.hpp"
 #include "slots/core/search_budget.hpp"
@@ -32,6 +32,7 @@
 #include "slots/trajectory/great_deluge/params.hpp"
 #include "slots/trajectory/late_acceptance/params.hpp"
 #include "slots/trajectory/local_search/params.hpp"
+#include "slots/trajectory/params.hpp"
 #include "slots/trajectory/simulated_annealing/params.hpp"
 #include "slots/trajectory/tabu_search/params.hpp"
 #include "slots/trajectory/trajectory_improver.hpp"
@@ -490,7 +491,7 @@ void bind_search_budget(nb::module_& module) {
 }
 
 void bind_construction_params(nb::module_& module) {
-  using Params = slots::ConstructionParams;
+  using Params = slots::dsatur::Params;
   const Params defaults;
   auto bound =
       bind_params_class<Params>(module, "DsaturConstruction", [](const Params& self) -> nb::dict {
@@ -997,8 +998,8 @@ void bind_results(nb::module_& module) {
 }
 
 void bind_solvers(nb::module_& module) {
-  bind_slot_constructor<slots::ConstructionParams>(
-      module, &slots::construct_slots, "construction_params", true
+  bind_slot_constructor<slots::dsatur::Params>(
+      module, &slots::dsatur::solve, "construction_params", true
   );
   bind_slot_constructor<aco::Params>(module, &aco::solve, "ant_colony_params", false);
 

@@ -2,7 +2,7 @@
 
 #include <optional>
 
-#include "slots/core/iteration_trajectory_params.hpp"
+#include "slots/trajectory/common/iteration_trajectory_params.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::simulated_annealing {

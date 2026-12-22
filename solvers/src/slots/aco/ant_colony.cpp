@@ -1,4 +1,4 @@
-#include "slots/constructive/aco/ant_colony.hpp"
+#include "slots/aco/ant_colony.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -12,14 +12,13 @@
 #include "domain/types.hpp"
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
-#include "slots/constructive/aco/params.hpp"
-#include "slots/constructive/constructive_state.hpp"
-#include "slots/core/neighborhood.hpp"
+#include "slots/aco/params.hpp"
+#include "slots/constructive/common/constructive_state.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_result.hpp"
 #include "slots/core/slot_state.hpp"
-#include "slots/trajectory/trajectory_improver.hpp"
+#include "slots/trajectory/trajectory_intensifier.hpp"
 #include "utils/matrix.hpp"
 #include "utils/random.hpp"
 #include "utils/span.hpp"
@@ -86,7 +85,7 @@ public:
       );
     }
     if (params_.has_intensifier()) {
-      sampler_.emplace(problem_);
+      intensifier_.emplace(problem_);
     }
     const int num_ants = params_.num_ants();
     workers_.reserve(num_ants);
@@ -115,7 +114,7 @@ private:
   Matrix<double> pheromone_;
   Matrix<double> alpha_log_pheromone_;
   Vector<AntWorker> workers_;
-  std::optional<NeighborhoodSampler> sampler_;
+  std::optional<TrajectoryIntensifier> intensifier_;
   std::mt19937 intensifier_seed_engine_;
 
   [[nodiscard]] auto intensify_state(SlotState& state, SearchBudget remaining_budget) -> bool {
@@ -124,7 +123,7 @@ private:
     const auto high = uint64_t(intensifier_seed_engine_());
     const auto low = uint64_t(intensifier_seed_engine_());
     const uint64_t seed = (high << UINT32_BIT_WIDTH) | low;
-    return improve_slots_in_place(state, *sampler_, *params_.intensifier(), remaining_budget, seed);
+    return intensifier_->intensify(state, *params_.intensifier(), remaining_budget, seed);
   }
 
   [[nodiscard]] static auto compute_slot_deltas(

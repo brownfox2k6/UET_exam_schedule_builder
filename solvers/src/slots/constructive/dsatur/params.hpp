@@ -5,10 +5,10 @@
 #include "slots/core/search_budget.hpp"
 #include "utils/param_validation.hpp"
 
-namespace cetp::slots {
+namespace cetp::slots::dsatur {
 
 /** Configuration for randomized DSATUR greedy schedule construction. */
-class ConstructionParams {
+class Params {
 public:
   [[nodiscard]] auto candidate_list_size() const noexcept -> int { return candidate_list_size_; }
   [[nodiscard]] auto max_retries() const noexcept -> std::optional<int> { return max_retries_; }
@@ -29,8 +29,7 @@ public:
     );
   }
 
-  friend auto operator==(const ConstructionParams&, const ConstructionParams&) noexcept
-      -> bool = default;
+  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
   // NOLINTBEGIN(*-magic-numbers)
@@ -39,4 +38,4 @@ private:
   // NOLINTEND(*-magic-numbers)
 };
 
-}  // namespace cetp::slots
+}  // namespace cetp::slots::dsatur

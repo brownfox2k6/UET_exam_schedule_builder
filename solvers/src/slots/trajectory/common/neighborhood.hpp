@@ -4,8 +4,8 @@
 #include <random>
 
 #include "domain/problem_data.hpp"
-#include "slots/core/move_probabilities.hpp"
 #include "slots/core/slot_state.hpp"
+#include "slots/trajectory/common/move_probabilities.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp::slots {
@@ -17,6 +17,11 @@ namespace cetp::slots {
 class NeighborhoodSampler {
 public:
   explicit NeighborhoodSampler(const ProblemData& problem);
+  ~NeighborhoodSampler() = default;
+  NeighborhoodSampler(const NeighborhoodSampler&) = delete;
+  auto operator=(const NeighborhoodSampler&) -> NeighborhoodSampler& = delete;
+  NeighborhoodSampler(NeighborhoodSampler&&) noexcept = default;
+  auto operator=(NeighborhoodSampler&&) noexcept -> NeighborhoodSampler& = default;
 
   /** Samples one random feasible neighborhood move according to `probabilities`. */
   [[nodiscard]] auto sample(

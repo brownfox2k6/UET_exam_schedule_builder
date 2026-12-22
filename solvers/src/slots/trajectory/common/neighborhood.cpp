@@ -1,12 +1,12 @@
-#include "slots/core/neighborhood.hpp"
+#include "slots/trajectory/common/neighborhood.hpp"
 
 #include <optional>
 #include <random>
 
 #include "domain/problem_data.hpp"
 #include "domain/types.hpp"
-#include "slots/core/move_probabilities.hpp"
 #include "slots/core/slot_state.hpp"
+#include "slots/trajectory/common/move_probabilities.hpp"
 #include "utils/random.hpp"
 
 namespace cetp::slots {

@@ -4,10 +4,10 @@
 #include <optional>
 #include <random>
 
-#include "slots/core/neighborhood.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_state.hpp"
 #include "slots/core/tolerance.hpp"
+#include "slots/trajectory/common/neighborhood.hpp"
 #include "slots/trajectory/local_search/params.hpp"
 
 namespace cetp::slots::local_search {

@@ -2,18 +2,16 @@
 
 #include <random>
 
-#include "slots/core/neighborhood.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_state.hpp"
+#include "slots/trajectory/common/neighborhood.hpp"
 #include "slots/trajectory/tabu_search/params.hpp"
 
 namespace cetp::slots::tabu_search {
 
-inline constexpr int TABU_CALLBACK_POLL_MASK = 63;
-
 inline constexpr PollingOptions POLLING_OPTIONS{
     .clock_check_mask = 0,
-    .callback_poll_mask = TABU_CALLBACK_POLL_MASK,
+    .callback_poll_mask = 63,
 };
 
 /** Runs candidate-list Tabu Search on `state` until limits or `search_run` budget expire. */

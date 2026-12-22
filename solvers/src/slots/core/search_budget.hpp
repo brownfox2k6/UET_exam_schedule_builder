@@ -1,7 +1,5 @@
 #pragma once
 
-#include <algorithm>
-#include <chrono>
 #include <optional>
 #include <string_view>
 
@@ -43,34 +41,5 @@ inline void validate_stopping_condition(
     );
   }
 }
-
-/** Monotonic wall-clock tracker started when a solver begins execution. */
-class SearchClock {
-public:
-  explicit SearchClock(const SearchBudget& budget = SearchBudget{})
-      : start_(std::chrono::steady_clock::now()),
-        time_limit_(budget.time_limit()) {}
-
-  [[nodiscard]] auto time_limit() const noexcept -> std::optional<double> { return time_limit_; }
-
-  [[nodiscard]] auto elapsed_seconds() const noexcept -> double {
-    const auto now = std::chrono::steady_clock::now();
-    return std::chrono::duration<double>(now - start_).count();
-  }
-
-  [[nodiscard]] auto remaining_seconds() const noexcept -> std::optional<double> {
-    return time_limit_.transform([this](double limit) -> double {
-      return std::max(0.0, limit - elapsed_seconds());
-    });
-  }
-
-  [[nodiscard]] auto is_expired() const noexcept -> bool {
-    return time_limit_.has_value() && elapsed_seconds() >= *time_limit_;
-  }
-
-private:
-  std::chrono::steady_clock::time_point start_;
-  std::optional<double> time_limit_;
-};
 
 }  // namespace cetp::slots

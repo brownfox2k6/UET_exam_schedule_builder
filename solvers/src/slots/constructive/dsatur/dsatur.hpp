@@ -9,16 +9,16 @@
 #include "slots/core/slot_result.hpp"
 #include "utils/random.hpp"
 
-namespace cetp::slots {
+namespace cetp::slots::dsatur {
 
 /** Standalone greedy constructive slot solver for benchmarking and initial solutions. */
-[[nodiscard]] auto construct_slots(
+[[nodiscard]] auto solve(
     const ProblemData& problem,
-    ConstructionParams params,
+    Params params,
     evaluation::Params evaluation_params,
     SearchBudget budget = SearchBudget{},
     uint64_t base_seed = DEFAULT_BASE_SEED,
     const SlotProgressCallback& callback = {}
 ) -> SlotResult;
 
-}  // namespace cetp::slots
+}  // namespace cetp::slots::dsatur

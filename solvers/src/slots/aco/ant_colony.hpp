@@ -4,7 +4,7 @@
 
 #include "domain/problem_data.hpp"
 #include "evaluation/params.hpp"
-#include "slots/constructive/aco/params.hpp"
+#include "slots/aco/params.hpp"
 #include "slots/core/search_budget.hpp"
 #include "slots/core/slot_result.hpp"
 #include "utils/random.hpp"

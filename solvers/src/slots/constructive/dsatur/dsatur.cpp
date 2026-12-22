@@ -9,7 +9,7 @@
 #include "domain/types.hpp"
 #include "evaluation/params.hpp"
 #include "evaluation/slot_evaluator.hpp"
-#include "slots/constructive/constructive_state.hpp"
+#include "slots/constructive/common/constructive_state.hpp"
 #include "slots/constructive/dsatur/params.hpp"
 #include "slots/core/reservoir_selector.hpp"
 #include "slots/core/search_budget.hpp"
@@ -21,7 +21,7 @@
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
 
-namespace cetp::slots {
+namespace cetp::slots::dsatur {
 namespace {
 
 struct ScoredSlot {
@@ -104,9 +104,9 @@ struct ScoredSlot {
 
 }  // namespace
 
-auto construct_slots(
+auto solve(
     const ProblemData& problem,
-    ConstructionParams params,
+    Params params,
     evaluation::Params evaluation_params,
     SearchBudget budget,
     uint64_t base_seed,
@@ -148,4 +148,4 @@ auto construct_slots(
   return run.finalize();
 }
 
-}  // namespace cetp::slots
+}  // namespace cetp::slots::dsatur

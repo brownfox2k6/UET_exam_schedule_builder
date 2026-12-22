@@ -3,8 +3,8 @@
 #include <optional>
 #include <string_view>
 
-#include "slots/core/move_probabilities.hpp"
 #include "slots/core/search_budget.hpp"
+#include "slots/trajectory/common/move_probabilities.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots {

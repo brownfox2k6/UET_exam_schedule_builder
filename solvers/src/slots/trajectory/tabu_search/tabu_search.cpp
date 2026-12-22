@@ -1,17 +1,17 @@
 #include "slots/trajectory/tabu_search/tabu_search.hpp"
 
 #include <algorithm>
-#include <climits>
 #include <cstdint>
 #include <optional>
 #include <random>
 
-#include "slots/core/neighborhood.hpp"
 #include "slots/core/reservoir_selector.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_state.hpp"
 #include "slots/core/tolerance.hpp"
+#include "slots/trajectory/common/neighborhood.hpp"
 #include "slots/trajectory/tabu_search/params.hpp"
+#include "utils/limits.hpp"
 #include "utils/matrix.hpp"
 #include "utils/random.hpp"
 #include "utils/vector.hpp"
@@ -23,8 +23,8 @@ constexpr int MAX_SAMPLE_ATTEMPT_MULTIPLIER = 4;
 constexpr int CANDIDATE_BUDGET_CHECK_MASK = 63;
 
 [[nodiscard]] constexpr auto saturating_multiply(int value, int multiplier) noexcept -> int {
-  const int limit = INT_MAX / multiplier;
-  return value > limit ? INT_MAX : value * multiplier;
+  const int limit = I32_MAX / multiplier;
+  return value > limit ? I32_MAX : value * multiplier;
 }
 
 class StoredCandidate {
@@ -71,7 +71,7 @@ public:
 
   void reset() noexcept {
     candidate_.reset();
-    expiry_ = INT64_MAX;
+    expiry_ = I64_MAX;
   }
 
   [[nodiscard]] auto has_value() const noexcept -> bool { return candidate_.has_value(); }
@@ -95,7 +95,7 @@ public:
 
 private:
   StoredCandidate candidate_;
-  int64_t expiry_ = INT64_MAX;
+  int64_t expiry_ = I64_MAX;
 };
 
 class TabuSolver {
@@ -107,34 +107,34 @@ public:
       std::mt19937& random_engine,
       SearchRun& run
   )
-      : state_(state),
-        sampler_(sampler),
-        params_(params),
-        random_engine_(random_engine),
-        run_(run),
+      : state_(&state),
+        sampler_(&sampler),
+        params_(&params),
+        random_engine_(&random_engine),
+        run_(&run),
         tabu_until_(state.problem().num_exams, state.problem().num_slots, 0),
         best_admissible_(state.problem().num_exams),
         best_fallback_(state.problem().num_exams) {}
 
   void run() {
-    const int64_t max_iterations = resolve_optional_limit(params_.num_iterations());
+    const int64_t max_iterations = resolve_optional_limit(params_->num_iterations());
     for (int64_t iteration = 1; iteration <= max_iterations; ++iteration) {
-      if (run_.check_budget()) {
+      if (run_->check_budget()) {
         break;
       }
       select_best_candidate(iteration);
-      if (run_.stopped_early()) {
+      if (run_->stopped_early()) {
         break;
       }
       const bool improved = commit_selection(iteration);
-      if (!run_.step_iteration(improved)) {
+      if (!run_->step_iteration(improved)) {
         break;
       }
     }
   }
 
 private:
-  [[nodiscard]] auto move_tabu_expiry(const NeighborhoodMove& move) const -> int64_t {
+  [[nodiscard]] auto move_tabu_expiry(const NeighborhoodMove& move) const noexcept -> int64_t {
     int64_t max_expiry = 0;
     for (const ExamTransition& transition : move.transitions) {
       max_expiry = std::max(max_expiry, tabu_until_[transition.exam, transition.new_slot]);
@@ -142,9 +142,11 @@ private:
     return max_expiry;
   }
 
-  [[nodiscard]] auto meets_aspiration(const NeighborhoodMove& move, double best_penalty) const
-      -> bool {
-    return (state_.penalty() + move.delta) < (best_penalty - improvement_tolerance(best_penalty));
+  [[nodiscard]] auto meets_aspiration(
+      const NeighborhoodMove& move,
+      double best_penalty
+  ) const noexcept -> bool {
+    return (state_->penalty() + move.delta) < (best_penalty - improvement_tolerance(best_penalty));
   }
 
   void evaluate_candidate(
@@ -153,30 +155,30 @@ private:
       double best_penalty
   ) {
     const int64_t expiry = move_tabu_expiry(candidate);
-    const double tolerance = improvement_tolerance(state_.penalty());
+    const double tolerance = improvement_tolerance(state_->penalty());
     if (expiry < iteration || meets_aspiration(candidate, best_penalty)) {
-      best_admissible_.consider(candidate, tolerance, random_engine_);
+      best_admissible_.consider(candidate, tolerance, *random_engine_);
       return;
     }
     if (best_admissible_.has_value()) {
       return;
     }
-    best_fallback_.consider(candidate, expiry, tolerance, random_engine_);
+    best_fallback_.consider(candidate, expiry, tolerance, *random_engine_);
   }
 
   void select_best_candidate(int64_t iteration) {
     best_admissible_.reset();
     best_fallback_.reset();
-    const double best_penalty = run_.best_penalty();
-    const int target_candidates = params_.candidate_list_size();
+    const double best_penalty = run_->best_penalty();
+    const int target_candidates = params_->candidate_list_size();
     const int max_attempts = saturating_multiply(target_candidates, MAX_SAMPLE_ATTEMPT_MULTIPLIER);
     int feasible_found = 0;
     for (int attempt = 0; attempt < max_attempts && feasible_found < target_candidates; ++attempt) {
-      if (attempt > 0 && (attempt & CANDIDATE_BUDGET_CHECK_MASK) == 0 && run_.check_budget(true)) {
+      if (attempt > 0 && (attempt & CANDIDATE_BUDGET_CHECK_MASK) == 0 && run_->check_budget(true)) {
         return;
       }
       const std::optional<NeighborhoodMove> candidate =
-          sampler_.sample(state_, params_.move_probabilities(), random_engine_);
+          sampler_->sample(*state_, params_->move_probabilities(), *random_engine_);
       if (candidate.has_value()) {
         ++feasible_found;
         evaluate_candidate(*candidate, iteration, best_penalty);
@@ -194,23 +196,21 @@ private:
       return false;
     }
     const int tenure =
-        random_int_inclusive(random_engine_, params_.min_tenure(), params_.max_tenure());
+        random_int_inclusive(*random_engine_, params_->min_tenure(), params_->max_tenure());
     const int64_t tabu_expiry = iteration + int64_t(tenure);
     for (const ExamTransition& transition : chosen->transitions) {
       int64_t& slot_expiry = tabu_until_[transition.exam, transition.old_slot];
       slot_expiry = std::max(slot_expiry, tabu_expiry);
     }
-    state_.apply(*chosen);
-    return run_.record_candidate(state_);
+    state_->apply(*chosen);
+    return run_->record_candidate(*state_);
   }
 
-  // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
-  SlotState& state_;
-  NeighborhoodSampler& sampler_;
-  const Params& params_;
-  std::mt19937& random_engine_;
-  SearchRun& run_;
-  // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+  SlotState* state_ = nullptr;
+  NeighborhoodSampler* sampler_ = nullptr;
+  const Params* params_ = nullptr;
+  std::mt19937* random_engine_ = nullptr;
+  SearchRun* run_ = nullptr;
 
   Matrix<int64_t> tabu_until_;
   StoredCandidate best_admissible_;

@@ -3,7 +3,7 @@
 #include <optional>
 
 #include "slots/core/search_budget.hpp"
-#include "slots/trajectory/trajectory_improver.hpp"
+#include "slots/trajectory/params.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::aco {

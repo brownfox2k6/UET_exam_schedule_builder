@@ -7,10 +7,10 @@
 #include <type_traits>
 #include <utility>
 
-#include "slots/core/move_probabilities.hpp"
-#include "slots/core/neighborhood.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_state.hpp"
+#include "slots/trajectory/common/move_probabilities.hpp"
+#include "slots/trajectory/common/neighborhood.hpp"
 
 namespace cetp::slots {
 

@@ -3,12 +3,12 @@
 #include <algorithm>
 #include <random>
 
-#include "slots/core/neighborhood.hpp"
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_state.hpp"
 #include "slots/core/tolerance.hpp"
+#include "slots/trajectory/common/neighborhood.hpp"
+#include "slots/trajectory/common/single_sample_loop.hpp"
 #include "slots/trajectory/late_acceptance/params.hpp"
-#include "slots/trajectory/single_sample_loop.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp::slots::late_acceptance {
