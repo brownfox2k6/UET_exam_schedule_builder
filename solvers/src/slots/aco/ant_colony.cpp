@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <random>
+#include <tuple>
 #include <utility>
 
 #include "domain/problem_data.hpp"
@@ -212,19 +213,9 @@ public:
   }
 
 private:
-  const ProblemData* problem_ = nullptr;
-  Params params_;
-  Matrix<double> pheromone_;
-  Matrix<double> alpha_log_pheromone_;
-  Vector<AntWorker> workers_;
-  std::optional<TrajectoryIntensifier> intensifier_;
-  std::mt19937 intensifier_seed_engine_;
-
   [[nodiscard]] auto intensify_state(SlotState& state, SearchBudget remaining_budget) -> bool {
     assert(params_.has_intensifier());
-    const auto high = uint64_t(intensifier_seed_engine_());
-    const auto low = uint64_t(intensifier_seed_engine_());
-    const uint64_t seed = (high << 32) | low;
+    const uint64_t seed = random_uint64(intensifier_seed_engine_);
     return intensifier_->intensify(state, *params_.intensifier(), remaining_budget, seed);
   }
 
@@ -294,12 +285,20 @@ private:
     });
     if (run.stopped_early()) {
       if (improved) {
-        (void)run.step_iteration(true);
+        std::ignore = run.step_iteration(true);
       }
       return false;
     }
     return run.step_iteration(improved);
   }
+
+  const ProblemData* problem_ = nullptr;
+  Params params_;
+  Matrix<double> pheromone_;
+  Matrix<double> alpha_log_pheromone_;
+  Vector<AntWorker> workers_;
+  std::optional<TrajectoryIntensifier> intensifier_;
+  std::mt19937 intensifier_seed_engine_;
 };
 
 }  // namespace

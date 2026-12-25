@@ -11,7 +11,6 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#include <version>
 
 namespace cetp {
 
@@ -22,8 +21,6 @@ namespace cetp {
  * to unchecked operations are in range (verified with `assert` in Debug builds). `at()` retains
  * `std::vector::at()`'s `std::out_of_range` checking.
  * Iterators and their difference types remain those of `std::vector`.
- * Range-container APIs are exposed when the STL supports them
- * (`__cpp_lib_containers_ranges >= 202202L`).
  */
 template <typename T, typename Allocator = std::allocator<T>>
 class Vector {
@@ -71,7 +68,6 @@ public:
   )
       : data_(values, allocator) {}
 
-#if defined(__cpp_lib_containers_ranges) && __cpp_lib_containers_ranges >= 202202L
   template <std::ranges::input_range Range>
     requires std::convertible_to<std::ranges::range_reference_t<Range>, T>
   constexpr Vector(
@@ -80,7 +76,6 @@ public:
       const allocator_type& allocator = allocator_type()
   )
       : data_(from_range, std::forward<Range>(values), allocator) {}
-#endif
 
   constexpr Vector(const Vector&) = default;
   constexpr Vector(Vector&&) = default;
@@ -107,27 +102,26 @@ public:
     return *this;
   }
 
-  constexpr auto assign(size_type count, const T& value) -> void {
+  constexpr void assign(size_type count, const T& value) {
     data_.assign(to_storage_size(count), value);
   }
 
   template <std::input_iterator InputIterator>
-  constexpr auto assign(InputIterator first, InputIterator last) -> void {
+  constexpr void assign(InputIterator first, InputIterator last) {
     data_.assign(first, last);
   }
 
-  constexpr auto assign(std::initializer_list<T> values) -> void { data_.assign(values); }
+  constexpr void assign(std::initializer_list<T> values) { data_.assign(values); }
 
-#if defined(__cpp_lib_containers_ranges) && __cpp_lib_containers_ranges >= 202202L
   template <std::ranges::input_range Range>
     requires std::convertible_to<std::ranges::range_reference_t<Range>, T>
-  constexpr auto assign_range(Range&& values) -> void {
+  constexpr void assign_range(Range&& values) {
     data_.assign_range(std::forward<Range>(values));
   }
 
   template <std::ranges::input_range Range>
     requires std::convertible_to<std::ranges::range_reference_t<Range>, T>
-  constexpr auto append_range(Range&& values) -> void {
+  constexpr void append_range(Range&& values) {
     data_.append_range(std::forward<Range>(values));
   }
 
@@ -136,7 +130,6 @@ public:
   constexpr auto insert_range(const_iterator position, Range&& values) -> iterator {
     return data_.insert_range(position, std::forward<Range>(values));
   }
-#endif
 
   [[nodiscard]] constexpr auto get_allocator() const noexcept -> allocator_type {
     return data_.get_allocator();
@@ -158,9 +151,9 @@ public:
 
   [[nodiscard]] constexpr auto empty() const noexcept -> bool { return data_.empty(); }
 
-  constexpr auto reserve(size_type count) -> void { data_.reserve(to_storage_size(count)); }
+  constexpr void reserve(size_type count) { data_.reserve(to_storage_size(count)); }
 
-  constexpr auto shrink_to_fit() -> void { data_.shrink_to_fit(); }
+  constexpr void shrink_to_fit() { data_.shrink_to_fit(); }
 
   [[nodiscard]] constexpr auto operator[](size_type index) noexcept -> reference {
     assert(index >= 0 && index < size());
@@ -236,7 +229,7 @@ public:
     return data_.crend();
   }
 
-  constexpr auto clear() noexcept -> void { data_.clear(); }
+  constexpr void clear() noexcept { data_.clear(); }
 
   constexpr auto insert(const_iterator position, const T& value) -> iterator {
     return data_.insert(position, value);
@@ -271,30 +264,30 @@ public:
     return data_.erase(first, last);
   }
 
-  constexpr auto push_back(const T& value) -> void { data_.push_back(value); }
-  constexpr auto push_back(T&& value) -> void { data_.push_back(std::move(value)); }
+  constexpr void push_back(const T& value) { data_.push_back(value); }
+  constexpr void push_back(T&& value) { data_.push_back(std::move(value)); }
 
   template <typename... Args>
   constexpr auto emplace_back(Args&&... args) -> reference {
     return data_.emplace_back(std::forward<Args>(args)...);
   }
 
-  constexpr auto pop_back() noexcept -> void {
+  constexpr void pop_back() {
     assert(!empty());
     data_.pop_back();
   }
 
-  constexpr auto resize(size_type count) -> void { data_.resize(to_storage_size(count)); }
+  constexpr void resize(size_type count) { data_.resize(to_storage_size(count)); }
 
-  constexpr auto resize(size_type count, const T& value) -> void {
+  constexpr void resize(size_type count, const T& value) {
     data_.resize(to_storage_size(count), value);
   }
 
-  constexpr auto swap(Vector& other) noexcept(noexcept(data_.swap(other.data_))) -> void {
+  constexpr void swap(Vector& other) noexcept(noexcept(data_.swap(other.data_))) {
     data_.swap(other.data_);
   }
 
-  constexpr auto flip() noexcept -> void
+  constexpr void flip() noexcept
     requires std::same_as<T, bool>
   {
     data_.flip();
@@ -329,18 +322,16 @@ template <
     typename Allocator = std::allocator<T>>
 Vector(InputIterator, InputIterator, Allocator = Allocator()) -> Vector<T, Allocator>;
 
-#if defined(__cpp_lib_containers_ranges) && __cpp_lib_containers_ranges >= 202202L
 template <
     std::ranges::input_range Range,
     typename Allocator = std::allocator<std::ranges::range_value_t<Range>>>
 Vector(std::from_range_t from_range, Range&& values, Allocator allocator = Allocator())
     -> Vector<std::ranges::range_value_t<Range>, Allocator>;
-#endif
 
 template <typename T, typename Allocator>
-constexpr auto swap(Vector<T, Allocator>& left, Vector<T, Allocator>& right) noexcept(
+constexpr void swap(Vector<T, Allocator>& left, Vector<T, Allocator>& right) noexcept(
     noexcept(left.swap(right))
-) -> void {
+) {
   left.swap(right);
 }
 

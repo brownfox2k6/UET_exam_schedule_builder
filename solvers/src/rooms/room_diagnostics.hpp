@@ -23,7 +23,7 @@ struct RoomAssignmentDiagnostics {
   int room_count_violations = 0;
   // NOLINTEND(*-non-private-*)
 
-  [[nodiscard]] auto stage_2_feasible() const noexcept -> bool {
+  [[nodiscard]] constexpr auto stage_2_feasible() const noexcept -> bool {
     return shared_room_conflicts == 0 && unassigned_sections == 0 && duplicate_room_assignments == 0
            && infeasible_room_assignments == 0 && multi_campus_sections == 0
            && capacity_violations == 0 && room_count_violations == 0;

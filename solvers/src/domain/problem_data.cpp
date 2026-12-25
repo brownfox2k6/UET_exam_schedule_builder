@@ -38,7 +38,7 @@ auto validate_input(const Vector<Exam>& exams, const Vector<Room>& rooms)
   }
 
   std::unordered_map<std::string_view, RoomId> room_ids;
-  room_ids.reserve(size_t(rooms.size()));
+  room_ids.reserve(std::size_t(rooms.size()));
   for (RoomId room_id = 0; room_id < rooms.size(); ++room_id) {
     const std::string_view code = rooms[room_id].code();
     if (!room_ids.emplace(code, room_id).second) {
@@ -47,7 +47,7 @@ auto validate_input(const Vector<Exam>& exams, const Vector<Room>& rooms)
   }
 
   std::unordered_set<std::string_view> unique_exams;
-  unique_exams.reserve(size_t(exams.size()));
+  unique_exams.reserve(std::size_t(exams.size()));
   for (const Exam& exam : exams) {
     if (!unique_exams.emplace(exam.code()).second) {
       throw invalid_argument("Duplicate exam code '{}'", exam.code());
@@ -128,7 +128,7 @@ auto populate_sections(ProblemData& data, const Vector<Exam>& exams) -> JaggedAr
       data.section_to_exam.push_back(exam_index);
       data.section_codes.emplace_back(section.code());
       data.section_student_counts.push_back(section.students().size());
-      data.section_single_room.push_back(section.single_room());
+      data.section_single_room.push_back(uint8_t(section.single_room()));
       for (std::string_view student : section.students()) {
         section_students.append(find_sorted_index(data.student_codes, student));
       }
@@ -279,7 +279,7 @@ auto prune_and_bound_section_rooms(
   assert(!scratch.section_rooms.empty());
   scratch.pruned_rooms.clear();
 
-  if (data.section_single_room[section]) {
+  if (data.section_single_room[section] != 0) {
     return bound_single_room_section(data, scratch);
   }
 

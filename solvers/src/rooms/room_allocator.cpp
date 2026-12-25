@@ -19,10 +19,13 @@
 #include "domain/types.hpp"
 #include "rooms/params.hpp"
 #include "rooms/room_assignment.hpp"
-#include "rooms/room_diagnostics.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
+
+#ifndef NDEBUG
+#include "rooms/room_diagnostics.hpp"
+#endif
 
 namespace cetp::rooms {
 namespace {
@@ -193,7 +196,7 @@ private:
     //   single-room sections; reported `unused_capacity` excludes them to match room diagnostics.
     // - Seated sections enforce `section_rooms >= min_rooms` and `section_capacity >= students`.
     model_.AddExactlyOne(section_campus_variables_.std_vector());
-    if (problem_->section_single_room[section]) {
+    if (problem_->section_single_room[section] != 0) {
       model_.AddEquality(section_rooms, 1);
     } else {
       model_.AddGreaterOrEqual(section_rooms, problem_->section_min_rooms[section]);
@@ -245,17 +248,17 @@ private:
     std::ranges::stable_sort(room_uses_, {}, &RoomUse::room);
 
     int64_t max_slot_capacity = 0;
-    Vector<sat::BoolVar> room_group;
+    Vector<sat::BoolVar> room_choice_variables;
     for (int begin = 0; begin < room_uses_.size();) {
       const RoomId room = room_uses_[begin].room;
-      room_group.clear();
+      room_choice_variables.clear();
       int end = begin;
       while (end < room_uses_.size() && room_uses_[end].room == room) {
-        room_group.push_back(room_uses_[end].choice);
+        room_choice_variables.push_back(room_uses_[end].choice);
         ++end;
       }
-      if (room_group.size() > 1) {
-        model_.AddAtMostOne(room_group.std_vector());
+      if (room_choice_variables.size() > 1) {
+        model_.AddAtMostOne(room_choice_variables.std_vector());
       }
       max_slot_capacity += problem_->room_capacities[room];
       begin = end;
@@ -296,7 +299,7 @@ private:
     for (ExamId exam : slot_exams_) {
       int exam_distinct_campuses = 0;
       for (SectionId section : problem_->sections_of_exam(exam)) {
-        const bool single_room = problem_->section_single_room[section];
+        const bool single_room = problem_->section_single_room[section] != 0;
         if (!single_room) {
           solution.unused_capacity -= int64_t(problem_->section_student_counts[section]);
         }

@@ -187,22 +187,19 @@ private:
   }
 
   [[nodiscard]] auto commit_selection(int64_t iteration) -> bool {
-    std::optional<NeighborhoodMove> chosen;
-    if (best_admissible_.has_value()) {
-      chosen = std::optional(best_admissible_.move());
-    } else if (best_fallback_.has_value()) {
-      chosen = std::optional(best_fallback_.move());
-    } else {
+    if (!best_admissible_.has_value() && !best_fallback_.has_value()) {
       return false;
     }
+    const NeighborhoodMove chosen =
+        best_admissible_.has_value() ? best_admissible_.move() : best_fallback_.move();
     const int tenure =
         random_int_inclusive(*random_engine_, params_->min_tenure(), params_->max_tenure());
     const int64_t tabu_expiry = iteration + int64_t(tenure);
-    for (const ExamTransition& transition : chosen->transitions) {
+    for (const ExamTransition& transition : chosen.transitions) {
       int64_t& slot_expiry = tabu_until_[transition.exam, transition.old_slot];
       slot_expiry = std::max(slot_expiry, tabu_expiry);
     }
-    state_->apply(*chosen);
+    state_->apply(chosen);
     return run_->record_candidate(*state_);
   }
 

@@ -45,6 +45,13 @@ inline constexpr uint64_t DEFAULT_BASE_SEED = 42;
   return std::uniform_int_distribution<int>(min_value, max_value)(engine);
 }
 
+/** Combines two 32-bit MT19937 draws into a full 64-bit unsigned value (e.g. a sub-stream seed). */
+[[nodiscard]] inline auto random_uint64(std::mt19937& engine) noexcept -> uint64_t {
+  const auto high = uint64_t(engine());
+  const auto low = uint64_t(engine());
+  return (high << 32) | low;  // NOLINT(*-magic-numbers)
+}
+
 /** Returns a uniform random double in the half-open interval [min_value, max_value). */
 [[nodiscard]] inline auto random_double(
     std::mt19937& engine,

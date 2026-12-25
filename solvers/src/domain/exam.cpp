@@ -13,6 +13,12 @@
 namespace cetp {
 namespace {
 
+struct StudentSection {
+  std::string_view student;
+  std::string_view section;
+  friend auto operator<=>(const StudentSection&, const StudentSection&) = default;
+};
+
 void sort_and_validate_unique_strings(
     std::string_view section_code,
     Vector<std::string>& values,
@@ -47,11 +53,6 @@ auto sort_and_validate_sections(std::string_view exam_code, Vector<ExamSection>&
   for (const ExamSection& section : sections) {
     student_count += section.students().size();
   }
-  struct StudentSection {
-    std::string_view student;  // NOLINT(*-non-private-*)
-    std::string_view section;  // NOLINT(*-non-private-*)
-    auto operator<=>(const StudentSection&) const = default;
-  };
   Vector<StudentSection> student_sections;
   student_sections.reserve(student_count);
   for (const ExamSection& section : sections) {

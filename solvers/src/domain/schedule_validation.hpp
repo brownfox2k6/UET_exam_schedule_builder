@@ -26,8 +26,7 @@ void validate_slot_conflicts(const ProblemData& problem, ScheduleView schedule);
  * Checks a complete schedule against all Stage-1 feasibility rules and returns its computed
  * per-slot room-pool load matrix.
  */
-[[nodiscard]] auto validate_schedule(const ProblemData& problem, ScheduleView schedule)
-    -> Matrix<SlotLoad>;
+auto validate_schedule(const ProblemData& problem, ScheduleView schedule) -> Matrix<SlotLoad>;
 
 /**
  * Evaluates all Stage-1 feasibility rules without throwing on domain violations, returning counts

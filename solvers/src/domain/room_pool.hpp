@@ -33,14 +33,16 @@ struct SlotLoad {
     return {.students = -load.students, .min_rooms = -load.min_rooms};
   }
 
-  [[nodiscard]] friend constexpr auto operator+(SlotLoad lhs, SlotLoad rhs) noexcept -> SlotLoad {
-    lhs += rhs;
-    return lhs;
+  [[nodiscard]] friend constexpr auto operator+(SlotLoad left, SlotLoad right) noexcept
+      -> SlotLoad {
+    left += right;
+    return left;
   }
 
-  [[nodiscard]] friend constexpr auto operator-(SlotLoad lhs, SlotLoad rhs) noexcept -> SlotLoad {
-    lhs -= rhs;
-    return lhs;
+  [[nodiscard]] friend constexpr auto operator-(SlotLoad left, SlotLoad right) noexcept
+      -> SlotLoad {
+    left -= right;
+    return left;
   }
 
   friend constexpr auto operator==(SlotLoad, SlotLoad) noexcept -> bool = default;

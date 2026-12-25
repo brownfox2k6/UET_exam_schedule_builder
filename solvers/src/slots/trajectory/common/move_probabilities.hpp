@@ -108,6 +108,11 @@ protected:
   ) noexcept
       : move_probabilities_(move_probabilities),
         owner_label_(owner_label) {}
+  constexpr TrajectoryMoveParams(const TrajectoryMoveParams&) noexcept = default;
+  constexpr auto operator=(const TrajectoryMoveParams&) noexcept -> TrajectoryMoveParams& = default;
+  constexpr TrajectoryMoveParams(TrajectoryMoveParams&&) noexcept = default;
+  constexpr auto operator=(TrajectoryMoveParams&&) noexcept -> TrajectoryMoveParams& = default;
+  ~TrajectoryMoveParams() = default;
 
 private:
   MoveProbabilities move_probabilities_;

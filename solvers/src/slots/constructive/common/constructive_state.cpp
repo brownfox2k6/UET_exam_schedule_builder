@@ -19,29 +19,30 @@ namespace {
 
 /** Orders unscheduled exams by remaining feasible slots, conflicts, and enrollment. */
 struct ExamPriority {
-  // NOLINTBEGIN(*-non-private-*)
   int feasible_slots = I32_MAX;
   int conflict_degree = I32_MIN;
   int weighted_conflict_degree = I32_MIN;
   int student_count = I32_MIN;
-  // NOLINTEND(*-non-private-*)
 
-  [[nodiscard]] auto operator<=>(const ExamPriority& other) const noexcept -> std::strong_ordering {
+  [[nodiscard]] friend constexpr auto operator<=>(
+      const ExamPriority& left,
+      const ExamPriority& right
+  ) noexcept -> std::strong_ordering {
     // Fewer feasible slots => higher priority.
-    if (const auto ordering = other.feasible_slots <=> feasible_slots; ordering != 0) {
+    if (const auto ordering = right.feasible_slots <=> left.feasible_slots; ordering != 0) {
       return ordering;
     }
     // Larger conflict degree => higher priority.
-    if (const auto ordering = conflict_degree <=> other.conflict_degree; ordering != 0) {
+    if (const auto ordering = left.conflict_degree <=> right.conflict_degree; ordering != 0) {
       return ordering;
     }
     // Larger weighted conflict degree => higher priority.
-    if (const auto ordering = weighted_conflict_degree <=> other.weighted_conflict_degree;
+    if (const auto ordering = left.weighted_conflict_degree <=> right.weighted_conflict_degree;
         ordering != 0) {
       return ordering;
     }
     // Larger student count => higher priority.
-    return student_count <=> other.student_count;
+    return left.student_count <=> right.student_count;
   }
 };
 

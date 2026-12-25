@@ -1,8 +1,8 @@
 #include "slots/trajectory/trajectory_improver.hpp"
 
+#include <concepts>
 #include <cstdint>
 #include <random>
-#include <type_traits>
 #include <variant>
 
 #include "domain/problem_data.hpp"
@@ -48,15 +48,15 @@ auto run_typed_trajectory(
     run_function(state, sampler, params, random_engine, search_run);
     return on_finish(search_run);
   };
-  if constexpr (std::is_same_v<ParamsType, local_search::Params>) {
+  if constexpr (std::same_as<ParamsType, local_search::Params>) {
     return execute(local_search::run, local_search::POLLING_OPTIONS);
-  } else if constexpr (std::is_same_v<ParamsType, tabu_search::Params>) {
+  } else if constexpr (std::same_as<ParamsType, tabu_search::Params>) {
     return execute(tabu_search::run, tabu_search::POLLING_OPTIONS);
-  } else if constexpr (std::is_same_v<ParamsType, simulated_annealing::Params>) {
+  } else if constexpr (std::same_as<ParamsType, simulated_annealing::Params>) {
     return execute(simulated_annealing::run, simulated_annealing::POLLING_OPTIONS);
-  } else if constexpr (std::is_same_v<ParamsType, late_acceptance::Params>) {
+  } else if constexpr (std::same_as<ParamsType, late_acceptance::Params>) {
     return execute(late_acceptance::run, late_acceptance::POLLING_OPTIONS);
-  } else if constexpr (std::is_same_v<ParamsType, great_deluge::Params>) {
+  } else if constexpr (std::same_as<ParamsType, great_deluge::Params>) {
     return execute(great_deluge::run, great_deluge::POLLING_OPTIONS);
   } else {
     static_assert(false, "Unhandled TrajectoryParams alternative");
@@ -96,7 +96,7 @@ auto improve_slots(
     const SlotProgressCallback& callback
 ) -> SlotResult {
   validate_stopping(params, budget, bool(callback));
-  (void)validate_schedule(problem, schedule);
+  validate_schedule(problem, schedule);
 
   const evaluation::SlotEvaluator evaluator(problem, evaluation_params);
   SlotState state(evaluator);

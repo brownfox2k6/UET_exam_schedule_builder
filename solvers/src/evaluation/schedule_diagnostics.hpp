@@ -25,7 +25,8 @@ struct ScheduleDiagnostics {
     return student_conflicts == 0 && pool_violations == 0 && infeasible_slot_assignments == 0;
   }
 
-  auto operator==(const ScheduleDiagnostics&) const noexcept -> bool = default;
+  friend auto operator==(const ScheduleDiagnostics&, const ScheduleDiagnostics&) noexcept
+      -> bool = default;
 };
 
 /**

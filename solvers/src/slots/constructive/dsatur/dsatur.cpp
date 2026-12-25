@@ -49,7 +49,7 @@ struct ScoredSlot {
   return best;
 }
 
-[[nodiscard]] auto choose_rcl_slot(
+[[nodiscard]] auto choose_candidate_list_slot(
     const ConstructiveState& state,
     ExamId exam,
     Span<const SlotId> feasible_slots,
@@ -94,7 +94,7 @@ struct ScoredSlot {
     const ScoredSlot chosen =
         candidate_list_size == 1
             ? choose_greedy_slot(state, exam, feasible_slots, random_engine)
-            : choose_rcl_slot(
+            : choose_candidate_list_slot(
                   state, exam, feasible_slots, candidate_list_size, random_engine, scored_slots
               );
     state.assign(exam, chosen.slot, chosen.delta);

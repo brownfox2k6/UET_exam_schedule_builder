@@ -9,6 +9,16 @@
 
 namespace cetp {
 
+template <typename T>
+class Span;
+
+namespace detail {
+template <typename T>
+inline constexpr bool IS_SPAN = false;
+template <typename T>
+inline constexpr bool IS_SPAN<Span<T>> = true;
+}  // namespace detail
+
 /**
  * Non-owning contiguous view with `int` (`size_type`) sizes, counts, and indices. Targets C++23.
  *
@@ -40,7 +50,9 @@ public:
   }
 
   template <std::contiguous_iterator Iterator, std::sized_sentinel_for<Iterator> Sentinel>
-    requires std::convertible_to<std::iter_reference_t<Iterator>, reference>
+    requires std::is_convertible_v<
+                 std::remove_reference_t<std::iter_reference_t<Iterator>> (*)[],
+                 element_type (*)[]>
   constexpr Span(Iterator first, Sentinel last)
       : data_(std::to_address(first)),
         size_(size_type(last - first)) {
@@ -48,8 +60,11 @@ public:
   }
 
   template <std::ranges::contiguous_range Range>
-    requires std::ranges::sized_range<Range>
-                 && std::convertible_to<std::ranges::range_reference_t<Range>, reference>
+    requires std::ranges::sized_range<Range> && (!detail::IS_SPAN<std::remove_cvref_t<Range>>)
+                 && (std::ranges::borrowed_range<Range> || std::is_const_v<element_type>)
+                 && std::is_convertible_v<
+                     std::remove_reference_t<std::ranges::range_reference_t<Range>> (*)[],
+                     element_type (*)[]>
   constexpr Span(Range&& range)
       : data_(std::ranges::data(std::forward<Range>(range))),
         size_(size_type(std::ranges::size(std::forward<Range>(range)))) {}

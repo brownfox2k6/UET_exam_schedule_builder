@@ -50,6 +50,13 @@ protected:
       : TrajectoryMoveParams(owner_label, move_probabilities),
         num_iterations_label_(num_iterations_label),
         num_iterations_(default_num_iterations) {}
+  constexpr IterationTrajectoryParams(const IterationTrajectoryParams&) noexcept = default;
+  constexpr auto operator=(const IterationTrajectoryParams&) noexcept
+      -> IterationTrajectoryParams& = default;
+  constexpr IterationTrajectoryParams(IterationTrajectoryParams&&) noexcept = default;
+  constexpr auto operator=(IterationTrajectoryParams&&) noexcept
+      -> IterationTrajectoryParams& = default;
+  ~IterationTrajectoryParams() = default;
 
 private:
   std::string_view num_iterations_label_;

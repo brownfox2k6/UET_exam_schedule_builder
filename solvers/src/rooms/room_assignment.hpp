@@ -25,8 +25,8 @@ struct RoomAssignment {
   // NOLINTBEGIN(*-non-private-*)
   RoomAssignmentStatus status = RoomAssignmentStatus::UNKNOWN;
   JaggedArray<RoomId> rooms_by_section{};  // NOLINT(readability-redundant-member-init)
-  int64_t extra_campuses{};
-  int64_t unused_capacity{};
+  int64_t extra_campuses = 0;
+  int64_t unused_capacity = 0;
   double elapsed_seconds = 0.0;
   int non_empty_slot_count = 0;
   int optimal_slot_count = 0;

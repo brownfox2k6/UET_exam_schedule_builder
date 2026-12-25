@@ -92,7 +92,7 @@ private:
       Span<const RoomId> assigned_rooms,
       int& exam_distinct_campuses
   ) {
-    const bool single_room = problem_->section_single_room[context.section];
+    const bool single_room = problem_->section_single_room[context.section] != 0;
     if (!single_room) {
       seated_students_ += int64_t(problem_->section_student_counts[context.section]);
     }

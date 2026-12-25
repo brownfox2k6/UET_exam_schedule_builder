@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cassert>
 
 #include "utils/matrix.hpp"
@@ -31,12 +32,10 @@ public:
   explicit CsrMatrix(const Matrix<T>& matrix, T zero_value = T()) {
     offsets_.assign(matrix.num_rows() + 1, 0);
     const Vector<T>& matrix_data = matrix.data();
-    int non_zero_count = 0;
-    for (const T& value : matrix_data) {
-      if (value != zero_value) {
-        ++non_zero_count;
-      }
-    }
+    const auto non_zero_count =
+        int(std::ranges::count_if(matrix_data, [&zero_value](const T& value) -> bool {
+          return value != zero_value;
+        }));
     indices_.reserve(non_zero_count);
     values_.reserve(non_zero_count);
     int flat_index = 0;

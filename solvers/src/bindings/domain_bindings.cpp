@@ -82,7 +82,7 @@ void bind_domain(nb::module_& module) {
   module.def(
       "validate_schedule",
       [](const ProblemData& problem_data, const Schedule& schedule) -> void {
-        (void)validate_schedule(problem_data, schedule);
+        validate_schedule(problem_data, schedule);
       },
       "problem"_a,
       "schedule"_a,

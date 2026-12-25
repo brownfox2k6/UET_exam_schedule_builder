@@ -4,6 +4,8 @@ project(cetp_solvers CXX)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Python 3.11 REQUIRED COMPONENTS Interpreter Development.Module)
 
@@ -118,7 +120,9 @@ else()
     -Wconversion
     -Wsign-conversion
     -Wshadow
+    -Wold-style-cast
     -Wnon-virtual-dtor
+    -Wuninitialized
     -Wunused
   )
 endif()
