@@ -12,9 +12,10 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  python-lint:
-    name: Python Lint & Typecheck
+  lint:
+    name: Lint & Format
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Check out repository
@@ -24,11 +25,18 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: pyproject.toml
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
 
       - name: Install Python lint and typecheck tools
-        run: python -m pip install --group dev
+        shell: bash
+        run: |
+          python_exe="$(python -c 'import sys; sys.stdout.write(sys.executable)')"
+          uv pip install --python "$python_exe" --group dev
 
       - name: Check Python format and lint
         run: |
@@ -39,28 +47,35 @@ jobs:
       - name: Install clang-format
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-format
-      
+          sudo apt-get install -y --no-install-recommends clang-format
+
       - name: Check C++ format
-        run: clang-format --dry-run --Werror $(git ls-files '*.hpp' '*.cpp') 
+        run: git ls-files -z '*.hpp' '*.cpp' | xargs -0 clang-format --dry-run --Werror
 
   build-and-test:
     name: Build & Test (${{ matrix.os }}, Python ${{ matrix.python-version }}, ${{ matrix.build-type }}${{ matrix.sanitizers && ', ASan+UBSan' || '' }})
     runs-on: ${{ matrix.os }}
-    env:
-      GH_TOKEN: ${{ github.token }}
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
         python-version: ["3.14"]
         build-type: [Release]
+        sanitizers: [false]
         include:
-          - { os: ubuntu-latest, python-version: "3.14", build-type: Debug, sanitizers: true }
-          - { os: ubuntu-latest, python-version: "3.13", build-type: Release }
-          - { os: ubuntu-latest, python-version: "3.15", build-type: Release }
+          - os: ubuntu-latest
+            python-version: "3.14"
+            build-type: Debug
+            sanitizers: true
+          - os: ubuntu-latest
+            python-version: "3.13"
+            build-type: Release
+            sanitizers: false
+          - os: ubuntu-latest
+            python-version: "3.15"
+            build-type: Release
+            sanitizers: false
 
     steps:
       - name: Check out repository
@@ -70,24 +85,53 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: pyproject.toml
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
 
       - name: Install Python dependencies
-        run: python -m pip install --group dev
+        shell: bash
+        run: |
+          python_exe="$(python -c 'import sys; sys.stdout.write(sys.executable)')"
+          uv pip install --python "$python_exe" --group dev ninja pytest-xdist
 
-      - name: Install OpenMP and OR-Tools on macOS
+      - name: Set up MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Set up compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        with:
+          variant: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
+          key: ${{ matrix.os }}-py${{ matrix.python-version }}-${{ matrix.build-type }}${{ matrix.sanitizers && '-asan' || '' }}
+          max-size: 256M
+
+      - name: Install OpenMP on macOS
         if: runner.os == 'macOS'
-        run: brew install libomp or-tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: brew install libomp
 
       - name: Resolve latest OR-Tools release
         id: ortools_release
-        if: runner.os != 'macOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == "Linux" ]]; then
             . /etc/os-release
             asset_expr='[.assets[].name | capture("^(?<name>or-tools_amd64_ubuntu-(?<ver>[0-9]+\\.[0-9]+)_cpp_.*\\.tar\\.gz)$") | select((.ver | split(".") | map(tonumber)) <= ("'"$VERSION_ID"'" | split(".") | map(tonumber)))] | sort_by(.ver | split(".") | map(tonumber)) | (last // error("No matching OR-Tools asset")).name'
+          elif [[ "$RUNNER_OS" == "macOS" ]]; then
+            macos_version="$(sw_vers -productVersion)"
+            macos_arch="$(uname -m)"
+            asset_expr='[.assets[].name | capture("^(?<name>or-tools_'"$macos_arch"'_macOS-(?<ver>[0-9]+\\.[0-9]+)_cpp_.*\\.tar\\.gz)$") | select((.ver | split(".") | map(tonumber)) <= ("'"$macos_version"'" | split(".") | map(tonumber)))] | sort_by(.ver | split(".") | map(tonumber)) | (last // error("No matching OR-Tools asset")).name'
           else
             asset_expr='[.assets[].name | select(test("^or-tools_x64_VisualStudio.*_cpp_.*\\.zip$"))] | sort | last // error("No matching OR-Tools asset")'
           fi
@@ -97,58 +141,72 @@ jobs:
 
       - name: Cache OR-Tools
         id: ortools_cache
-        if: runner.os != 'macOS'
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/or-tools
           key: ortools-${{ matrix.os }}-${{ steps.ortools_release.outputs.asset }}
 
       - name: Install OR-Tools
-        if: runner.os != 'macOS' && steps.ortools_cache.outputs.cache-hit != 'true'
+        if: steps.ortools_cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORTOOLS_TAG: ${{ steps.ortools_release.outputs.tag }}
+          ORTOOLS_ASSET: ${{ steps.ortools_release.outputs.asset }}
         shell: bash
         run: |
           root="$RUNNER_TEMP/or-tools"
-          asset="${{ steps.ortools_release.outputs.asset }}"
-          mkdir --parents "$root"
-          gh release download "${{ steps.ortools_release.outputs.tag }}" \
+          mkdir -p "$root"
+          gh release download "$ORTOOLS_TAG" \
             --repo google/or-tools \
-            --pattern "$asset" \
+            --pattern "$ORTOOLS_ASSET" \
             --dir "$root"
-          if [[ "$RUNNER_OS" == "Linux" ]]; then
-            tar --extract --gzip --file "$root/$asset" --directory "$root"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            unzip -q "$root/$ORTOOLS_ASSET" -d "$root"
           else
-            unzip -q "$root/$asset" -d "$root"
+            tar -xzf "$root/$ORTOOLS_ASSET" -C "$root"
           fi
-          rm -f "$root/$asset"
+          rm -f "$root/$ORTOOLS_ASSET"
 
       - name: Configure CMake
+        env:
+          BUILD_TYPE: ${{ matrix.build-type }}
+          ENABLE_SANITIZERS: ${{ matrix.sanitizers }}
         shell: bash
         run: |
           python_exe="$(python -c 'import sys; sys.stdout.write(sys.executable)')"
+          ortools_root="$(find "$RUNNER_TEMP/or-tools" -mindepth 1 -maxdepth 1 -type d -print -quit)"
           cmake_args=(
             -S solvers
             -B solvers/build-ci
-            -DCMAKE_BUILD_TYPE=${{ matrix.build-type }}
+            -G Ninja
+            "-DCMAKE_BUILD_TYPE=$BUILD_TYPE"
             "-DPython_EXECUTABLE=$python_exe"
+            "-DCMAKE_PREFIX_PATH=$ortools_root"
           )
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            cmake_args+=("-DCMAKE_CXX_COMPILER=cl")
+            cmake_args+=("-DCMAKE_CXX_COMPILER_LAUNCHER=sccache")
+          else
+            cmake_args+=("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache")
+          fi
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             cmake_args+=("-DOpenMP_ROOT=$(brew --prefix libomp)")
-            cmake_args+=("-DCMAKE_PREFIX_PATH=$(brew --prefix or-tools)")
-          else
-            ortools_root="$(find "$RUNNER_TEMP/or-tools" -mindepth 1 -maxdepth 1 -type d -print -quit)"
-            cmake_args+=("-DCMAKE_PREFIX_PATH=$ortools_root")
           fi
-          if [[ "${{ matrix.sanitizers }}" == "true" ]]; then
+          if [[ "$ENABLE_SANITIZERS" == "true" ]]; then
             cmake_args+=("-DCETP_ENABLE_SANITIZERS=ON")
           fi
           cmake "${cmake_args[@]}"
 
       - name: Build solvers
-        run: cmake --build solvers/build-ci --config ${{ matrix.build-type }} --parallel
+        shell: bash
+        run: cmake --build solvers/build-ci --parallel
 
       - name: Run all tests
         if: ${{ !matrix.sanitizers }}
-        run: python -m pytest
+        shell: bash
+        run: |
+          python -m pytest -n auto --ignore=tests/solvers/test_multithreading.py
+          python -m pytest tests/solvers/test_multithreading.py
 
       - name: Run all tests (ASan + UBSan)
         if: ${{ matrix.sanitizers }}
@@ -161,11 +219,9 @@ jobs:
             exit 1
           fi
           echo "Using LD_PRELOAD=$asan_lib:$stdcxx_lib"
-          LD_PRELOAD="$asan_lib:$stdcxx_lib" \
-            ASAN_OPTIONS="detect_leaks=0:halt_on_error=1:symbolize=1" \
-            UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
-            python -u -c "import solvers; print('Imported solvers OK')"
-          LD_PRELOAD="$asan_lib:$stdcxx_lib" \
-            ASAN_OPTIONS="detect_leaks=0:halt_on_error=1:symbolize=1" \
-            UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
-            python -u -m pytest --capture=sys
+          export LD_PRELOAD="$asan_lib:$stdcxx_lib"
+          export ASAN_OPTIONS="detect_leaks=0:halt_on_error=1:symbolize=1"
+          export UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1"
+          python -u -c "import solvers; print('Imported solvers OK')"
+          python -u -m pytest -n auto --capture=sys --ignore=tests/solvers/test_multithreading.py
+          python -u -m pytest --capture=sys tests/solvers/test_multithreading.py
