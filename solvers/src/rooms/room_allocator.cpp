@@ -341,6 +341,7 @@ private:
         solution.extra_campuses += int64_t(exam_distinct_campuses - 1);
       }
     }
+    assert(choice_index == room_choices_.size());
     return solution;
   }
 

@@ -80,6 +80,8 @@ private:
   // Selects an available slot in proportion to its normalized weight in `slot_weights_`.
   [[nodiscard]] auto sample_slot(Span<const SlotId> available_slots, double total_weight) noexcept
       -> SlotId {
+    assert(!available_slots.empty());
+    assert(total_weight > 0.0);
     const double threshold = random_double(random_engine_, 0.0, total_weight);
     double cumulative = 0.0;
     for (SlotId slot : available_slots) {
@@ -161,6 +163,7 @@ private:
     state_.reset();
     for (int step = 0; step < state_.problem().exams.count(); ++step) {
       const ExamId exam = state_.select_next_exam();
+      assert(exam != INVALID_EXAM);
       state_.collect_feasible_slots(exam, feasible_slots_);
       if (feasible_slots_.empty()) {
         return false;

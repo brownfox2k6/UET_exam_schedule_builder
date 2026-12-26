@@ -1,6 +1,7 @@
 #include "domain/schedule_validation.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <format>
 #include <string>
@@ -101,14 +102,13 @@ void check_pool_capacity_rules(
             "Slot {} {} ({} students > {} seats)", slot, target, load.students, limit.seats
         );
       }
-      if (load.min_rooms > limit.rooms) {
-        const std::string target =
-            (pool == GLOBAL_POOL ? "requires more rooms than available"
-                                 : std::format("exceeds room pool {} room count", pool));
-        throw invalid_argument(
-            "Slot {} {} ({} min rooms > {} rooms)", slot, target, load.min_rooms, limit.rooms
-        );
-      }
+      assert(load.min_rooms > limit.rooms);
+      const std::string target =
+          (pool == GLOBAL_POOL ? "requires more rooms than available"
+                               : std::format("exceeds room pool {} room count", pool));
+      throw invalid_argument(
+          "Slot {} {} ({} min rooms > {} rooms)", slot, target, load.min_rooms, limit.rooms
+      );
     }
   }
 }

@@ -158,6 +158,8 @@ auto SlotState::delta_high_load_penalty(ExamId exam, SlotId new_slot) const noex
 
 auto SlotState::evaluate_single_move(ExamId exam, SlotId new_slot) const noexcept
     -> std::optional<double> {
+  assert(assigned_slots_[exam] != UNASSIGNED_SLOT);
+  assert(is_conflict_free(exam, new_slot));
   if (!can_fit_capacity(exam, new_slot)) {
     return std::nullopt;
   }
@@ -168,9 +170,8 @@ auto SlotState::evaluate_swap(ExamId exam_1, ExamId exam_2, MoveScratch& scratch
     -> std::optional<double> {
   const SlotId slot_1 = assigned_slots_[exam_1];
   const SlotId slot_2 = assigned_slots_[exam_2];
-  if (slot_1 == UNASSIGNED_SLOT || slot_2 == UNASSIGNED_SLOT || slot_1 == slot_2) {
-    return std::nullopt;
-  }
+  assert(slot_1 != UNASSIGNED_SLOT && slot_2 != UNASSIGNED_SLOT);
+  assert(slot_1 != slot_2);
   if (!available_slots_by_exam_.has_option(exam_1, slot_2)
       || !available_slots_by_exam_.has_option(exam_2, slot_1)) {
     return std::nullopt;
@@ -272,9 +273,7 @@ auto SlotState::evaluate_kempe_chain(
     Vector<ExamTransition>& transitions
 ) const -> std::optional<double> {
   const SlotId source_slot = assigned_slots_[seed_exam];
-  if (source_slot == UNASSIGNED_SLOT || target_slot == source_slot) {
-    return std::nullopt;
-  }
+  assert(source_slot != UNASSIGNED_SLOT && target_slot != source_slot);
 
   std::optional<double> delta;
   if (build_kempe_chain(seed_exam, target_slot, scratch)) {
@@ -341,7 +340,7 @@ void SlotState::record_penalty_delta(double delta) noexcept {
 }
 
 void SlotState::place_exam(ExamId exam, SlotId slot) noexcept {
-  assert(assigned_slots_[exam] == UNASSIGNED_SLOT && "Exam must be unassigned");
+  assert(assigned_slots_[exam] == UNASSIGNED_SLOT);
   assert(can_assign(exam, slot));
 
   for (ExamId conflict_exam : problem_->conflicts.neighbors(exam)) {
@@ -361,6 +360,7 @@ void SlotState::place_exam(ExamId exam, SlotId slot) noexcept {
 
 void SlotState::remove_exam(ExamId exam) noexcept {
   const SlotId current_slot = assigned_slots_[exam];
+  assert(current_slot != UNASSIGNED_SLOT);
 
   for (ExamId conflict_exam : problem_->conflicts.neighbors(exam)) {
     int& count = conflicting_exams_count_[conflict_exam, current_slot];
@@ -373,6 +373,7 @@ void SlotState::remove_exam(ExamId exam) noexcept {
     SlotLoad& load = slot_loads_[current_slot, demand.pool];
     const SlotLoad previous = load;
     load -= demand.load;
+    assert(load.students >= 0 && load.min_rooms >= 0);
     update_slot_tightness(current_slot, demand.pool, previous, load);
   }
   assigned_slots_[exam] = UNASSIGNED_SLOT;

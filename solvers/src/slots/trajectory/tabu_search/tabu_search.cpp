@@ -1,6 +1,7 @@
 #include "slots/trajectory/tabu_search/tabu_search.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <optional>
 #include <random>
@@ -39,6 +40,7 @@ public:
 
   [[nodiscard]] auto has_value() const noexcept -> bool { return selector_.has_value(); }
   [[nodiscard]] auto move() const noexcept -> NeighborhoodMove {
+    assert(has_value());
     return {.transitions = transitions_, .delta = delta_};
   }
 

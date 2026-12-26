@@ -1,5 +1,6 @@
 #include "slots/trajectory/common/neighborhood.hpp"
 
+#include <cassert>
 #include <optional>
 #include <random>
 
@@ -24,9 +25,7 @@ NeighborhoodSampler::NeighborhoodSampler(const ProblemData& problem)
 auto NeighborhoodSampler::sample_single_move(const SlotState& state, std::mt19937& random_engine)
     -> std::optional<NeighborhoodMove> {
   const int num_exams = state.problem().exams.count();
-  if (num_exams <= 0) {
-    return std::nullopt;
-  }
+  assert(num_exams > 0);
   const ExamId exam = random_int(random_engine, 0, num_exams);
   if (state.conflict_free_count(exam) <= 1) {
     return std::nullopt;
@@ -81,7 +80,8 @@ auto NeighborhoodSampler::sample_swap_move(const SlotState& state, std::mt19937&
 auto NeighborhoodSampler::sample_kempe_move(const SlotState& state, std::mt19937& random_engine)
     -> std::optional<NeighborhoodMove> {
   const ProblemData& problem = state.problem();
-  if (problem.exams.count() <= 0 || problem.slots.count() <= 1) {
+  assert(problem.exams.count() > 0);
+  if (problem.slots.count() <= 1) {
     return std::nullopt;
   }
   const ExamId seed_exam = random_int(random_engine, 0, problem.exams.count());
