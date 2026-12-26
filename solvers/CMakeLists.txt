@@ -7,6 +7,12 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(
+  CETP_ENABLE_SANITIZERS
+  "Enable AddressSanitizer and UndefinedBehaviorSanitizer (GCC/Clang only)"
+  OFF
+)
+
 find_package(Python 3.11 REQUIRED COMPONENTS Interpreter Development.Module)
 
 execute_process(
@@ -127,6 +133,28 @@ else()
   )
 endif()
 
+if(CETP_ENABLE_SANITIZERS)
+  if(MSVC)
+    message(FATAL_ERROR "CETP_ENABLE_SANITIZERS is only supported with GCC/Clang")
+  endif()
+  # Prebuilt OR-Tools is compiled without ASan; disable Abseil's sanitizer-only
+  # container generation fields (`absl::flat_hash_map` / `absl::btree`) so
+  # `ortools::sat::Model` keeps the exact same struct layout across the shared-library boundary.
+  target_compile_definitions(cetp_solvers PRIVATE NDEBUG_SANITIZER)
+  target_compile_options(cetp_solvers PRIVATE
+    -fsanitize=address,undefined
+    -fno-sanitize=vptr
+    -fno-omit-frame-pointer
+    -fno-sanitize-recover=all
+    -O1
+    -g
+  )
+  target_link_options(cetp_solvers PRIVATE
+    -fsanitize=address,undefined
+    -fno-sanitize=vptr
+  )
+endif()
+
 set_target_properties(cetp_solvers PROPERTIES COMPILE_WARNING_AS_ERROR ON)
 
 set_target_properties(cetp_solvers PROPERTIES
@@ -173,7 +201,9 @@ execute_process(
   OUTPUT_QUIET
   ERROR_QUIET
 )
-if(STUBGEN_IMPORT_RESULT EQUAL 0)
+if(CETP_ENABLE_SANITIZERS)
+  message(STATUS "Skipping nanobind.stubgen because CETP_ENABLE_SANITIZERS is enabled")
+elseif(STUBGEN_IMPORT_RESULT EQUAL 0)
   add_custom_command(TARGET cetp_solvers POST_BUILD
     COMMAND "${Python_EXECUTABLE}" -m nanobind.stubgen
             --import "$<TARGET_FILE_DIR:cetp_solvers>"

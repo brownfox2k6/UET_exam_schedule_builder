@@ -45,7 +45,7 @@ jobs:
         run: clang-format --dry-run --Werror $(git ls-files '*.hpp' '*.cpp') 
 
   build-and-test:
-    name: Build & Test (${{ matrix.os }}, Python ${{ matrix.python-version }}, ${{ matrix.build-type }})
+    name: Build & Test (${{ matrix.os }}, Python ${{ matrix.python-version }}, ${{ matrix.build-type }}${{ matrix.sanitizers && ', ASan+UBSan' || '' }})
     runs-on: ${{ matrix.os }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -58,7 +58,7 @@ jobs:
         python-version: ["3.14"]
         build-type: [Release]
         include:
-          - { os: ubuntu-latest, python-version: "3.14", build-type: Debug }
+          - { os: ubuntu-latest, python-version: "3.14", build-type: Debug, sanitizers: true }
           - { os: ubuntu-latest, python-version: "3.13", build-type: Release }
           - { os: ubuntu-latest, python-version: "3.15", build-type: Release }
 
@@ -138,10 +138,34 @@ jobs:
             ortools_root="$(find "$RUNNER_TEMP/or-tools" -mindepth 1 -maxdepth 1 -type d -print -quit)"
             cmake_args+=("-DCMAKE_PREFIX_PATH=$ortools_root")
           fi
+          if [[ "${{ matrix.sanitizers }}" == "true" ]]; then
+            cmake_args+=("-DCETP_ENABLE_SANITIZERS=ON")
+          fi
           cmake "${cmake_args[@]}"
 
       - name: Build solvers
         run: cmake --build solvers/build-ci --config ${{ matrix.build-type }} --parallel
 
       - name: Run all tests
+        if: ${{ !matrix.sanitizers }}
         run: python -m pytest
+
+      - name: Run all tests (ASan + UBSan)
+        if: ${{ matrix.sanitizers }}
+        shell: bash
+        run: |
+          asan_lib="$(g++ -print-file-name=libasan.so)"
+          stdcxx_lib="$(g++ -print-file-name=libstdc++.so)"
+          if [[ ! -f "$asan_lib" || ! -f "$stdcxx_lib" ]]; then
+            echo "Could not locate ASan/libstdc++ runtime (asan=$asan_lib, stdcxx=$stdcxx_lib)" >&2
+            exit 1
+          fi
+          echo "Using LD_PRELOAD=$asan_lib:$stdcxx_lib"
+          LD_PRELOAD="$asan_lib:$stdcxx_lib" \
+            ASAN_OPTIONS="detect_leaks=0:halt_on_error=1:symbolize=1" \
+            UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
+            python -u -c "import solvers; print('Imported solvers OK')"
+          LD_PRELOAD="$asan_lib:$stdcxx_lib" \
+            ASAN_OPTIONS="detect_leaks=0:halt_on_error=1:symbolize=1" \
+            UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
+            python -u -m pytest --capture=sys
