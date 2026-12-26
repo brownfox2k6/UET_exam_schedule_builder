@@ -130,8 +130,7 @@ auto run_stage_1_feasibility_checks(
 void validate_schedule_bounds(const ProblemData& problem, ScheduleView schedule) {
   validate_schedule_length(problem, schedule);
   for (ExamId exam : problem.exams.ids()) {
-    const SlotId slot = schedule[exam];
-    if (slot < 0 || slot >= problem.slots.count()) {
+    if (const SlotId slot = schedule[exam]; slot < 0 || slot >= problem.slots.count()) {
       throw invalid_argument(
           "Exam '{}' assigned to out-of-range slot {}", problem.exams.codes[exam], slot
       );

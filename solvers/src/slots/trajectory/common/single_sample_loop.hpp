@@ -33,7 +33,16 @@ struct AcceptanceStep {
   double budget_progress = 0.0;
 };
 
-/** Policy accepted by `run_single_sample_loop`. */
+/**
+ * Policy accepted by `run_single_sample_loop`.
+ *
+ * Required: `accept(const AcceptanceStep&, std::mt19937&)` or `accept(const AcceptanceStep&)`
+ * returning a value convertible to `bool`.
+ * Optional hooks detected via `requires`:
+ * - `after_sample(double current_penalty)`: called after each sampled move is processed
+ *   (whether accepted or rejected).
+ * - `after_iteration()`: called at the end of each loop iteration, before `step_iteration`.
+ */
 template <typename Policy>
 concept SingleSamplePolicy =
     requires(Policy& policy, const AcceptanceStep& step, std::mt19937& random_engine) {

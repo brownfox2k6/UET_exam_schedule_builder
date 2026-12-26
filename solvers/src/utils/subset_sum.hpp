@@ -99,8 +99,7 @@ private:
       if (reachable[sum] == 0) {
         continue;
       }
-      const int next_sum = sum + value;
-      if (next_sum >= target) {
+      if (const int next_sum = sum + value; next_sum >= target) {
         best_sum = std::min(best_sum, next_sum);
       } else {
         reachable[next_sum] = 1;

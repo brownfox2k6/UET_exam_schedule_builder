@@ -61,9 +61,8 @@ auto sort_and_validate_sections(std::string_view exam_code, Vector<ExamSection>&
     }
   }
   std::ranges::sort(student_sections);
-  if (const auto duplicate =
-          std::ranges::adjacent_find(student_sections, {}, &StudentSection::student);
-      duplicate != student_sections.end()) {
+  const auto duplicate = std::ranges::adjacent_find(student_sections, {}, &StudentSection::student);
+  if (duplicate != student_sections.end()) {
     throw invalid_argument(
         "Exam '{}': student '{}' belongs to both sections '{}' and '{}'",
         exam_code,

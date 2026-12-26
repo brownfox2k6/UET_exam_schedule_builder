@@ -41,8 +41,7 @@ namespace nb = nanobind;
     -> std::string {
   std::string output = class_name;
   output += '(';
-  bool first = true;
-  for (const auto& [key, value] : fields) {
+  for (bool first = true; const auto& [key, value] : fields) {
     if (!first) {
       output += ", ";
     }

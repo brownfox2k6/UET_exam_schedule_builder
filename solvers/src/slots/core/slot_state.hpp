@@ -177,6 +177,9 @@ private:
       -> bool {
     return problem_->room_pools.limits[pool].accepts(slot_loads_[slot, pool] + delta);
   }
+
+  void accumulate_pool_deltas(ExamId exam, bool moves_to_target, MoveScratch& scratch) const;
+
   [[nodiscard]] auto build_kempe_chain(
       ExamId seed_exam,
       SlotId target_slot,
@@ -186,6 +189,7 @@ private:
   [[nodiscard]] auto schedule_view() const noexcept -> evaluation::SlotScheduleView {
     return {.schedule = assigned_slots_, .slot_loads = &slot_loads_};
   }
+
   [[nodiscard]] auto can_assign(ExamId exam, SlotId slot) const noexcept -> bool;
   void update_slot_tightness(
       SlotId slot,
@@ -193,6 +197,7 @@ private:
       SlotLoad previous_load,
       SlotLoad new_load
   ) noexcept;
+
   void place_exam(ExamId exam, SlotId slot) noexcept;
   void remove_exam(ExamId exam) noexcept;
   void record_penalty_delta(double delta) noexcept;

@@ -36,19 +36,24 @@ void run(
     if (candidate_applied) {
       state.apply(*move);
       improved = search_run.record_candidate(state);
-      if (improved) {
-        consecutive_failures = 0;
-        ++improvements;
-      } else {
+      if (!improved) {
+        // Exact penalty verification rejected the drift-affected move; roll back to incumbent.
         search_run.restore_incumbent(state);
-        ++consecutive_failures;
       }
+    }
+
+    if (improved) {
+      consecutive_failures = 0;
+      ++improvements;
     } else {
       ++consecutive_failures;
     }
+
     if (!search_run.step_iteration(improved)) {
       break;
     }
+    // Applying and verifying a move is much heavier than a rejected sample, so force a wall-clock
+    // check here instead of waiting for the next throttled check interval.
     if (candidate_applied && improvements < max_improvements && search_run.check_budget(true)) {
       break;
     }

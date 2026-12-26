@@ -210,6 +210,23 @@ auto SlotState::evaluate_swap(ExamId exam_1, ExamId exam_2, MoveScratch& scratch
   return evaluator_->delta_swap(schedule_view(), exam_1, exam_2, scratch.touched_pool_deltas_);
 }
 
+void SlotState::accumulate_pool_deltas(
+    ExamId exam,
+    bool moves_to_target,
+    MoveScratch& scratch
+) const {
+  for (const PoolDemand& demand : problem_->exams.pool_demands[exam]) {
+    const SlotLoad signed_load = moves_to_target ? demand.load : -demand.load;
+    if (const int entry_index = scratch.pool_delta_index_[demand.pool];
+        entry_index == MoveScratch::UNSET_INDEX) {
+      scratch.pool_delta_index_[demand.pool] = scratch.touched_pool_deltas_.size();
+      scratch.touched_pool_deltas_.push_back({.pool = demand.pool, .delta = signed_load});
+    } else {
+      scratch.touched_pool_deltas_[entry_index].delta += signed_load;
+    }
+  }
+}
+
 auto SlotState::build_kempe_chain(ExamId seed_exam, SlotId target_slot, MoveScratch& scratch) const
     -> bool {
   const SlotId source_slot = assigned_slots_[seed_exam];
@@ -231,17 +248,7 @@ auto SlotState::build_kempe_chain(ExamId seed_exam, SlotId target_slot, MoveScra
       return false;
     }
 
-    const bool moves_to_target = current_slot == source_slot;
-    for (const PoolDemand& demand : problem_->exams.pool_demands[exam]) {
-      const SlotLoad signed_load = moves_to_target ? demand.load : -demand.load;
-      const int entry_index = scratch.pool_delta_index_[demand.pool];
-      if (entry_index == MoveScratch::UNSET_INDEX) {
-        scratch.pool_delta_index_[demand.pool] = scratch.touched_pool_deltas_.size();
-        scratch.touched_pool_deltas_.push_back({.pool = demand.pool, .delta = signed_load});
-      } else {
-        scratch.touched_pool_deltas_[entry_index].delta += signed_load;
-      }
-    }
+    accumulate_pool_deltas(exam, current_slot == source_slot, scratch);
 
     for (ExamId neighbor : problem_->conflicts.neighbors(exam)) {
       if (scratch.in_chain_[neighbor] == 0 && assigned_slots_[neighbor] == destination_slot) {

@@ -183,9 +183,8 @@ private:
 
   void build_sections() {
     SectionRoomScratch scratch;
-    ExamId exam_id = 0;
     SectionId section_id = 0;
-    for (const Exam& exam : *raw_exams_) {
+    for (ExamId exam_id = 0; const Exam& exam : *raw_exams_) {
       for (const ExamSection& section : exam.sections()) {
         target_->sections.codes.emplace_back(section.code());
         target_->sections.exam_ids.push_back(exam_id);

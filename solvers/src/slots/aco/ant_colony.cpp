@@ -286,6 +286,8 @@ private:
       }
     });
     if (run.stopped_early()) {
+      // Advance the iteration count and notify the progress callback of the final incumbent
+      // improvement before stopping.
       if (improved) {
         std::ignore = run.step_iteration(true);
       }

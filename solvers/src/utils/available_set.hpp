@@ -31,8 +31,7 @@ public:
     positions_.fill(-1);
     std::ranges::copy(options_.offsets(), active_ends_.begin());
     for (int item = 0; item < options_.num_rows(); ++item) {
-      int index = 0;
-      for (int option : options_[item]) {
+      for (int index = 0; int option : options_[item]) {
         positions_[item, option] = index++;
       }
     }

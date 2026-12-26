@@ -30,6 +30,7 @@ public:
     return step.delta <= 0.0 || (step.current_penalty + step.delta) <= threshold + tolerance;
   }
 
+  // Updates the history slot selected by the immediately preceding `accept()` call.
   void after_sample(double current_penalty) noexcept {
     fitness_history_[current_history_index_] =
         std::min(fitness_history_[current_history_index_], current_penalty);

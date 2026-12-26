@@ -277,6 +277,40 @@ private:
     model_.Minimize(room_count_ * room_weight + used_campuses_ * campus_weight + total_capacity_);
   }
 
+  // Appends chosen rooms for `section` to `solution`, updates `unused_capacity`, and returns the
+  // number of campuses newly used by `exam` in this section.
+  [[nodiscard]] auto extract_section_rooms(
+      const sat::CpSolverResponse& response,
+      ExamId exam,
+      SectionId section,
+      int& choice_index,
+      Vector<ExamId>& exam_campus_stamp,
+      SlotSolution& solution
+  ) const -> int {
+    const bool single_room = problem_->sections.is_single_room[section] != 0;
+    if (!single_room) {
+      solution.unused_capacity -= int64_t(problem_->sections.student_counts[section]);
+    }
+    int new_campuses = 0;
+    for (RoomId room : problem_->sections.feasible_rooms[section]) {
+      if (!sat::SolutionBooleanValue(response, room_choices_[choice_index++])) {
+        continue;
+      }
+      solution.rooms_by_section.append(room);
+      if (!single_room) {
+        solution.unused_capacity += int64_t(problem_->rooms.capacities[room]);
+      }
+      if (const CampusId campus = problem_->rooms.campus_ids[room];
+          exam_campus_stamp[campus] != exam) {
+        exam_campus_stamp[campus] = exam;
+        ++new_campuses;
+      }
+    }
+    solution.section_ids.push_back(section);
+    solution.rooms_by_section.finish_row();
+    return new_campuses;
+  }
+
   // Reads chosen rooms from `response` in the exact order `room_choices_` was populated
   // (slot_exams_ -> exams.sections_of -> sections.feasible_rooms), recording explicit global
   // section IDs alongside each row and computing exact Stage-2 metrics in one pass.
@@ -299,25 +333,9 @@ private:
     for (ExamId exam : slot_exams_) {
       int exam_distinct_campuses = 0;
       for (SectionId section : problem_->exams.sections_of(exam)) {
-        const bool single_room = problem_->sections.is_single_room[section] != 0;
-        if (!single_room) {
-          solution.unused_capacity -= int64_t(problem_->sections.student_counts[section]);
-        }
-        for (RoomId room : problem_->sections.feasible_rooms[section]) {
-          if (sat::SolutionBooleanValue(response, room_choices_[choice_index++])) {
-            solution.rooms_by_section.append(room);
-            if (!single_room) {
-              solution.unused_capacity += int64_t(problem_->rooms.capacities[room]);
-            }
-            const CampusId campus = problem_->rooms.campus_ids[room];
-            if (exam_campus_stamp[campus] != exam) {
-              exam_campus_stamp[campus] = exam;
-              ++exam_distinct_campuses;
-            }
-          }
-        }
-        solution.section_ids.push_back(section);
-        solution.rooms_by_section.finish_row();
+        exam_distinct_campuses += extract_section_rooms(
+            response, exam, section, choice_index, exam_campus_stamp, solution
+        );
       }
       if (exam_distinct_campuses > 1) {
         solution.extra_campuses += int64_t(exam_distinct_campuses - 1);
