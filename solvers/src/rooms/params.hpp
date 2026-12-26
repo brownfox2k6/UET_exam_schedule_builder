@@ -22,13 +22,9 @@ public:
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
-  // NOLINTBEGIN(*-magic-numbers)
-
   // Time limit (in seconds) for solving each independent time slot.
   double slot_time_limit_ = 15.0;
   int num_workers_ = 1;
-
-  // NOLINTEND(*-magic-numbers)
 };
 
 }  // namespace cetp::rooms

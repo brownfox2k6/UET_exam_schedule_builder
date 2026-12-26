@@ -40,13 +40,11 @@ private:
       .strict_upper = false,
   };
 
-  // NOLINTBEGIN(*-magic-numbers)
   static constexpr int DEFAULT_NUM_ITERATIONS =
       500;                        // Number of Tabu Search iterations (nullopt = budget-only)
   int min_tenure_ = 7;            // Minimum tabu tenure in iterations
   int max_tenure_ = 15;           // Maximum tabu tenure in iterations
   int candidate_list_size_ = 64;  // Sampled candidates evaluated per iteration
-  // NOLINTEND(*-magic-numbers)
 };
 
 }  // namespace cetp::slots::tabu_search

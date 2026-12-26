@@ -22,7 +22,6 @@ enum class RoomAssignmentStatus : int8_t { OPTIMAL, FEASIBLE, UNKNOWN, INFEASIBL
  * Room IDs are stored per section in a flat `JaggedArray` (including ID zero).
  */
 struct RoomAssignment {
-  // NOLINTBEGIN(*-non-private-*)
   RoomAssignmentStatus status = RoomAssignmentStatus::UNKNOWN;
   JaggedArray<RoomId> rooms_by_section{};  // NOLINT(readability-redundant-member-init)
   int64_t extra_campuses = 0;
@@ -34,7 +33,6 @@ struct RoomAssignment {
   double max_slot_elapsed_seconds = 0.0;
   double total_objective_gap = 0.0;
   double max_slot_relative_gap = 0.0;
-  // NOLINTEND(*-non-private-*)
 
   [[nodiscard]] auto found() const noexcept -> bool { return is_found(status); }
 

@@ -9,11 +9,9 @@ namespace cetp::slots {
 
 /** Normalized simplex weights for 1-move, 2-swap, and Kempe-chain neighborhood sampling. */
 struct MoveProbabilities {
-  // NOLINTBEGIN(*-non-private-*, *-magic-numbers)
   double weight_1_move = 0.7;
   double weight_2_swap = 0.15;
   double weight_kempe = 0.15;
-  // NOLINTEND(*-non-private-*, *-magic-numbers)
 
   void set(MoveProbabilities candidate, std::string_view owner_label) {
     if (!std::isfinite(candidate.weight_1_move) || candidate.weight_1_move < 0.0

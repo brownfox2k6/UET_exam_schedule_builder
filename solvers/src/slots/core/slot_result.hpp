@@ -24,7 +24,6 @@ using SlotProgressCallback =
 
 /** Output and benchmark telemetry of a slot-scheduling search or local-search run. */
 struct SlotResult {
-  // NOLINTBEGIN(*-non-private-*)
   Schedule schedule;
   double penalty = INF;
   double proximity_penalty = INF;
@@ -33,7 +32,6 @@ struct SlotResult {
   int64_t iterations = 0;
   bool stopped_early = false;
   Vector<ProgressPoint> history;
-  // NOLINTEND(*-non-private-*)
 
   /** Returns true if a valid schedule was found. */
   [[nodiscard]] auto found() const noexcept -> bool { return !std::isinf(penalty); }

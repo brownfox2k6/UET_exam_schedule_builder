@@ -10,7 +10,6 @@ namespace cetp::rooms {
 
 /** Non-throwing Stage-2 feasibility and objective diagnostics for a room assignment. */
 struct RoomAssignmentDiagnostics {
-  // NOLINTBEGIN(*-non-private-*)
   int room_count = 0;
   int64_t extra_campuses = 0;
   int64_t unused_capacity = 0;
@@ -21,7 +20,6 @@ struct RoomAssignmentDiagnostics {
   int multi_campus_sections = 0;
   int capacity_violations = 0;
   int room_count_violations = 0;
-  // NOLINTEND(*-non-private-*)
 
   [[nodiscard]] constexpr auto stage_2_feasible() const noexcept -> bool {
     return shared_room_conflicts == 0 && unassigned_sections == 0 && duplicate_room_assignments == 0

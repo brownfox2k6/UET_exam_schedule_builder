@@ -23,10 +23,8 @@ public:
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
-  // NOLINTBEGIN(*-magic-numbers)
   static constexpr int DEFAULT_NUM_ITERATIONS = 10'000;  // Max GD iterations (nullopt = budget)
   double initial_level_factor_ = 1.05;  // Initial water level multiplier over initial penalty
-  // NOLINTEND(*-magic-numbers)
 };
 
 }  // namespace cetp::slots::great_deluge

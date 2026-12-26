@@ -104,7 +104,6 @@ private:
       .strict_upper = true,
   };
 
-  // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> num_iterations_ = 100;  // Number of iterations (nullopt = budget-only)
   int num_ants_ = 10;                        // Number of ants used in each iteration
   double alpha_ = 1.0;                       // Pheromone importance in selection probability
@@ -116,7 +115,6 @@ private:
   int max_retries_ = 100;                    // Max retries allowed to generate a feasible solution
   int num_workers_ = 1;                      // OpenMP thread limit across ant colony workers
   IntensifierParams intensifier_;
-  // NOLINTEND(*-magic-numbers)
 };
 
 }  // namespace cetp::slots::aco

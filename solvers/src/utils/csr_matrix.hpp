@@ -11,10 +11,8 @@ namespace cetp {
 
 template <typename T>
 struct CsrRowView {
-  // NOLINTBEGIN(*-non-private-*)
   Span<const int> indices;
   Span<T> values;
-  // NOLINTEND(*-non-private-*)
 
   [[nodiscard]] auto size() const noexcept -> int { return values.size(); }
 };

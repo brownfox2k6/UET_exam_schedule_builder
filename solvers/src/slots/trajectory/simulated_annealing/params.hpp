@@ -46,13 +46,11 @@ private:
       .strict_upper = false,
   };
 
-  // NOLINTBEGIN(*-magic-numbers)
   static constexpr int DEFAULT_NUM_ITERATIONS =
       10'000;                    // Max SA iterations (nullopt = budget-only)
   double initial_temp_ = 100.0;  // Starting Metropolis temperature
   std::optional<double> cooling_rate_ = DEFAULT_COOLING_RATE;  // Geometric factor (nullopt = auto)
   double min_temp_ = 1e-3;                                     // Minimum temperature floor
-  // NOLINTEND(*-magic-numbers)
 };
 
 }  // namespace cetp::slots::simulated_annealing

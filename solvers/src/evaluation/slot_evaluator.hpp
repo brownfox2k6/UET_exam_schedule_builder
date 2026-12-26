@@ -16,10 +16,8 @@ namespace cetp::evaluation {
 
 /** Decomposed Stage-1 objective terms for a complete feasible schedule. */
 struct PenaltyBreakdown {
-  // NOLINTBEGIN(*-non-private-*)
   double proximity_penalty = 0.0;
   double high_load_penalty = 0.0;
-  // NOLINTEND(*-non-private-*)
 
   [[nodiscard]] constexpr auto total() const noexcept -> double {
     return proximity_penalty + high_load_penalty;

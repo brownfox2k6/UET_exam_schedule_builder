@@ -32,10 +32,8 @@ public:
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
-  // NOLINTBEGIN(*-magic-numbers)
   int candidate_list_size_ = 1;
   std::optional<int> max_retries_ = 100;
-  // NOLINTEND(*-magic-numbers)
 };
 
 }  // namespace cetp::slots::dsatur

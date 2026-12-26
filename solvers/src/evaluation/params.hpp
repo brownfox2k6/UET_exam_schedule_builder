@@ -43,8 +43,6 @@ public:
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
-  // NOLINTBEGIN(*-magic-numbers)
-
   // Base for the exponential decay of time-gap penalties (base ^ -delta_days).
   // Controls how fast the penalty drops: 2.0 halves the penalty each day.
   double penalty_decay_base_ = 2.0;
@@ -60,7 +58,6 @@ private:
 
   // Utilization ratio in [0, 1) above which a (slot, pool) begins incurring soft high-load penalty.
   double high_load_threshold_ = 0.8;
-  // NOLINTEND(*-magic-numbers)
 };
 
 }  // namespace cetp::evaluation

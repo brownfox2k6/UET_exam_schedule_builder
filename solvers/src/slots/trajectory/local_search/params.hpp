@@ -47,10 +47,8 @@ public:
   friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
 
 private:
-  // NOLINTBEGIN(*-magic-numbers)
   std::optional<int> max_improvements_ = 10;  // Max successful downhill moves (nullopt = unbounded)
   std::optional<int> patience_ = 100;         // Max non-improving stochastic steps
-  // NOLINTEND(*-magic-numbers)
 };
 
 }  // namespace cetp::slots::local_search

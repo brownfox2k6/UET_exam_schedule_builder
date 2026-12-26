@@ -26,6 +26,10 @@ Diagnostics:
       cppcoreguidelines-*,
       misc-*,
     ]
+    Remove: [
+      '*-non-private-member-variables-in-classes',
+      '*-magic-numbers',
+    ]
     CheckOptions:
       bugprone-easily-swappable-parameters.MinimumLength: '3'
       readability-function-cognitive-complexity.IgnoreMacros: 'true'
