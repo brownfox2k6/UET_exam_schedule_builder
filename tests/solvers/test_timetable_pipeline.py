@@ -367,8 +367,8 @@ def test_multi_section_exam_conflicts_and_sorted_section_room_mapping(
 
     rooms = [solvers.Room("R_BIG", 30), solvers.Room("R_SMALL", 10)]
     problem = solvers.ProblemData([e0, e1], rooms)
-    assert problem.section_codes == ["E0_S1", "E0_S2", "E1_S1"]
-    assert problem.room_codes == ["R_BIG", "R_SMALL"]
+    assert problem.sections.codes == ["E0_S1", "E0_S2", "E1_S1"]
+    assert problem.rooms.codes == ["R_BIG", "R_SMALL"]
 
     params.aco.num_ants = 4
     params.aco.num_iterations = 2
@@ -383,9 +383,9 @@ def test_multi_section_exam_conflicts_and_sorted_section_room_mapping(
     )
     assert timetable.rooms is not None
     assert timetable.rooms.status == Status.OPTIMAL
-    assert [problem.room_codes[r] for r in timetable.rooms.rooms_for_section(0)] == ["R_SMALL"]
-    assert [problem.room_codes[r] for r in timetable.rooms.rooms_for_section(1)] == ["R_BIG"]
-    assert [problem.room_codes[r] for r in timetable.rooms.rooms_for_section(2)] == ["R_SMALL"]
+    assert [problem.rooms.codes[r] for r in timetable.rooms.rooms_for_section(0)] == ["R_SMALL"]
+    assert [problem.rooms.codes[r] for r in timetable.rooms.rooms_for_section(1)] == ["R_BIG"]
+    assert [problem.rooms.codes[r] for r in timetable.rooms.rooms_for_section(2)] == ["R_SMALL"]
 
 
 def test_sparse_and_negative_timestamps_solve_optimally_through_pipeline(
@@ -556,8 +556,8 @@ def test_solve_timetable_propagates_unified_base_seed_to_room_assignment(
     assert full.rooms is not None
     assert rooms_only.found
     assert full.rooms.status == rooms_only.status
-    assert [full.rooms.rooms_for_section(i) for i in range(problem.num_sections)] == [
-        rooms_only.rooms_for_section(i) for i in range(problem.num_sections)
+    assert [full.rooms.rooms_for_section(i) for i in range(problem.sections.count)] == [
+        rooms_only.rooms_for_section(i) for i in range(problem.sections.count)
     ]
 
 
@@ -887,10 +887,10 @@ def test_solve_timetable_composes_all_constructors_and_improvers(
     assert timetable.rooms.status == standalone_rooms.status
     assert [
         timetable.rooms.rooms_for_section(section_index)
-        for section_index in range(problem.num_sections)
+        for section_index in range(problem.sections.count)
     ] == [
         standalone_rooms.rooms_for_section(section_index)
-        for section_index in range(problem.num_sections)
+        for section_index in range(problem.sections.count)
     ]
     assert_allocation(
         timetable.rooms,

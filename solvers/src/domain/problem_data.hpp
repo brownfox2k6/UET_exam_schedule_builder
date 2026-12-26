@@ -11,124 +11,172 @@
 #include "utils/csr_matrix.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/matrix.hpp"
+#include "utils/span.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp {
 
 /**
- * Stores the immutable, preprocessed data of an exam timetabling problem.
+ * Immutable, preprocessed SoA representation of a CETP instance, grouped by domain entity.
  *
- * Uses a Structure-of-Arrays (SoA) layout for cache locality during repeated evaluation and
- * construction of solutions. All matrices and arrays are built once during initialization and
- * treated as read-only afterward, making `ProblemData` safe to share across threads.
+ * Each nested struct holds parallel arrays indexed by its entity ID (`0..count()-1`). Built once
+ * during initialization and treated as read-only afterward so it can be shared across threads.
  */
-struct ProblemData {
-  // NOLINTBEGIN(*-non-private-member-*)
-  // --- Problem dimensions ---
-  int num_exams = 0;
-  int num_slots = 0;
-  int num_rooms = 0;
-  int num_campuses = 0;
-  int num_room_pools = 0;
-  int num_sections = 0;
-  int num_students = 0;
-  int num_enrollments = 0;
-  int64_t total_room_capacity = 0;
+class ProblemData {
+  class Builder;
 
-  // --- Student ID string <-> int mapping ---
-  Vector<std::string> student_codes;
+public:
+  /** Per-exam metadata, feasibility lists, pool demands, and section-slice offsets. */
+  class Exams {
+  public:
+    Vector<std::string> codes;
+    Vector<int> credits;
+    Vector<int> student_counts;
+    JaggedArray<SlotId> feasible_slots;
+    JaggedArray<PoolDemand> pool_demands;
 
-  // --- Section <-> Exam mapping ---
+    [[nodiscard]] auto count() const noexcept -> int { return codes.size(); }
+    [[nodiscard]] auto ids() const noexcept -> std::ranges::iota_view<ExamId, ExamId> {
+      return std::views::iota(0, count());
+    }
+    [[nodiscard]] auto sections_of(ExamId exam) const noexcept
+        -> std::ranges::iota_view<SectionId, SectionId> {
+      return std::views::iota(section_offsets_[exam], section_offsets_[exam + 1]);
+    }
 
-  // `exam_section_offsets[i]` tells the first section index of exam `i`.
-  // It has size `num_exams + 1` with `exam_section_offsets[num_exams] = num_sections`
-  Vector<int> exam_section_offsets;
-  Vector<ExamId> section_to_exam;
+  private:
+    friend class Builder;
 
-  // --- Exams metadata ---
-  Vector<std::string> exam_codes;
-  Vector<int> exam_credits;
-  Vector<int> exam_student_counts;
+    // `section_offsets_[i]` is the first section index of exam `i` (size = `count() + 1`).
+    Vector<int> section_offsets_;
+  };
 
-  // --- Sections metadata ---
-  Vector<std::string> section_codes;
-  Vector<int> section_student_counts;
-  Vector<uint8_t> section_single_room;
+  /** Per-section metadata, owning exam IDs, Stage-2 bounds, and eligible room lists. */
+  struct Sections {
+    Vector<std::string> codes;
+    Vector<ExamId> exam_ids;
+    Vector<int> student_counts;
+    Vector<uint8_t> is_single_room;
+    Vector<int> min_rooms;
+    JaggedArray<RoomId> feasible_rooms;
 
-  // --- Time slots metadata ---
-  Vector<Timestamp> slot_timestamps;
+    [[nodiscard]] auto count() const noexcept -> int { return codes.size(); }
+    [[nodiscard]] auto ids() const noexcept -> std::ranges::iota_view<SectionId, SectionId> {
+      return std::views::iota(0, count());
+    }
+  };
 
-  // --- Rooms metadata ---
-  Vector<std::string> room_codes;
-  Vector<int> room_capacities;
-  Vector<std::string> campus_names;
-  Vector<CampusId> room_campus_ids;
+  /** Per-room metadata, campus indices, and total seat capacity across all rooms. */
+  struct Rooms {
+    Vector<std::string> codes;
+    Vector<int> capacities;
+    Vector<CampusId> campus_ids;
+    int64_t total_capacity = 0;
 
-  // --- Stage-1 capacity pools (pool 0 = global, pools 1+ = restricted room subsets) ---
-  Vector<CapacityLimit> pool_limits;
-  Vector<int> section_min_rooms;
-  JaggedArray<PoolDemand> exam_pool_demands;
+    [[nodiscard]] auto count() const noexcept -> int { return codes.size(); }
+    [[nodiscard]] auto ids() const noexcept -> std::ranges::iota_view<RoomId, RoomId> {
+      return std::views::iota(0, count());
+    }
+  };
 
-  // --- Conflict graph ---
+  /** Deduplicated campus names indexed by `CampusId`. */
+  struct Campuses {
+    Vector<std::string> names;
+
+    [[nodiscard]] auto count() const noexcept -> int { return names.size(); }
+    [[nodiscard]] auto ids() const noexcept -> std::ranges::iota_view<CampusId, CampusId> {
+      return std::views::iota(0, count());
+    }
+  };
+
+  /** Sorted unique time slot timestamps indexed by `SlotId`. */
+  struct Slots {
+    Vector<Timestamp> timestamps;
+
+    [[nodiscard]] auto count() const noexcept -> int { return timestamps.size(); }
+    [[nodiscard]] auto ids() const noexcept -> std::ranges::iota_view<SlotId, SlotId> {
+      return std::views::iota(0, count());
+    }
+  };
+
+  /** Deduplicated student codes indexed by `StudentId` and total enrollment count. */
+  struct Students {
+    Vector<std::string> codes;
+    int total_enrollments = 0;
+
+    [[nodiscard]] auto count() const noexcept -> int { return codes.size(); }
+    [[nodiscard]] auto ids() const noexcept -> std::ranges::iota_view<StudentId, StudentId> {
+      return std::views::iota(0, count());
+    }
+  };
+
+  /** Stage-1 capacity pools (pool 0 = global, pools 1+ = restricted room subsets). */
+  struct RoomPools {
+    Vector<CapacityLimit> limits;
+
+    [[nodiscard]] auto count() const noexcept -> int { return limits.size(); }
+    [[nodiscard]] auto ids() const noexcept -> std::ranges::iota_view<PoolId, PoolId> {
+      return std::views::iota(0, count());
+    }
+  };
 
   /**
-   * CSR matrix representation of pairwise student conflicts.
-   * Accessing row `i` returns a `CsrRowView<int>` providing:
-   * - `indices`: IDs of exams `j` sharing at least one student with exam `i`.
-   * - `values`: exact shared student counts between exam `i` and exam `j`.
+   * Pairwise student conflict graph between exams.
    */
-  CsrMatrix<int> conflicts_csr;
+  class Conflicts {
+  public:
+    /** Returns true if `exam_1` and `exam_2` share at least one enrolled student. */
+    [[nodiscard]] auto has(ExamId exam_1, ExamId exam_2) const noexcept -> bool {
+      return adjacency_[exam_1, exam_2] != 0;
+    }
 
-  /**
-   * Weighted conflict degree for each exam: sum of shared student counts between exam `i` and
-   * every conflicting exam `j`, used to prioritize exams.
-   */
-  Vector<int> weighted_conflict_degrees;
+    /** Returns the sorted IDs of exams sharing at least one student with `exam`. */
+    [[nodiscard]] auto neighbors(ExamId exam) const noexcept -> Span<const ExamId> {
+      return matrix_[exam].indices;
+    }
 
-  // --- Initial exam feasibility constraints ---
+    /** Returns shared student counts aligned 1-to-1 with `neighbors(exam)`. */
+    [[nodiscard]] auto shared_students(ExamId exam) const noexcept -> Span<const int> {
+      return matrix_[exam].values;
+    }
 
-  // `feasible_slots_by_exam[i]` contains slot IDs eligible for exam `i`.
-  JaggedArray<SlotId> feasible_slots_by_exam;
+    /** Returns the number of conflicting exams (unweighted degree) of `exam`. */
+    [[nodiscard]] auto degree(ExamId exam) const noexcept -> int { return matrix_[exam].size(); }
 
-  // `feasible_rooms_by_section[i]` contains room IDs eligible for section `i`.
-  JaggedArray<RoomId> feasible_rooms_by_section;
+    /** Returns the sum of shared student counts across all exams conflicting with `exam`. */
+    [[nodiscard]] auto weighted_degree(ExamId exam) const noexcept -> int {
+      return weighted_degrees_[exam];
+    }
 
-  // NOLINTEND(*-non-private-member-*)
+    /** Returns total directed conflict entries across all exams (for pre-reserving buffers). */
+    [[nodiscard]] auto directed_edge_count() const noexcept -> int {
+      return matrix_.num_elements();
+    }
 
-  ProblemData(const Vector<Exam>& exams, const Vector<Room>& rooms);
+  private:
+    friend class Builder;
+
+    CsrMatrix<int> matrix_;
+    Matrix<uint8_t> adjacency_;
+    Vector<int> weighted_degrees_;
+  };
+
+  Exams exams;
+  Sections sections;
+  Rooms rooms;
+  Campuses campuses;
+  Slots slots;
+  Students students;
+  RoomPools room_pools;
+  Conflicts conflicts;
+
+  ProblemData(const Vector<Exam>& raw_exams, const Vector<Room>& raw_rooms);
   ~ProblemData() = default;
   ProblemData(const ProblemData&) = delete;
   auto operator=(const ProblemData&) -> ProblemData& = delete;
   ProblemData(ProblemData&&) noexcept = default;
   auto operator=(ProblemData&&) noexcept -> ProblemData& = default;
 
-  [[nodiscard]] auto exams() const noexcept -> std::ranges::iota_view<ExamId, ExamId> {
-    return std::views::iota(0, num_exams);
-  }
-  [[nodiscard]] auto sections() const noexcept -> std::ranges::iota_view<SectionId, SectionId> {
-    return std::views::iota(0, num_sections);
-  }
-  [[nodiscard]] auto students() const noexcept -> std::ranges::iota_view<StudentId, StudentId> {
-    return std::views::iota(0, num_students);
-  }
-  [[nodiscard]] auto slots() const noexcept -> std::ranges::iota_view<SlotId, SlotId> {
-    return std::views::iota(0, num_slots);
-  }
-  [[nodiscard]] auto room_pools() const noexcept -> std::ranges::iota_view<PoolId, PoolId> {
-    return std::views::iota(0, num_room_pools);
-  }
-
-  /** Returns true if `exam_1` and `exam_2` share at least one enrolled student. */
-  [[nodiscard]] auto has_conflict(ExamId exam_1, ExamId exam_2) const noexcept -> bool {
-    return conflict_adjacency_[exam_1, exam_2] != 0;
-  }
-
-  // Returns section indices belonging to the given `exam`.
-  [[nodiscard]] auto sections_of_exam(ExamId exam) const noexcept
-      -> std::ranges::iota_view<SectionId, SectionId>;
-
-private:
-  Matrix<uint8_t> conflict_adjacency_;
-};  // struct ProblemData
+};  // class ProblemData
 
 }  // namespace cetp

@@ -44,10 +44,10 @@ class AntWorker {
 public:
   AntWorker(const evaluation::SlotEvaluator& evaluator, uint64_t base_seed, int ant)
       : state_(evaluator),
-        slot_weights_(evaluator.problem()->num_slots, 0.0),
-        slot_delta_penalties_(evaluator.problem()->num_slots, 0.0),
+        slot_weights_(evaluator.problem()->slots.count(), 0.0),
+        slot_delta_penalties_(evaluator.problem()->slots.count(), 0.0),
         random_engine_(make_random_engine(base_seed, ant)) {
-    feasible_slots_.reserve(evaluator.problem()->num_slots);
+    feasible_slots_.reserve(evaluator.problem()->slots.count());
   }
 
   [[nodiscard]] auto is_feasible() const noexcept -> bool { return feasible_; }
@@ -159,7 +159,7 @@ private:
   [[nodiscard]] auto construct(const Params& params, const Matrix<double>& alpha_log_pheromone)
       -> bool {
     state_.reset();
-    for (int step = 0; step < state_.problem().num_exams; ++step) {
+    for (int step = 0; step < state_.problem().exams.count(); ++step) {
       const ExamId exam = state_.select_next_exam();
       state_.collect_feasible_slots(exam, feasible_slots_);
       if (feasible_slots_.empty()) {
@@ -186,11 +186,13 @@ public:
   AntColony(const evaluation::SlotEvaluator& evaluator, const Params& params, uint64_t base_seed)
       : problem_(evaluator.problem()),
         params_(params),
-        pheromone_(problem_->num_exams, problem_->num_slots, params_.tau_max()),
+        pheromone_(problem_->exams.count(), problem_->slots.count(), params_.tau_max()),
         intensifier_seed_engine_(make_random_engine(base_seed, INTENSIFIER_STREAM_ID)) {
     if (params_.alpha() > 0.0) {
       alpha_log_pheromone_ = Matrix<double>(
-          problem_->num_exams, problem_->num_slots, params_.alpha() * std::log(params_.tau_max())
+          problem_->exams.count(),
+          problem_->slots.count(),
+          params_.alpha() * std::log(params_.tau_max())
       );
     }
     if (params_.has_intensifier()) {
@@ -238,9 +240,9 @@ private:
     const double rho_tau_max = rho * params_.tau_max();
     const double rho_tau_min = rho * params_.tau_min();
     const double alpha = params_.alpha();
-    for (ExamId exam : problem_->exams()) {
+    for (ExamId exam : problem_->exams.ids()) {
       const SlotId assigned_slot = schedule[exam];
-      for (SlotId slot : problem_->feasible_slots_by_exam[exam]) {
+      for (SlotId slot : problem_->exams.feasible_slots[exam]) {
         const double deposit = slot == assigned_slot ? rho_tau_max : rho_tau_min;
         const double updated = (retention * pheromone_[exam, slot]) + deposit;
         pheromone_[exam, slot] = updated;

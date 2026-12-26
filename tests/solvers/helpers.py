@@ -55,8 +55,8 @@ def assert_valid_schedule(problem, exams, schedule):
     assert len(schedule) == len(exams)
     rosters = [exam_students(exam) for exam in exams]
     for exam, slot in zip(exams, schedule):
-        assert 0 <= slot < problem.num_slots
-        assert problem.slot_timestamps[slot] in exam.feasible_timestamps
+        assert 0 <= slot < problem.slots.count
+        assert problem.slots.timestamps[slot] in exam.feasible_timestamps
     for i in range(len(exams)):
         for j in range(i + 1, len(exams)):
             if rosters[i] & rosters[j]:
@@ -68,12 +68,12 @@ def compute_exact_penalty(problem, exams, schedule, decay_base):
     rosters = [exam_students(exam) for exam in exams]
     total = 0.0
     for i in range(len(exams)):
-        ts_i = problem.slot_timestamps[schedule[i]]
+        ts_i = problem.slots.timestamps[schedule[i]]
         for j in range(i + 1, len(exams)):
             shared = len(rosters[i] & rosters[j])
             if shared == 0:
                 continue
-            ts_j = problem.slot_timestamps[schedule[j]]
+            ts_j = problem.slots.timestamps[schedule[j]]
             days = abs(ts_i - ts_j) / SECONDS_PER_DAY
             total += shared * (exams[i].credits + exams[j].credits) * (decay_base ** (-days))
     return total

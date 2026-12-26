@@ -39,7 +39,7 @@ def _build_problem(num_exams: int = 80, num_slots: int = 16, num_rooms: int = 20
 def shared_problem_and_schedule():
     problem = _build_problem()
     # Balanced conflict-free schedule (5 exams per slot, clique size <= 7 << 16 slots).
-    schedule = [exam_index % problem.num_slots for exam_index in range(problem.num_exams)]
+    schedule = [exam_index % problem.slots.count for exam_index in range(problem.exams.count)]
     return problem, schedule
 
 
@@ -274,7 +274,7 @@ def test_concurrent_python_threads_share_problem_data_deterministically(
             room_res.room_count,
             room_res.extra_campuses,
             room_res.unused_capacity,
-            [room_res.rooms_for_section(i) for i in range(problem.num_sections)],
+            [room_res.rooms_for_section(i) for i in range(problem.sections.count)],
         )
 
     expected = [run_pipeline(seed) for seed in seeds]
@@ -376,7 +376,7 @@ def test_concurrent_solve_timetable_pipelines_are_deterministic(
             timetable.rooms.unused_capacity,
             [
                 timetable.rooms.rooms_for_section(section_index)
-                for section_index in range(problem.num_sections)
+                for section_index in range(problem.sections.count)
             ],
         )
 

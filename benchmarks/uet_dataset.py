@@ -418,7 +418,7 @@ def evaluate_official_baseline(
 
     if has_actual_rooms:
         room_ids_by_code = {
-            room_code: index for index, room_code in enumerate(dataset.problem.room_codes)
+            room_code: index for index, room_code in enumerate(dataset.problem.rooms.codes)
         }
         rooms_by_section = [
             [room_ids_by_code[room_code] for room_code in section.actual_rooms]

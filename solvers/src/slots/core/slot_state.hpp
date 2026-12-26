@@ -175,7 +175,7 @@ public:
 private:
   [[nodiscard]] auto fits_load_delta(SlotId slot, PoolId pool, SlotLoad delta) const noexcept
       -> bool {
-    return problem_->pool_limits[pool].accepts(slot_loads_[slot, pool] + delta);
+    return problem_->room_pools.limits[pool].accepts(slot_loads_[slot, pool] + delta);
   }
   [[nodiscard]] auto build_kempe_chain(
       ExamId seed_exam,

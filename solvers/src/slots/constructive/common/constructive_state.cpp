@@ -51,10 +51,10 @@ struct ExamPriority {
 ConstructiveState::ConstructiveState(const evaluation::SlotEvaluator& evaluator)
     : state_(evaluator),
       evaluator_(&evaluator),
-      proximity_delta_(evaluator.problem()->num_exams, evaluator.problem()->num_slots, 0.0),
-      pool_peak_loads_(evaluator.problem()->num_room_pools, SlotLoad{}),
-      slot_in_tight_list_(evaluator.problem()->num_slots, uint8_t{0}) {
-  tight_slots_.reserve(evaluator.problem()->num_slots);
+      proximity_delta_(evaluator.problem()->exams.count(), evaluator.problem()->slots.count(), 0.0),
+      pool_peak_loads_(evaluator.problem()->room_pools.count(), SlotLoad{}),
+      slot_in_tight_list_(evaluator.problem()->slots.count(), uint8_t{0}) {
+  tight_slots_.reserve(evaluator.problem()->slots.count());
   reset();
 }
 
@@ -68,7 +68,7 @@ void ConstructiveState::reset() {
   tight_slots_.clear();
   std::ranges::fill(slot_in_tight_list_, uint8_t{0});
 
-  for (SlotId slot : problem().slots()) {
+  for (SlotId slot : problem().slots.ids()) {
     record_tight_slot(slot);
   }
   is_clean_ = true;
@@ -83,8 +83,8 @@ void ConstructiveState::record_tight_slot(SlotId slot) {
 
 auto ConstructiveState::can_fit_peak_loads(ExamId exam) const noexcept -> bool {
   return std::ranges::all_of(
-      problem().exam_pool_demands[exam], [&](const PoolDemand& demand) -> bool {
-        return problem().pool_limits[demand.pool].accepts(
+      problem().exams.pool_demands[exam], [&](const PoolDemand& demand) -> bool {
+        return problem().room_pools.limits[demand.pool].accepts(
             pool_peak_loads_[demand.pool] + demand.load
         );
       }
@@ -138,7 +138,7 @@ auto ConstructiveState::select_next_exam() const noexcept -> ExamId {
   const ProblemData& current_problem = problem();
   ExamId best_exam = INVALID_EXAM;
   ExamPriority best_key{};
-  for (ExamId exam : current_problem.exams()) {
+  for (ExamId exam : current_problem.exams.ids()) {
     if (state_.assigned_slot(exam) != UNASSIGNED_SLOT) {
       continue;
     }
@@ -146,7 +146,7 @@ auto ConstructiveState::select_next_exam() const noexcept -> ExamId {
       return exam;
     }
     const int feasibility_cap =
-        best_exam == INVALID_EXAM ? current_problem.num_slots : best_key.feasible_slots;
+        best_exam == INVALID_EXAM ? current_problem.slots.count() : best_key.feasible_slots;
     const int feasible_count = count_feasible_slots_capped(exam, feasibility_cap);
     if (feasible_count == 0) {
       return exam;
@@ -156,9 +156,9 @@ auto ConstructiveState::select_next_exam() const noexcept -> ExamId {
     }
     const ExamPriority key{
         .feasible_slots = feasible_count,
-        .conflict_degree = current_problem.conflicts_csr[exam].size(),
-        .weighted_conflict_degree = current_problem.weighted_conflict_degrees[exam],
-        .student_count = current_problem.exam_student_counts[exam],
+        .conflict_degree = current_problem.conflicts.degree(exam),
+        .weighted_conflict_degree = current_problem.conflicts.weighted_degree(exam),
+        .student_count = current_problem.exams.student_counts[exam],
     };
     if (key > best_key) {
       best_exam = exam;
@@ -177,7 +177,7 @@ auto ConstructiveState::delta_penalty(ExamId exam, SlotId slot) const noexcept -
 void ConstructiveState::assign(ExamId exam, SlotId slot, double precomputed_delta) {
   is_clean_ = false;
   state_.assign(exam, slot, precomputed_delta);
-  for (const PoolDemand& demand : problem().exam_pool_demands[exam]) {
+  for (const PoolDemand& demand : problem().exams.pool_demands[exam]) {
     const SlotLoad load = state_.slot_load(slot, demand.pool);
     SlotLoad& peak = pool_peak_loads_[demand.pool];
     peak.students = std::max(peak.students, load.students);

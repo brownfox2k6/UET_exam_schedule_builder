@@ -10,6 +10,7 @@
 #include "domain/types.hpp"
 #include "utils/exception.hpp"
 #include "utils/matrix.hpp"
+#include "utils/span.hpp"
 
 namespace cetp {
 namespace {
@@ -17,11 +18,11 @@ namespace {
 enum class FeasibilityCheckMode : int8_t { ThrowOnFirst, CollectAll };
 
 void validate_schedule_length(const ProblemData& problem, ScheduleView schedule) {
-  if (schedule.size() != problem.num_exams) {
+  if (schedule.size() != problem.exams.count()) {
     throw invalid_argument(
         "Schedule length ({}) must match the number of exams ({})",
         schedule.size(),
-        problem.num_exams
+        problem.exams.count()
     );
   }
 }
@@ -32,26 +33,27 @@ void check_slot_and_conflict_rules(
     FeasibilityCheckMode mode,
     Stage1FeasibilityReport& report
 ) {
-  for (ExamId exam : problem.exams()) {
+  for (ExamId exam : problem.exams.ids()) {
     const SlotId slot = schedule[exam];
-    if (!std::ranges::binary_search(problem.feasible_slots_by_exam[exam], slot)) {
+    if (!std::ranges::binary_search(problem.exams.feasible_slots[exam], slot)) {
       if (mode == FeasibilityCheckMode::ThrowOnFirst) {
         throw invalid_argument(
-            "Exam '{}' assigned to infeasible slot {}", problem.exam_codes[exam], slot
+            "Exam '{}' assigned to infeasible slot {}", problem.exams.codes[exam], slot
         );
       }
       ++report.infeasible_slot_assignments;
     }
 
-    const auto [conflict_exams, shared_counts] = problem.conflicts_csr[exam];
+    const Span<const ExamId> conflict_exams = problem.conflicts.neighbors(exam);
+    const Span<const int> shared_counts = problem.conflicts.shared_students(exam);
     for (int neighbor_index = 0; neighbor_index < conflict_exams.size(); ++neighbor_index) {
       const ExamId other = conflict_exams[neighbor_index];
       if (other > exam && slot == schedule[other]) {
         if (mode == FeasibilityCheckMode::ThrowOnFirst) {
           throw invalid_argument(
               "Exams '{}' and '{}' conflict in slot {}",
-              problem.exam_codes[exam],
-              problem.exam_codes[other],
+              problem.exams.codes[exam],
+              problem.exams.codes[other],
               slot
           );
         }
@@ -63,10 +65,10 @@ void check_slot_and_conflict_rules(
 }
 
 auto build_slot_loads(const ProblemData& problem, ScheduleView schedule) -> Matrix<SlotLoad> {
-  Matrix<SlotLoad> slot_loads(problem.num_slots, problem.num_room_pools, SlotLoad{});
-  for (ExamId exam : problem.exams()) {
+  Matrix<SlotLoad> slot_loads(problem.slots.count(), problem.room_pools.count(), SlotLoad{});
+  for (ExamId exam : problem.exams.ids()) {
     const SlotId slot = schedule[exam];
-    for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
+    for (const PoolDemand& demand : problem.exams.pool_demands[exam]) {
       slot_loads[slot, demand.pool] += demand.load;
     }
   }
@@ -80,10 +82,10 @@ void check_pool_capacity_rules(
     Stage1FeasibilityReport& report
 ) {
   report.slot_loads = build_slot_loads(problem, schedule);
-  for (SlotId slot : problem.slots()) {
-    for (PoolId pool : problem.room_pools()) {
+  for (SlotId slot : problem.slots.ids()) {
+    for (PoolId pool : problem.room_pools.ids()) {
       const SlotLoad load = report.slot_loads[slot, pool];
-      const CapacityLimit limit = problem.pool_limits[pool];
+      const CapacityLimit limit = problem.room_pools.limits[pool];
       if (limit.accepts(load)) {
         continue;
       }
@@ -127,11 +129,11 @@ auto run_stage_1_feasibility_checks(
 
 void validate_schedule_bounds(const ProblemData& problem, ScheduleView schedule) {
   validate_schedule_length(problem, schedule);
-  for (ExamId exam : problem.exams()) {
+  for (ExamId exam : problem.exams.ids()) {
     const SlotId slot = schedule[exam];
-    if (slot < 0 || slot >= problem.num_slots) {
+    if (slot < 0 || slot >= problem.slots.count()) {
       throw invalid_argument(
-          "Exam '{}' assigned to out-of-range slot {}", problem.exam_codes[exam], slot
+          "Exam '{}' assigned to out-of-range slot {}", problem.exams.codes[exam], slot
       );
     }
   }

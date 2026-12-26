@@ -359,7 +359,7 @@ def test_invalid_schedule_and_penalty_mismatch_abort_without_writing_jsonl(
 
     def fake_invalid_schedule(*args: Any, **kwargs: Any) -> solvers.SlotResult:
         return solvers.SlotResult(
-            schedule=[0] * instance.problem.num_exams,
+            schedule=[0] * instance.problem.exams.count,
             penalty=0.0,
             elapsed_seconds=0.1,
             iterations=1,

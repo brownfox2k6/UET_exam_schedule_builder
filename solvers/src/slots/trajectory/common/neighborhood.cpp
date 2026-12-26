@@ -18,12 +18,12 @@ constexpr int MAX_SWAP_PARTNER_ATTEMPTS = 4;
 
 NeighborhoodSampler::NeighborhoodSampler(const ProblemData& problem)
     : move_scratch_(problem) {
-  transitions_.reserve(problem.num_exams);
+  transitions_.reserve(problem.exams.count());
 }
 
 auto NeighborhoodSampler::sample_single_move(const SlotState& state, std::mt19937& random_engine)
     -> std::optional<NeighborhoodMove> {
-  const int num_exams = state.problem().num_exams;
+  const int num_exams = state.problem().exams.count();
   if (num_exams <= 0) {
     return std::nullopt;
   }
@@ -47,7 +47,7 @@ auto NeighborhoodSampler::sample_single_move(const SlotState& state, std::mt1993
 
 auto NeighborhoodSampler::sample_swap_move(const SlotState& state, std::mt19937& random_engine)
     -> std::optional<NeighborhoodMove> {
-  const int num_exams = state.problem().num_exams;
+  const int num_exams = state.problem().exams.count();
   if (num_exams <= 1) {
     return std::nullopt;
   }
@@ -81,11 +81,11 @@ auto NeighborhoodSampler::sample_swap_move(const SlotState& state, std::mt19937&
 auto NeighborhoodSampler::sample_kempe_move(const SlotState& state, std::mt19937& random_engine)
     -> std::optional<NeighborhoodMove> {
   const ProblemData& problem = state.problem();
-  if (problem.num_exams <= 0 || problem.num_slots <= 1) {
+  if (problem.exams.count() <= 0 || problem.slots.count() <= 1) {
     return std::nullopt;
   }
-  const ExamId seed_exam = random_int(random_engine, 0, problem.num_exams);
-  if (problem.feasible_slots_by_exam[seed_exam].size() <= 1) {
+  const ExamId seed_exam = random_int(random_engine, 0, problem.exams.count());
+  if (problem.exams.feasible_slots[seed_exam].size() <= 1) {
     return std::nullopt;
   }
   const SlotId target_slot = state.sample_other_feasible_slot(seed_exam, random_engine);

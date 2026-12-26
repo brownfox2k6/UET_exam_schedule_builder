@@ -1139,7 +1139,7 @@ def test_infeasible_campus_rooms_are_pruned_before_building_room_pools():
         ],
         [solvers.Room("A1", 60, "CampusA"), solvers.Room("B1", 30, "CampusB")],
     )
-    assert pruned_to_restricted.num_room_pools == 2
+    assert pruned_to_restricted.room_pools.count == 2
 
 
 def test_single_room_section_checks_per_campus_room_existence_regardless_of_student_count():
@@ -1169,7 +1169,7 @@ def test_single_room_section_checks_per_campus_room_existence_regardless_of_stud
     problem = solvers.ProblemData(exams, rooms)
 
     # Neither campus is pruned, so all sections remain in the global pool (pool 0 only).
-    assert problem.num_room_pools == 1
+    assert problem.room_pools.count == 1
     # Two oral exams fit in 2 rooms (2 * 20 = 40 <= 50 seats, 2 <= 2 rooms).
     solvers.validate_schedule(problem, [0, 0, 1])
     # Three oral exams in one slot exceed the 2-room / 50-seat capacity (3 * 20 = 60 > 50).

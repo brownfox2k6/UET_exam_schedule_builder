@@ -112,9 +112,9 @@ public:
         params_(&params),
         random_engine_(&random_engine),
         run_(&run),
-        tabu_until_(state.problem().num_exams, state.problem().num_slots, 0),
-        best_admissible_(state.problem().num_exams),
-        best_fallback_(state.problem().num_exams) {}
+        tabu_until_(state.problem().exams.count(), state.problem().slots.count(), 0),
+        best_admissible_(state.problem().exams.count()),
+        best_fallback_(state.problem().exams.count()) {}
 
   void run() {
     const int64_t max_iterations = resolve_optional_limit(params_->num_iterations());

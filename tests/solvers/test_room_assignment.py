@@ -84,9 +84,9 @@ def test_room_codes_map_independently_of_alphabetical_room_order():
     problem = solvers.ProblemData([exam], rooms)
     assignment = solvers.assign_rooms(problem, [0], solvers.RoomAssignmentParams())
 
-    assert problem.room_codes == ["R_LARGE", "R_EXACT"]
+    assert problem.rooms.codes == ["R_LARGE", "R_EXACT"]
     assert assignment.status == Status.OPTIMAL
-    assert [problem.room_codes[r] for r in assignment.rooms_for_section(0)] == ["R_EXACT"]
+    assert [problem.rooms.codes[r] for r in assignment.rooms_for_section(0)] == ["R_EXACT"]
     assert (assignment.room_count, assignment.unused_capacity) == (1, 0)
 
 
@@ -376,7 +376,7 @@ def test_section_picks_same_campus_rooms_when_splitting():
 
     assignment = solvers.assign_rooms(problem, [0], solvers.RoomAssignmentParams())
     assert assignment.status == Status.OPTIMAL
-    assert [problem.room_codes[r] for r in assignment.rooms_for_section(0)] == [
+    assert [problem.rooms.codes[r] for r in assignment.rooms_for_section(0)] == [
         "101-T",
         "102-T",
     ]
@@ -464,7 +464,7 @@ def test_flexible_section_joins_fixed_campus_sibling_in_same_exam():
 
     assignment = solvers.assign_rooms(problem, [0], solvers.RoomAssignmentParams())
     assert assignment.status == Status.OPTIMAL
-    assert [problem.room_codes[r] for r in assignment.rooms_for_section(1)] == ["102-T"]
+    assert [problem.rooms.codes[r] for r in assignment.rooms_for_section(1)] == ["102-T"]
     assert (
         assignment.room_count,
         assignment.extra_campuses,
@@ -507,7 +507,7 @@ def test_single_exam_spanning_three_campuses_reports_two_extra_campuses():
         exams,
         [room.capacity for room in rooms],
         [room.campus for room in rooms],
-        problem.room_codes,
+        problem.rooms.codes,
     )
 
 
@@ -756,8 +756,8 @@ def test_interleaved_multi_section_slots_and_empty_slots_scatter_rooms_correctly
 
     assignment = solvers.assign_rooms(problem, schedule, params, base_seed=7)
     assert assignment.status == Status.OPTIMAL
-    assert problem.section_to_exam == [0, 0, 0, 1, 1, 2, 2]
-    assert [assignment.rooms_for_section(i) for i in range(problem.num_sections)] == [
+    assert problem.sections.exam_ids == [0, 0, 0, 1, 1, 2, 2]
+    assert [assignment.rooms_for_section(i) for i in range(problem.sections.count)] == [
         [0],
         [1],
         [2],
@@ -772,7 +772,7 @@ def test_interleaved_multi_section_slots_and_empty_slots_scatter_rooms_correctly
         exams,
         [r.capacity for r in rooms],
         [r.campus for r in rooms],
-        problem.room_codes,
+        problem.rooms.codes,
     )
 
 
@@ -790,7 +790,7 @@ def test_extreme_64bit_base_seeds_and_workers_exceeding_slot_count(base_seed):
     params_seq = solvers.RoomAssignmentParams()
     params_seq.num_workers = 1
     params_many = solvers.RoomAssignmentParams()
-    params_many.num_workers = 8  # Exceeds problem.num_slots (3).
+    params_many.num_workers = 8  # Exceeds problem.slots.count (3).
 
     res_seq = solvers.assign_rooms(problem, schedule, params_seq, base_seed=base_seed)
     res_many = solvers.assign_rooms(problem, schedule, params_many, base_seed=base_seed)
@@ -970,7 +970,7 @@ def test_matches_exhaustive_3level_campus_optimum_and_parallel_determinism(seed)
             parallel_result.unused_capacity,
         ) == expected
         # Verify hard single-campus rule per section and exact determinism across 1 vs 2 workers.
-        for section_index in range(problem.num_sections):
+        for section_index in range(problem.sections.count):
             chosen = sequential_result.rooms_for_section(section_index)
             assert chosen == parallel_result.rooms_for_section(section_index)
             assert len({campuses[room] for room in chosen}) == 1
@@ -1104,7 +1104,7 @@ def test_diagnose_room_assignment_matches_feasible_assignments_and_exports():
     assert assignment.found
 
     from_assignment = solvers.diagnose_room_assignment(problem, [0, 0], assignment)
-    raw_rooms = [assignment.rooms_for_section(section) for section in range(problem.num_sections)]
+    raw_rooms = [assignment.rooms_for_section(section) for section in range(problem.sections.count)]
     from_raw = solvers.diagnose_room_assignment(problem, [0, 0], raw_rooms)
 
     assert from_assignment == from_raw

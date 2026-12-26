@@ -42,20 +42,20 @@ def _snapshot_instance(instance: SyntheticInstance) -> dict[str, Any]:
             for exam in instance.exams
         ],
         "problem": {
-            "num_exams": instance.problem.num_exams,
-            "num_sections": instance.problem.num_sections,
-            "num_students": instance.problem.num_students,
-            "num_enrollments": instance.problem.num_enrollments,
-            "num_rooms": instance.problem.num_rooms,
-            "num_campuses": instance.problem.num_campuses,
-            "num_room_pools": instance.problem.num_room_pools,
-            "num_slots": instance.problem.num_slots,
-            "exam_codes": list(instance.problem.exam_codes),
-            "section_codes": list(instance.problem.section_codes),
-            "room_codes": list(instance.problem.room_codes),
-            "campus_names": list(instance.problem.campus_names),
-            "student_codes": list(instance.problem.student_codes),
-            "slot_timestamps": list(instance.problem.slot_timestamps),
+            "num_exams": instance.problem.exams.count,
+            "num_sections": instance.problem.sections.count,
+            "num_students": instance.problem.students.count,
+            "num_enrollments": instance.problem.students.total_enrollments,
+            "num_rooms": instance.problem.rooms.count,
+            "num_campuses": instance.problem.campuses.count,
+            "num_room_pools": instance.problem.room_pools.count,
+            "num_slots": instance.problem.slots.count,
+            "exam_codes": list(instance.problem.exams.codes),
+            "section_codes": list(instance.problem.sections.codes),
+            "room_codes": list(instance.problem.rooms.codes),
+            "campus_names": list(instance.problem.campuses.names),
+            "student_codes": list(instance.problem.students.codes),
+            "slot_timestamps": list(instance.problem.slots.timestamps),
         },
         "metadata": instance.metadata.to_dict(),
     }
@@ -105,17 +105,17 @@ def test_named_tiers_structural_properties_and_stage1_feasibility(tier: Syntheti
 
     assert instance.metadata.tier == tier
     assert instance.metadata.seed == 42
-    assert instance.problem.num_exams == config.num_exams
-    assert instance.problem.num_slots == config.num_slots
-    assert instance.problem.num_campuses == config.num_campuses
-    assert instance.problem.num_campuses >= 2
-    assert instance.problem.num_room_pools >= 2
+    assert instance.problem.exams.count == config.num_exams
+    assert instance.problem.slots.count == config.num_slots
+    assert instance.problem.campuses.count == config.num_campuses
+    assert instance.problem.campuses.count >= 2
+    assert instance.problem.room_pools.count >= 2
     assert instance.metadata.num_multi_section_exams >= 1
     assert any(len(exam.sections) >= 2 for exam in instance.exams)
     assert config.oral_section_ratio == pytest.approx(0.20)
     assert instance.metadata.num_restricted_sections >= 1
     assert any(
-        len(section.feasible_rooms) < instance.problem.num_rooms
+        len(section.feasible_rooms) < instance.problem.rooms.count
         for exam in instance.exams
         for section in exam.sections
     )
@@ -223,7 +223,7 @@ def test_zero_conflict_and_unrestricted_single_campus_config_is_feasible():
     assert instance.metadata.realized_conflict_density == 0.0
     assert instance.metadata.num_restricted_sections == 0
     assert instance.metadata.num_multi_section_exams == 0
-    assert instance.problem.num_room_pools == 1
+    assert instance.problem.room_pools.count == 1
     assert _conflict_edges(instance) == set()
     solvers.validate_schedule(instance.problem, list(instance.planted_schedule))
 
@@ -268,13 +268,13 @@ def test_metadata_is_json_serializable_and_immutable():
     assert payload["tier"] == "small"
     assert payload["seed"] == 55
     assert payload["config"] == SYNTHETIC_TIERS["small"].to_dict()
-    assert payload["num_exams"] == instance.problem.num_exams
-    assert payload["num_sections"] == instance.problem.num_sections
-    assert payload["num_students"] == instance.problem.num_students
-    assert payload["num_enrollments"] == instance.problem.num_enrollments
-    assert payload["num_rooms"] == instance.problem.num_rooms
-    assert payload["num_campuses"] == instance.problem.num_campuses
-    assert payload["num_slots"] == instance.problem.num_slots
+    assert payload["num_exams"] == instance.problem.exams.count
+    assert payload["num_sections"] == instance.problem.sections.count
+    assert payload["num_students"] == instance.problem.students.count
+    assert payload["num_enrollments"] == instance.problem.students.total_enrollments
+    assert payload["num_rooms"] == instance.problem.rooms.count
+    assert payload["num_campuses"] == instance.problem.campuses.count
+    assert payload["num_slots"] == instance.problem.slots.count
     assert payload["num_oral_sections"] == instance.metadata.num_oral_sections
 
     with pytest.raises(TypeError):

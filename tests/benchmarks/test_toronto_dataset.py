@@ -64,9 +64,9 @@ def test_all_thirteen_toronto_instances_match_published_specifications(instance_
     assert metadata.num_slots == specification.num_slots
     assert metadata.slot_capacity == specification.slot_capacity
 
-    assert dataset.problem.num_exams == specification.published_exams
-    assert dataset.problem.num_slots == specification.num_slots
-    assert dataset.problem.num_rooms == len(dataset.rooms)
+    assert dataset.problem.exams.count == specification.published_exams
+    assert dataset.problem.slots.count == specification.num_slots
+    assert dataset.problem.rooms.count == len(dataset.rooms)
     assert sum(room.capacity for room in dataset.rooms) == specification.slot_capacity
     assert len(dataset.slot_timestamps) == specification.num_slots
     for slot_index in range(1, len(dataset.slot_timestamps)):

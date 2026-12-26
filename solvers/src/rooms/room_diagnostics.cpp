@@ -22,18 +22,18 @@ void validate_diagnostic_inputs(
     const JaggedArray<RoomId>& rooms_by_section
 ) {
   validate_schedule_bounds(problem, schedule);
-  if (rooms_by_section.num_rows() != problem.num_sections) {
+  if (rooms_by_section.num_rows() != problem.sections.count()) {
     throw invalid_argument(
         "Room assignments length ({}) must match the number of sections ({})",
         rooms_by_section.num_rows(),
-        problem.num_sections
+        problem.sections.count()
     );
   }
-  for (SectionId section : problem.sections()) {
+  for (SectionId section : problem.sections.ids()) {
     for (RoomId room : rooms_by_section[section]) {
-      if (room < 0 || room >= problem.num_rooms) {
+      if (room < 0 || room >= problem.rooms.count()) {
         throw invalid_argument(
-            "Section '{}' assigned to out-of-range room {}", problem.section_codes[section], room
+            "Section '{}' assigned to out-of-range room {}", problem.sections.codes[section], room
         );
       }
     }
@@ -51,14 +51,14 @@ public:
   RoomDiagnosticsAccumulator(const ProblemData& problem, ScheduleView schedule)
       : problem_(&problem),
         schedule_(schedule),
-        slot_room_occupants_(problem.num_slots, problem.num_rooms, 0),
-        seated_opened_rooms_(problem.num_slots, problem.num_rooms, 0),
-        seen_room_stamp_(problem.num_rooms, INVALID_SECTION),
-        exam_campus_stamp_(problem.num_campuses, INVALID_EXAM) {}
+        slot_room_occupants_(problem.slots.count(), problem.rooms.count(), 0),
+        seated_opened_rooms_(problem.slots.count(), problem.rooms.count(), 0),
+        seen_room_stamp_(problem.rooms.count(), INVALID_SECTION),
+        exam_campus_stamp_(problem.campuses.count(), INVALID_EXAM) {}
 
   [[nodiscard]] auto compute(const JaggedArray<RoomId>& rooms_by_section)
       -> RoomAssignmentDiagnostics {
-    for (ExamId exam : problem_->exams()) {
+    for (ExamId exam : problem_->exams.ids()) {
       accumulate_exam(exam, rooms_by_section);
     }
     diagnostics_.unused_capacity = seated_opened_capacity_ - seated_students_;
@@ -69,7 +69,7 @@ private:
   void accumulate_exam(ExamId exam, const JaggedArray<RoomId>& rooms_by_section) {
     const SlotId slot = schedule_[exam];
     int exam_distinct_campuses = 0;
-    for (SectionId section : problem_->sections_of_exam(exam)) {
+    for (SectionId section : problem_->exams.sections_of(exam)) {
       accumulate_section(
           {.exam = exam, .slot = slot, .section = section},
           rooms_by_section[section],
@@ -92,9 +92,9 @@ private:
       Span<const RoomId> assigned_rooms,
       int& exam_distinct_campuses
   ) {
-    const bool single_room = problem_->section_single_room[context.section] != 0;
+    const bool single_room = problem_->sections.is_single_room[context.section] != 0;
     if (!single_room) {
-      seated_students_ += int64_t(problem_->section_student_counts[context.section]);
+      seated_students_ += int64_t(problem_->sections.student_counts[context.section]);
     }
     if (assigned_rooms.empty()) {
       ++diagnostics_.unassigned_sections;
@@ -113,10 +113,10 @@ private:
       }
       return;
     }
-    if (summary.unique_rooms < problem_->section_min_rooms[context.section]) {
+    if (summary.unique_rooms < problem_->sections.min_rooms[context.section]) {
       ++diagnostics_.room_count_violations;
     }
-    if (summary.unique_capacity < int64_t(problem_->section_student_counts[context.section])) {
+    if (summary.unique_capacity < int64_t(problem_->sections.student_counts[context.section])) {
       ++diagnostics_.capacity_violations;
     }
   }
@@ -129,7 +129,7 @@ private:
   ) -> SectionSummary {
     SectionSummary summary;
     std::optional<CampusId> first_campus;
-    const auto feasible_rooms = problem_->feasible_rooms_by_section[context.section];
+    const auto feasible_rooms = problem_->sections.feasible_rooms[context.section];
 
     for (RoomId room : assigned_rooms) {
       if (seen_room_stamp_[room] == context.section) {
@@ -138,13 +138,13 @@ private:
       }
       seen_room_stamp_[room] = context.section;
       ++summary.unique_rooms;
-      summary.unique_capacity += int64_t(problem_->room_capacities[room]);
+      summary.unique_capacity += int64_t(problem_->rooms.capacities[room]);
 
       if (!std::ranges::binary_search(feasible_rooms, room)) {
         ++diagnostics_.infeasible_room_assignments;
       }
 
-      const CampusId campus = problem_->room_campus_ids[room];
+      const CampusId campus = problem_->rooms.campus_ids[room];
       if (!first_campus.has_value()) {
         first_campus = campus;
       } else if (campus != *first_campus) {
@@ -165,7 +165,7 @@ private:
 
       if (!single_room && seated_opened_rooms_[context.slot, room] == 0) {
         seated_opened_rooms_[context.slot, room] = 1;
-        seated_opened_capacity_ += int64_t(problem_->room_capacities[room]);
+        seated_opened_capacity_ += int64_t(problem_->rooms.capacities[room]);
       }
     }
 

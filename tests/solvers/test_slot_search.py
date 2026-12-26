@@ -2164,7 +2164,7 @@ def test_kempe_chain_delta_parity_with_many_distinct_room_pools():
         for exam_index in range(num_pools_restricted)
     ]
     problem = solvers.ProblemData(exams, rooms)
-    assert problem.num_room_pools > 64
+    assert problem.room_pools.count > 64
 
     for evaluation_params in (
         solvers.EvaluationParams(high_load_penalty_weight=0.0),

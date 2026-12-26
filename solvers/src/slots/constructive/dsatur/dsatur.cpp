@@ -83,7 +83,7 @@ struct ScoredSlot {
 ) -> bool {
   state.reset();
 
-  for (int step = 0; step < state.problem().num_exams; ++step) {
+  for (int step = 0; step < state.problem().exams.count(); ++step) {
     const ExamId exam = state.select_next_exam();
     assert(exam != INVALID_EXAM);
 
@@ -120,10 +120,10 @@ auto solve(
   SearchRun run(budget, callback);
 
   Vector<SlotId> feasible_slots;
-  feasible_slots.reserve(problem.num_slots);
+  feasible_slots.reserve(problem.slots.count());
   Vector<ScoredSlot> scored_slots;
   if (params.candidate_list_size() > 1) {
-    scored_slots.reserve(problem.num_slots);
+    scored_slots.reserve(problem.slots.count());
   }
 
   const int64_t retry_limit = resolve_optional_limit(params.max_retries());

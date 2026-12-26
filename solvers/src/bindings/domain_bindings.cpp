@@ -62,22 +62,50 @@ void bind_domain(nb::module_& module) {
       "rooms"_a,
       nb::call_guard<nb::gil_scoped_release>()
   );
-  problem.def_ro("num_exams", &ProblemData::num_exams);
-  problem.def_ro("num_slots", &ProblemData::num_slots);
-  problem.def_ro("num_rooms", &ProblemData::num_rooms);
-  problem.def_ro("num_campuses", &ProblemData::num_campuses);
-  problem.def_ro("num_room_pools", &ProblemData::num_room_pools);
-  problem.def_ro("num_sections", &ProblemData::num_sections);
-  problem.def_ro("num_students", &ProblemData::num_students);
-  problem.def_ro("num_enrollments", &ProblemData::num_enrollments);
-  problem.def_ro("total_room_capacity", &ProblemData::total_room_capacity);
-  problem.def_ro("exam_codes", &ProblemData::exam_codes);
-  problem.def_ro("section_codes", &ProblemData::section_codes);
-  problem.def_ro("room_codes", &ProblemData::room_codes);
-  problem.def_ro("campus_names", &ProblemData::campus_names);
-  problem.def_ro("student_codes", &ProblemData::student_codes);
-  problem.def_ro("slot_timestamps", &ProblemData::slot_timestamps);
-  problem.def_ro("section_to_exam", &ProblemData::section_to_exam);
+  auto problem_exams = nb::class_<ProblemData::Exams>(problem, "Exams");
+  problem_exams.def_ro("codes", &ProblemData::Exams::codes);
+  problem_exams.def_prop_ro("count", &ProblemData::Exams::count);
+  problem_exams.def("__len__", &ProblemData::Exams::count);
+
+  auto problem_sections = nb::class_<ProblemData::Sections>(problem, "Sections");
+  problem_sections.def_ro("codes", &ProblemData::Sections::codes);
+  problem_sections.def_ro("exam_ids", &ProblemData::Sections::exam_ids);
+  problem_sections.def_prop_ro("count", &ProblemData::Sections::count);
+  problem_sections.def("__len__", &ProblemData::Sections::count);
+
+  auto problem_rooms = nb::class_<ProblemData::Rooms>(problem, "Rooms");
+  problem_rooms.def_ro("codes", &ProblemData::Rooms::codes);
+  problem_rooms.def_ro("total_capacity", &ProblemData::Rooms::total_capacity);
+  problem_rooms.def_prop_ro("count", &ProblemData::Rooms::count);
+  problem_rooms.def("__len__", &ProblemData::Rooms::count);
+
+  auto problem_campuses = nb::class_<ProblemData::Campuses>(problem, "Campuses");
+  problem_campuses.def_ro("names", &ProblemData::Campuses::names);
+  problem_campuses.def_prop_ro("count", &ProblemData::Campuses::count);
+  problem_campuses.def("__len__", &ProblemData::Campuses::count);
+
+  auto problem_slots = nb::class_<ProblemData::Slots>(problem, "Slots");
+  problem_slots.def_ro("timestamps", &ProblemData::Slots::timestamps);
+  problem_slots.def_prop_ro("count", &ProblemData::Slots::count);
+  problem_slots.def("__len__", &ProblemData::Slots::count);
+
+  auto problem_students = nb::class_<ProblemData::Students>(problem, "Students");
+  problem_students.def_ro("codes", &ProblemData::Students::codes);
+  problem_students.def_ro("total_enrollments", &ProblemData::Students::total_enrollments);
+  problem_students.def_prop_ro("count", &ProblemData::Students::count);
+  problem_students.def("__len__", &ProblemData::Students::count);
+
+  auto problem_room_pools = nb::class_<ProblemData::RoomPools>(problem, "RoomPools");
+  problem_room_pools.def_prop_ro("count", &ProblemData::RoomPools::count);
+  problem_room_pools.def("__len__", &ProblemData::RoomPools::count);
+
+  problem.def_ro("exams", &ProblemData::exams);
+  problem.def_ro("sections", &ProblemData::sections);
+  problem.def_ro("rooms", &ProblemData::rooms);
+  problem.def_ro("campuses", &ProblemData::campuses);
+  problem.def_ro("slots", &ProblemData::slots);
+  problem.def_ro("students", &ProblemData::students);
+  problem.def_ro("room_pools", &ProblemData::room_pools);
 
   module.def(
       "validate_schedule",

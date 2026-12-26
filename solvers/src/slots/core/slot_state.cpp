@@ -15,9 +15,9 @@ namespace cetp::slots {
 namespace {
 
 auto compute_pool_max_demands(const ProblemData& problem) -> Vector<SlotLoad> {
-  Vector<SlotLoad> max_demands(problem.num_room_pools, SlotLoad{});
-  for (ExamId exam : problem.exams()) {
-    for (const PoolDemand& demand : problem.exam_pool_demands[exam]) {
+  Vector<SlotLoad> max_demands(problem.room_pools.count(), SlotLoad{});
+  for (ExamId exam : problem.exams.ids()) {
+    for (const PoolDemand& demand : problem.exams.pool_demands[exam]) {
       SlotLoad& entry = max_demands[demand.pool];
       entry.students = std::max(entry.students, demand.load.students);
       entry.min_rooms = std::max(entry.min_rooms, demand.load.min_rooms);
@@ -38,18 +38,18 @@ auto for_each_pool_demand_difference(
     ExamId incoming_exam,
     Callback callback
 ) -> bool {
-  const Span<const PoolDemand> outgoing_demands = problem.exam_pool_demands[outgoing_exam];
-  const Span<const PoolDemand> incoming_demands = problem.exam_pool_demands[incoming_exam];
+  const Span<const PoolDemand> outgoing_demands = problem.exams.pool_demands[outgoing_exam];
+  const Span<const PoolDemand> incoming_demands = problem.exams.pool_demands[incoming_exam];
   int outgoing_index = 0;
   int incoming_index = 0;
 
   while (outgoing_index < outgoing_demands.size() || incoming_index < incoming_demands.size()) {
     const PoolId outgoing_pool = outgoing_index < outgoing_demands.size()
                                      ? outgoing_demands[outgoing_index].pool
-                                     : problem.num_room_pools;
+                                     : problem.room_pools.count();
     const PoolId incoming_pool = incoming_index < incoming_demands.size()
                                      ? incoming_demands[incoming_index].pool
-                                     : problem.num_room_pools;
+                                     : problem.room_pools.count();
     const PoolId pool = std::min(outgoing_pool, incoming_pool);
     const SlotLoad outgoing_load =
         outgoing_pool == pool ? outgoing_demands[outgoing_index++].load : SlotLoad{};
@@ -68,24 +68,24 @@ auto for_each_pool_demand_difference(
 }  // namespace
 
 MoveScratch::MoveScratch(const ProblemData& problem)
-    : in_chain_(problem.num_exams, 0),
-      pool_delta_index_(problem.num_room_pools, UNSET_INDEX) {
-  exams_.reserve(problem.num_exams);
-  destination_slots_.reserve(problem.num_exams);
-  touched_pool_deltas_.reserve(problem.num_room_pools);
+    : in_chain_(problem.exams.count(), 0),
+      pool_delta_index_(problem.room_pools.count(), UNSET_INDEX) {
+  exams_.reserve(problem.exams.count());
+  destination_slots_.reserve(problem.exams.count());
+  touched_pool_deltas_.reserve(problem.room_pools.count());
 }
 
 SlotState::SlotState(const evaluation::SlotEvaluator& evaluator)
     : problem_(evaluator.problem()),
       evaluator_(&evaluator),
-      conflicting_exams_count_(problem_->num_exams, problem_->num_slots, 0),
-      assigned_slots_(problem_->num_exams, UNASSIGNED_SLOT),
-      available_slots_by_exam_(problem_->feasible_slots_by_exam, problem_->num_slots),
-      slot_loads_(problem_->num_slots, problem_->num_room_pools, SlotLoad{}),
+      conflicting_exams_count_(problem_->exams.count(), problem_->slots.count(), 0),
+      assigned_slots_(problem_->exams.count(), UNASSIGNED_SLOT),
+      available_slots_by_exam_(problem_->exams.feasible_slots, problem_->slots.count()),
+      slot_loads_(problem_->slots.count(), problem_->room_pools.count(), SlotLoad{}),
       pool_max_demands_(compute_pool_max_demands(*problem_)),
-      slot_tight_pools_(problem_->num_slots, 0) {
-  for (PoolId pool : problem_->room_pools()) {
-    if (!problem_->pool_limits[pool].accepts(pool_max_demands_[pool])) {
+      slot_tight_pools_(problem_->slots.count(), 0) {
+  for (PoolId pool : problem_->room_pools.ids()) {
+    if (!problem_->room_pools.limits[pool].accepts(pool_max_demands_[pool])) {
       ++base_tight_pools_;
     }
   }
@@ -104,9 +104,9 @@ void SlotState::reset() noexcept {
 }
 
 void SlotState::load(ScheduleView schedule) noexcept {
-  assert(schedule.size() == problem_->num_exams);
+  assert(schedule.size() == problem_->exams.count());
   reset();
-  for (ExamId exam : problem_->exams()) {
+  for (ExamId exam : problem_->exams.ids()) {
     place_exam(exam, schedule[exam]);
   }
   recompute_exact_penalty();
@@ -118,7 +118,7 @@ void SlotState::update_slot_tightness(
     SlotLoad previous_load,
     SlotLoad new_load
 ) noexcept {
-  const CapacityLimit limit = problem_->pool_limits[pool];
+  const CapacityLimit limit = problem_->room_pools.limits[pool];
   const SlotLoad max_demand = pool_max_demands_[pool];
   const bool was_tight = !limit.accepts(previous_load + max_demand);
   const bool is_tight = !limit.accepts(new_load + max_demand);
@@ -138,7 +138,7 @@ auto SlotState::can_fit_capacity(ExamId exam, SlotId slot) const noexcept -> boo
     return true;
   }
   return std::ranges::all_of(
-      problem_->exam_pool_demands[exam], [&](const PoolDemand& demand) -> bool {
+      problem_->exams.pool_demands[exam], [&](const PoolDemand& demand) -> bool {
         return fits_load_delta(slot, demand.pool, demand.load);
       }
   );
@@ -178,7 +178,7 @@ auto SlotState::evaluate_swap(ExamId exam_1, ExamId exam_2, MoveScratch& scratch
 
   // Both exams vacate their current slots simultaneously, so a direct conflict between them does
   // not block the swap.
-  const int mutual_conflict = problem_->has_conflict(exam_1, exam_2) ? 1 : 0;
+  const int mutual_conflict = problem_->conflicts.has(exam_1, exam_2) ? 1 : 0;
   const int conflicts_in_slot_1 = conflicting_exams_count_[exam_2, slot_1] - mutual_conflict;
   const int conflicts_in_slot_2 = conflicting_exams_count_[exam_1, slot_2] - mutual_conflict;
   if (conflicts_in_slot_1 != 0 || conflicts_in_slot_2 != 0) {
@@ -232,7 +232,7 @@ auto SlotState::build_kempe_chain(ExamId seed_exam, SlotId target_slot, MoveScra
     }
 
     const bool moves_to_target = current_slot == source_slot;
-    for (const PoolDemand& demand : problem_->exam_pool_demands[exam]) {
+    for (const PoolDemand& demand : problem_->exams.pool_demands[exam]) {
       const SlotLoad signed_load = moves_to_target ? demand.load : -demand.load;
       const int entry_index = scratch.pool_delta_index_[demand.pool];
       if (entry_index == MoveScratch::UNSET_INDEX) {
@@ -243,7 +243,7 @@ auto SlotState::build_kempe_chain(ExamId seed_exam, SlotId target_slot, MoveScra
       }
     }
 
-    for (ExamId neighbor : problem_->conflicts_csr[exam].indices) {
+    for (ExamId neighbor : problem_->conflicts.neighbors(exam)) {
       if (scratch.in_chain_[neighbor] == 0 && assigned_slots_[neighbor] == destination_slot) {
         scratch.in_chain_[neighbor] = 1;
         scratch.exams_.push_back(neighbor);
@@ -337,13 +337,13 @@ void SlotState::place_exam(ExamId exam, SlotId slot) noexcept {
   assert(assigned_slots_[exam] == UNASSIGNED_SLOT && "Exam must be unassigned");
   assert(can_assign(exam, slot));
 
-  for (ExamId conflict_exam : problem_->conflicts_csr[exam].indices) {
+  for (ExamId conflict_exam : problem_->conflicts.neighbors(exam)) {
     int& count = conflicting_exams_count_[conflict_exam, slot];
     if (count++ == 0 && available_slots_by_exam_.has_option(conflict_exam, slot)) {
       available_slots_by_exam_.remove(conflict_exam, slot);
     }
   }
-  for (const PoolDemand& demand : problem_->exam_pool_demands[exam]) {
+  for (const PoolDemand& demand : problem_->exams.pool_demands[exam]) {
     SlotLoad& load = slot_loads_[slot, demand.pool];
     const SlotLoad previous = load;
     load += demand.load;
@@ -355,14 +355,14 @@ void SlotState::place_exam(ExamId exam, SlotId slot) noexcept {
 void SlotState::remove_exam(ExamId exam) noexcept {
   const SlotId current_slot = assigned_slots_[exam];
 
-  for (ExamId conflict_exam : problem_->conflicts_csr[exam].indices) {
+  for (ExamId conflict_exam : problem_->conflicts.neighbors(exam)) {
     int& count = conflicting_exams_count_[conflict_exam, current_slot];
     assert(count > 0);
     if (--count == 0 && available_slots_by_exam_.has_option(conflict_exam, current_slot)) {
       available_slots_by_exam_.restore(conflict_exam, current_slot);
     }
   }
-  for (const PoolDemand& demand : problem_->exam_pool_demands[exam]) {
+  for (const PoolDemand& demand : problem_->exams.pool_demands[exam]) {
     SlotLoad& load = slot_loads_[current_slot, demand.pool];
     const SlotLoad previous = load;
     load -= demand.load;

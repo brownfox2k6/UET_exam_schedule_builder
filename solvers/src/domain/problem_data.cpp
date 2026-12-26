@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <ranges>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -28,64 +27,6 @@
 namespace cetp {
 namespace {
 
-auto validate_input(const Vector<Exam>& exams, const Vector<Room>& rooms)
-    -> std::unordered_map<std::string_view, RoomId> {
-  if (exams.empty()) {
-    throw invalid_argument("ProblemData: exams must not be empty");
-  }
-  if (rooms.empty()) {
-    throw invalid_argument("ProblemData: rooms must not be empty");
-  }
-
-  std::unordered_map<std::string_view, RoomId> room_ids;
-  room_ids.reserve(std::size_t(rooms.size()));
-  for (RoomId room_id = 0; room_id < rooms.size(); ++room_id) {
-    const std::string_view code = rooms[room_id].code();
-    if (!room_ids.emplace(code, room_id).second) {
-      throw invalid_argument("Duplicate room code '{}'", code);
-    }
-  }
-
-  std::unordered_set<std::string_view> unique_exams;
-  unique_exams.reserve(std::size_t(exams.size()));
-  for (const Exam& exam : exams) {
-    if (!unique_exams.emplace(exam.code()).second) {
-      throw invalid_argument("Duplicate exam code '{}'", exam.code());
-    }
-    for (const ExamSection& section : exam.sections()) {
-      for (std::string_view room_code : section.feasible_rooms()) {
-        if (!room_ids.contains(room_code)) {
-          throw invalid_argument(
-              "Exam '{}', section '{}': unknown feasible room code '{}'",
-              exam.code(),
-              section.code(),
-              room_code
-          );
-        }
-      }
-    }
-  }
-
-  return room_ids;
-}
-
-void populate_exams(ProblemData& data, const Vector<Exam>& exams) {
-  data.num_exams = exams.size();
-
-  data.exam_codes.reserve(data.num_exams);
-  data.exam_credits.reserve(data.num_exams);
-  data.exam_student_counts.reserve(data.num_exams);
-
-  for (const Exam& exam : exams) {
-    data.num_sections += exam.sections().size();
-    data.num_enrollments += exam.student_count();
-
-    data.exam_codes.emplace_back(exam.code());
-    data.exam_credits.push_back(exam.credits());
-    data.exam_student_counts.push_back(exam.student_count());
-  }
-}
-
 auto deduplicate_strings(Vector<std::string_view>& values) -> Vector<std::string> {
   std::ranges::sort(values);
   return {values.begin(), std::ranges::unique(values).begin()};
@@ -98,429 +39,429 @@ auto find_sorted_index(const Vector<T>& sorted_values, const Key& key) noexcept 
   return int(iterator - sorted_values.begin());
 }
 
-void populate_students(ProblemData& data, const Vector<Exam>& exams) {
-  Vector<std::string_view> all_enrollments;
-  all_enrollments.reserve(data.num_enrollments);
-  for (const Exam& exam : exams) {
-    for (const ExamSection& section : exam.sections()) {
-      all_enrollments.append_range(section.students());
-    }
+}  // namespace
+
+class ProblemData::Builder {
+public:
+  Builder(const Vector<Exam>& raw_exams, const Vector<Room>& raw_rooms, ProblemData& target)
+      : raw_exams_(&raw_exams),
+        raw_rooms_(&raw_rooms),
+        target_(&target) {}
+
+  void run() {
+    // Phase 1: Validate inputs and build base entity tables.
+    validate_input();
+    build_slots();
+    build_campuses();
+    build_rooms();
+    build_students();
+    build_exams();
+
+    // Phase 2: Build sections (with pruned room bounds) and student conflict graph.
+    build_sections();
+    build_conflicts();
+
+    // Phase 3: Group restricted sections into Stage-1 room pools and aggregate exam demands.
+    build_room_pools();
+    build_exam_pool_demands();
   }
-  data.student_codes = deduplicate_strings(all_enrollments);
-  data.num_students = data.student_codes.size();
-}
 
-auto populate_sections(ProblemData& data, const Vector<Exam>& exams) -> JaggedArray<StudentId> {
-  data.exam_section_offsets.reserve(data.num_exams + 1);
-  data.section_to_exam.reserve(data.num_sections);
-  data.section_codes.reserve(data.num_sections);
-  data.section_student_counts.reserve(data.num_sections);
-  data.section_single_room.reserve(data.num_sections);
+private:
+  struct SectionBounds {
+    int min_rooms = 0;
+    int seat_demand = 0;
+  };
 
-  JaggedArray<StudentId> section_students;
-  section_students.reserve_num_rows(data.num_sections);
-  section_students.reserve_num_elements(data.num_enrollments);
+  struct SectionRoomScratch {
+    Vector<RoomId> section_rooms;
+    Vector<RoomId> pruned_rooms;
+    Vector<int> campus_capacities;
+  };
 
-  ExamId exam_index = 0;
-  for (const Exam& exam : exams) {
-    data.exam_section_offsets.push_back(data.section_to_exam.size());
-    for (const ExamSection& section : exam.sections()) {
-      data.section_to_exam.push_back(exam_index);
-      data.section_codes.emplace_back(section.code());
-      data.section_student_counts.push_back(section.students().size());
-      data.section_single_room.push_back(uint8_t(section.single_room()));
-      for (std::string_view student : section.students()) {
-        section_students.append(find_sorted_index(data.student_codes, student));
+  // --- Phase 1 ---
+
+  void validate_input() {
+    if (raw_exams_->empty()) {
+      throw invalid_argument("ProblemData: exams must not be empty");
+    }
+    if (raw_rooms_->empty()) {
+      throw invalid_argument("ProblemData: rooms must not be empty");
+    }
+
+    room_ids_.reserve(std::size_t(raw_rooms_->size()));
+    for (RoomId room_id = 0; room_id < raw_rooms_->size(); ++room_id) {
+      const std::string_view code = (*raw_rooms_)[room_id].code();
+      if (!room_ids_.emplace(code, room_id).second) {
+        throw invalid_argument("Duplicate room code '{}'", code);
       }
-      section_students.finish_row();
     }
-    ++exam_index;
-  }
-  data.exam_section_offsets.push_back(data.num_sections);
-  return section_students;
-}
 
-auto build_exams_by_student(const ProblemData& data, const JaggedArray<StudentId>& section_students)
-    -> JaggedArray<ExamId> {
-  return JaggedArray<ExamId>::from_buckets(data.num_students, [&](const auto& emit) -> void {
-    for (ExamId exam : data.exams()) {
-      for (SectionId section : data.sections_of_exam(exam)) {
-        for (StudentId student : section_students[section]) {
-          emit(student, exam);
+    std::unordered_set<std::string_view> unique_exams;
+    unique_exams.reserve(std::size_t(raw_exams_->size()));
+    for (const Exam& exam : *raw_exams_) {
+      if (!unique_exams.emplace(exam.code()).second) {
+        throw invalid_argument("Duplicate exam code '{}'", exam.code());
+      }
+      for (const ExamSection& section : exam.sections()) {
+        for (std::string_view room_code : section.feasible_rooms()) {
+          if (!room_ids_.contains(room_code)) {
+            throw invalid_argument(
+                "Exam '{}', section '{}': unknown feasible room code '{}'",
+                exam.code(),
+                section.code(),
+                room_code
+            );
+          }
         }
       }
     }
-  });
-}
+  }
 
-auto populate_conflicts(ProblemData& data, const JaggedArray<StudentId>& section_students)
-    -> Matrix<uint8_t> {
-  const JaggedArray<ExamId> exams_by_student = build_exams_by_student(data, section_students);
+  void build_slots() {
+    Vector<Timestamp> timestamps;
+    for (const Exam& exam : *raw_exams_) {
+      timestamps.append_range(exam.feasible_timestamps());
+    }
+    std::ranges::sort(timestamps);
+    const auto [first, last] = std::ranges::unique(timestamps);
+    timestamps.erase(first, last);
+    target_->slots.timestamps = std::move(timestamps);
+  }
 
-  Matrix<int> conflicts_matrix(data.num_exams, data.num_exams, 0);
-  Matrix<uint8_t> conflict_adjacency(data.num_exams, data.num_exams, 0);
-  for (StudentId student : data.students()) {
-    const auto exams = exams_by_student[student];
-    for (int first_index = 0; first_index < exams.size(); ++first_index) {
-      for (int second_index = first_index + 1; second_index < exams.size(); ++second_index) {
-        ++conflicts_matrix[exams[first_index], exams[second_index]];
-        ++conflicts_matrix[exams[second_index], exams[first_index]];
-        conflict_adjacency[exams[first_index], exams[second_index]] = 1;
-        conflict_adjacency[exams[second_index], exams[first_index]] = 1;
+  void build_campuses() {
+    Vector<std::string_view> unique_campuses;
+    for (const Room& room : *raw_rooms_) {
+      unique_campuses.push_back(room.campus());
+    }
+    target_->campuses.names = deduplicate_strings(unique_campuses);
+  }
+
+  void build_rooms() {
+    for (const Room& room : *raw_rooms_) {
+      target_->rooms.codes.emplace_back(room.code());
+      target_->rooms.capacities.push_back(room.capacity());
+      target_->rooms.total_capacity += int64_t(room.capacity());
+      target_->rooms.campus_ids.push_back(
+          find_sorted_index(target_->campuses.names, room.campus())
+      );
+    }
+  }
+
+  void build_students() {
+    int total_enrollments = 0;
+    Vector<std::string_view> all_enrollments;
+    for (const Exam& exam : *raw_exams_) {
+      total_enrollments += exam.student_count();
+      for (const ExamSection& section : exam.sections()) {
+        all_enrollments.append_range(section.students());
       }
     }
+    target_->students.codes = deduplicate_strings(all_enrollments);
+    target_->students.total_enrollments = total_enrollments;
   }
 
-  data.conflicts_csr = CsrMatrix<int>(conflicts_matrix);
+  void build_exams() {
+    int next_section_offset = 0;
+    for (const Exam& exam : *raw_exams_) {
+      target_->exams.codes.emplace_back(exam.code());
+      target_->exams.credits.push_back(exam.credits());
+      target_->exams.student_counts.push_back(exam.student_count());
+      for (Timestamp timestamp : exam.feasible_timestamps()) {
+        target_->exams.feasible_slots.append(
+            find_sorted_index(target_->slots.timestamps, timestamp)
+        );
+      }
+      target_->exams.feasible_slots.finish_row();
 
-  data.weighted_conflict_degrees.reserve(data.num_exams);
-  for (ExamId exam : data.exams()) {
-    const int count = std::ranges::fold_left(data.conflicts_csr[exam].values, 0, std::plus{});
-    data.weighted_conflict_degrees.push_back(count);
-  }
-  return conflict_adjacency;
-}
-
-void populate_rooms(ProblemData& data, const Vector<Room>& rooms) {
-  data.num_rooms = rooms.size();
-
-  data.room_codes.reserve(data.num_rooms);
-  data.room_capacities.reserve(data.num_rooms);
-
-  Vector<std::string_view> unique_campuses;
-  unique_campuses.reserve(data.num_rooms);
-  for (const Room& room : rooms) {
-    data.room_codes.emplace_back(room.code());
-    data.room_capacities.push_back(room.capacity());
-    data.total_room_capacity += int64_t(room.capacity());
-    unique_campuses.push_back(room.campus());
-  }
-
-  data.campus_names = deduplicate_strings(unique_campuses);
-  data.num_campuses = data.campus_names.size();
-
-  data.room_campus_ids.reserve(data.num_rooms);
-  for (const Room& room : rooms) {
-    data.room_campus_ids.push_back(find_sorted_index(data.campus_names, room.campus()));
-  }
-}
-
-void populate_timestamps(ProblemData& data, const Vector<Exam>& exams) {
-  int count = 0;
-  for (const Exam& exam : exams) {
-    count += exam.feasible_timestamps().size();
-  }
-  Vector<Timestamp> timestamps;
-  timestamps.reserve(count);
-  for (const Exam& exam : exams) {
-    timestamps.append_range(exam.feasible_timestamps());
-  }
-  std::ranges::sort(timestamps);
-  const auto [first, last] = std::ranges::unique(timestamps);
-  timestamps.erase(first, last);
-
-  data.num_slots = timestamps.size();
-  data.slot_timestamps = std::move(timestamps);
-}
-
-void populate_feasible_slots(ProblemData& data, const Vector<Exam>& exams) {
-  int total_num_feasible_slots = 0;
-  for (const Exam& exam : exams) {
-    total_num_feasible_slots += exam.feasible_timestamps().size();
-  }
-  data.feasible_slots_by_exam.reserve_num_rows(data.num_exams);
-  data.feasible_slots_by_exam.reserve_num_elements(total_num_feasible_slots);
-  for (const Exam& exam : exams) {
-    for (Timestamp timestamp : exam.feasible_timestamps()) {
-      data.feasible_slots_by_exam.append(find_sorted_index(data.slot_timestamps, timestamp));
+      target_->exams.section_offsets_.push_back(next_section_offset);
+      next_section_offset += exam.sections().size();
     }
-    data.feasible_slots_by_exam.finish_row();
-  }
-}
-
-struct SectionBounds {
-  int min_rooms = 0;
-  int seat_demand = 0;
-};
-
-struct SectionRoomScratch {
-  Vector<RoomId> section_rooms;
-  Vector<RoomId> pruned_rooms;
-  Vector<int> campus_capacities;
-};
-
-struct SectionDemands {
-  Vector<int> seat_demands;
-  Vector<SectionId> restricted_sections;
-};
-
-struct SectionPoolInfo {
-  Vector<PoolId> pool_ids;
-  Vector<int> seat_demands;
-  JaggedArray<PoolId> superset_pools;
-};
-
-auto bound_single_room_section(const ProblemData& data, SectionRoomScratch& scratch)
-    -> SectionBounds {
-  int min_capacity = I32_MAX;
-  for (RoomId room : scratch.section_rooms) {
-    min_capacity = std::min(min_capacity, data.room_capacities[room]);
-  }
-  scratch.pruned_rooms.assign_range(scratch.section_rooms);
-  std::ranges::sort(scratch.pruned_rooms);
-  return {.min_rooms = 1, .seat_demand = min_capacity};
-}
-
-auto prune_and_bound_section_rooms(
-    const ProblemData& data,
-    SectionId section,
-    SectionRoomScratch& scratch
-) -> SectionBounds {
-  assert(!scratch.section_rooms.empty());
-  scratch.pruned_rooms.clear();
-
-  if (data.section_single_room[section] != 0) {
-    return bound_single_room_section(data, scratch);
+    target_->exams.section_offsets_.push_back(next_section_offset);
   }
 
-  std::ranges::sort(scratch.section_rooms, [&data](RoomId left_room, RoomId right_room) -> bool {
-    const CampusId left_campus = data.room_campus_ids[left_room];
-    const CampusId right_campus = data.room_campus_ids[right_room];
-    return (left_campus != right_campus) ? (left_campus < right_campus) : (left_room < right_room);
-  });
+  // --- Phase 2 ---
 
-  const int students = data.section_student_counts[section];
-  int min_rooms = I32_MAX;
-  int seat_demand = I32_MAX;
+  void build_sections() {
+    SectionRoomScratch scratch;
+    ExamId exam_id = 0;
+    SectionId section_id = 0;
+    for (const Exam& exam : *raw_exams_) {
+      for (const ExamSection& section : exam.sections()) {
+        target_->sections.codes.emplace_back(section.code());
+        target_->sections.exam_ids.push_back(exam_id);
+        target_->sections.student_counts.push_back(section.students().size());
+        target_->sections.is_single_room.push_back(uint8_t(section.single_room()));
 
-  int campus_begin = 0;
-  while (campus_begin < scratch.section_rooms.size()) {
-    const CampusId campus = data.room_campus_ids[scratch.section_rooms[campus_begin]];
-    int campus_end = campus_begin + 1;
-    while (campus_end < scratch.section_rooms.size()
-           && data.room_campus_ids[scratch.section_rooms[campus_end]] == campus) {
-      ++campus_end;
+        for (std::string_view student : section.students()) {
+          section_students_.append(find_sorted_index(target_->students.codes, student));
+        }
+        section_students_.finish_row();
+
+        scratch.section_rooms.clear();
+        for (std::string_view room_code : section.feasible_rooms()) {
+          const auto room_iterator = room_ids_.find(room_code);
+          assert(room_iterator != room_ids_.end());
+          scratch.section_rooms.push_back(room_iterator->second);
+        }
+
+        const SectionBounds bounds = prune_and_bound_section_rooms(exam, section, scratch);
+        target_->sections.feasible_rooms.append_row(scratch.pruned_rooms);
+        target_->sections.min_rooms.push_back(bounds.min_rooms);
+        section_seat_demands_.push_back(bounds.seat_demand);
+
+        if (scratch.pruned_rooms.size() < target_->rooms.count()) {
+          restricted_sections_.push_back(section_id);
+        }
+        ++section_id;
+      }
+      ++exam_id;
+    }
+  }
+
+  auto bound_single_room_section(SectionRoomScratch& scratch) const -> SectionBounds {
+    int min_capacity = I32_MAX;
+    for (RoomId room : scratch.section_rooms) {
+      min_capacity = std::min(min_capacity, target_->rooms.capacities[room]);
+    }
+    scratch.pruned_rooms.assign_range(scratch.section_rooms);
+    std::ranges::sort(scratch.pruned_rooms);
+    return {.min_rooms = 1, .seat_demand = min_capacity};
+  }
+
+  auto prune_and_bound_section_rooms(
+      const Exam& exam,
+      const ExamSection& section,
+      SectionRoomScratch& scratch
+  ) const -> SectionBounds {
+    assert(!scratch.section_rooms.empty());
+    scratch.pruned_rooms.clear();
+
+    if (section.single_room()) {
+      return bound_single_room_section(scratch);
     }
 
-    scratch.campus_capacities.clear();
-    int64_t campus_capacity = 0;
-    for (int index = campus_begin; index < campus_end; ++index) {
-      const int capacity = data.room_capacities[scratch.section_rooms[index]];
-      scratch.campus_capacities.push_back(capacity);
-      campus_capacity += int64_t(capacity);
+    std::ranges::sort(
+        scratch.section_rooms, {}, [this](RoomId room) -> std::pair<CampusId, RoomId> {
+          return {target_->rooms.campus_ids[room], room};
+        }
+    );
+
+    const int num_students = section.students().size();
+    int min_rooms = I32_MAX;
+    int seat_demand = I32_MAX;
+
+    int campus_begin = 0;
+    while (campus_begin < scratch.section_rooms.size()) {
+      const CampusId campus = target_->rooms.campus_ids[scratch.section_rooms[campus_begin]];
+      int campus_end = campus_begin + 1;
+      while (campus_end < scratch.section_rooms.size()
+             && target_->rooms.campus_ids[scratch.section_rooms[campus_end]] == campus) {
+        ++campus_end;
+      }
+
+      const auto campus_rooms = Span<const RoomId>(scratch.section_rooms)
+                                    .subspan(campus_begin, campus_end - campus_begin);
+
+      scratch.campus_capacities.clear();
+      int64_t campus_capacity = 0;
+      for (RoomId room : campus_rooms) {
+        const int capacity = target_->rooms.capacities[room];
+        scratch.campus_capacities.push_back(capacity);
+        campus_capacity += int64_t(capacity);
+      }
+
+      if (campus_capacity >= int64_t(num_students)) {
+        const auto campus_min_rooms =
+            SubsetSum::min_size_to_reach(scratch.campus_capacities, num_students);
+        const auto campus_seat_demand =
+            SubsetSum::min_sum_to_reach(scratch.campus_capacities, num_students);
+        assert(campus_min_rooms.has_value() && campus_seat_demand.has_value());
+        min_rooms = std::min(min_rooms, *campus_min_rooms);
+        seat_demand = std::min(seat_demand, *campus_seat_demand);
+        scratch.pruned_rooms.append_range(campus_rooms);
+      }
+
+      campus_begin = campus_end;
     }
 
-    if (campus_capacity >= int64_t(students)) {
-      const auto campus_min_rooms =
-          SubsetSum::min_size_to_reach(scratch.campus_capacities, students);
-      const auto campus_seat_demand =
-          SubsetSum::min_sum_to_reach(scratch.campus_capacities, students);
-      assert(campus_min_rooms.has_value() && campus_seat_demand.has_value());
-      min_rooms = std::min(min_rooms, *campus_min_rooms);
-      seat_demand = std::min(seat_demand, *campus_seat_demand);
-      for (int index = campus_begin; index < campus_end; ++index) {
-        scratch.pruned_rooms.push_back(scratch.section_rooms[index]);
+    if (scratch.pruned_rooms.empty()) {
+      throw invalid_argument(
+          "Exam '{}', section '{}': no single campus can accommodate {} students",
+          exam.code(),
+          section.code(),
+          num_students
+      );
+    }
+
+    std::ranges::sort(scratch.pruned_rooms);
+    return {.min_rooms = min_rooms, .seat_demand = seat_demand};
+  }
+
+  void build_conflicts() {
+    const int num_exams = target_->exams.count();
+    const JaggedArray<ExamId> exams_by_student = build_exams_by_student();
+
+    Matrix<int> conflicts_matrix(num_exams, num_exams, 0);
+    target_->conflicts.adjacency_ = Matrix<uint8_t>(num_exams, num_exams, 0);
+    for (StudentId student : target_->students.ids()) {
+      const Span<const ExamId> student_exams = exams_by_student[student];
+      for (int index = 0; index < student_exams.size(); ++index) {
+        const ExamId first_exam = student_exams[index];
+        for (ExamId second_exam : student_exams.subspan(index + 1)) {
+          ++conflicts_matrix[first_exam, second_exam];
+          ++conflicts_matrix[second_exam, first_exam];
+          target_->conflicts.adjacency_[first_exam, second_exam] = 1;
+          target_->conflicts.adjacency_[second_exam, first_exam] = 1;
+        }
       }
     }
 
-    campus_begin = campus_end;
+    target_->conflicts.matrix_ = CsrMatrix<int>(conflicts_matrix);
+    for (ExamId exam : target_->exams.ids()) {
+      const int count =
+          std::ranges::fold_left(target_->conflicts.matrix_[exam].values, 0, std::plus{});
+      target_->conflicts.weighted_degrees_.push_back(count);
+    }
   }
 
-  if (scratch.pruned_rooms.empty()) {
-    throw invalid_argument(
-        "Exam '{}', section '{}': no single campus can accommodate {} students",
-        data.exam_codes[data.section_to_exam[section]],
-        data.section_codes[section],
-        students
+  [[nodiscard]] auto build_exams_by_student() const -> JaggedArray<ExamId> {
+    return JaggedArray<ExamId>::from_buckets(
+        target_->students.count(), [&](const auto& emit) -> void {
+          for (ExamId exam : target_->exams.ids()) {
+            for (SectionId section : target_->exams.sections_of(exam)) {
+              for (StudentId student : section_students_[section]) {
+                emit(student, exam);
+              }
+            }
+          }
+        }
     );
   }
 
-  std::ranges::sort(scratch.pruned_rooms);
-  return {.min_rooms = min_rooms, .seat_demand = seat_demand};
-}
+  // --- Phase 3 ---
 
-auto populate_feasible_rooms_and_demands(
-    ProblemData& data,
-    const Vector<Exam>& exams,
-    const std::unordered_map<std::string_view, RoomId>& room_ids
-) -> SectionDemands {
-  int total_num_feasible_rooms = 0;
-  for (const Exam& exam : exams) {
-    for (const ExamSection& section : exam.sections()) {
-      total_num_feasible_rooms += section.feasible_rooms().size();
-    }
-  }
-  data.feasible_rooms_by_section.reserve_num_rows(data.num_sections);
-  data.feasible_rooms_by_section.reserve_num_elements(total_num_feasible_rooms);
-  data.section_min_rooms.resize(data.num_sections);
+  void build_room_pools() {
+    section_pool_ids_.assign(target_->sections.count(), GLOBAL_POOL);
+    target_->room_pools.limits.push_back(
+        {.seats = target_->rooms.total_capacity, .rooms = target_->rooms.count()}
+    );
 
-  Vector<int> section_seat_demands(data.num_sections, 0);
-  Vector<SectionId> restricted_sections;
-  restricted_sections.reserve(data.num_sections);
+    std::ranges::sort(
+        restricted_sections_,
+        std::ranges::lexicographical_compare,
+        [this](SectionId section) -> Span<const RoomId> {
+          return target_->sections.feasible_rooms[section];
+        }
+    );
 
-  SectionRoomScratch scratch;
-
-  SectionId section_index = 0;
-  for (const Exam& exam : exams) {
-    for (const ExamSection& section : exam.sections()) {
-      scratch.section_rooms.clear();
-      scratch.section_rooms.reserve(section.feasible_rooms().size());
-      for (std::string_view room_code : section.feasible_rooms()) {
-        const auto room_iterator = room_ids.find(room_code);
-        assert(room_iterator != room_ids.end());
-        scratch.section_rooms.push_back(room_iterator->second);
-      }
-
-      const SectionBounds bounds = prune_and_bound_section_rooms(data, section_index, scratch);
-      data.feasible_rooms_by_section.append_row(scratch.pruned_rooms);
-      data.section_min_rooms[section_index] = bounds.min_rooms;
-      section_seat_demands[section_index] = bounds.seat_demand;
-
-      if (scratch.pruned_rooms.size() < data.num_rooms) {
-        restricted_sections.push_back(section_index);
-      }
-      ++section_index;
-    }
-  }
-
-  return {
-      .seat_demands = std::move(section_seat_demands),
-      .restricted_sections = std::move(restricted_sections),
-  };
-}
-
-auto build_superset_pools(
-    const ProblemData& data,
-    const Vector<SectionId>& pool_representative_sections
-) -> JaggedArray<PoolId> {
-  // Propagate each restricted pool's demand to every restricted superset pool containing it,
-  // enforcing Hall-type necessary capacity bounds across nested room pools (e.g., computer labs
-  // inside a campus room pool).
-  JaggedArray<PoolId> superset_pools;
-  superset_pools.reserve_num_rows(data.num_room_pools);
-  superset_pools.reserve_num_elements(data.num_room_pools - 1);
-  superset_pools.finish_row();
-
-  for (PoolId pool = FIRST_RESTRICTED_POOL; pool < data.num_room_pools; ++pool) {
-    const auto subset_rooms = data.feasible_rooms_by_section[pool_representative_sections[pool]];
-    for (PoolId candidate = FIRST_RESTRICTED_POOL; candidate < data.num_room_pools; ++candidate) {
-      if (candidate == pool) {
-        superset_pools.append(candidate);
-        continue;
-      }
-      const auto candidate_rooms =
-          data.feasible_rooms_by_section[pool_representative_sections[candidate]];
-      if (subset_rooms.size() < candidate_rooms.size()
-          && std::ranges::includes(candidate_rooms, subset_rooms)) {
-        superset_pools.append(candidate);
-      }
-    }
-    superset_pools.finish_row();
-  }
-  return superset_pools;
-}
-
-auto populate_section_pools(ProblemData& data, SectionDemands section_demands) -> SectionPoolInfo {
-  auto& [section_seat_demands, restricted_sections] = section_demands;
-  Vector<PoolId> section_pool_ids(data.num_sections, GLOBAL_POOL);
-  data.pool_limits.push_back({.seats = data.total_room_capacity, .rooms = data.num_rooms});
-
-  std::ranges::sort(
-      restricted_sections, [&data](SectionId left_section, SectionId right_section) -> bool {
-        return std::ranges::lexicographical_compare(
-            data.feasible_rooms_by_section[left_section],
-            data.feasible_rooms_by_section[right_section]
+    Vector<SectionId> pool_representative_sections = {INVALID_SECTION};
+    PoolId current_pool = GLOBAL_POOL;
+    Span<const RoomId> previous_rooms;
+    for (SectionId section : restricted_sections_) {
+      const auto candidate_rooms = target_->sections.feasible_rooms[section];
+      if (previous_rooms.empty() || !std::ranges::equal(candidate_rooms, previous_rooms)) {
+        ++current_pool;
+        int64_t pool_capacity = 0;
+        for (RoomId room : candidate_rooms) {
+          pool_capacity += int64_t(target_->rooms.capacities[room]);
+        }
+        target_->room_pools.limits.push_back(
+            {.seats = pool_capacity, .rooms = candidate_rooms.size()}
         );
+        pool_representative_sections.push_back(section);
+        previous_rooms = candidate_rooms;
       }
-  );
-
-  Vector<SectionId> pool_representative_sections = {INVALID_SECTION};
-  PoolId current_pool = GLOBAL_POOL;
-  Span<const RoomId> previous_rooms;
-  for (SectionId section : restricted_sections) {
-    const auto rooms = data.feasible_rooms_by_section[section];
-    if (previous_rooms.empty() || !std::ranges::equal(rooms, previous_rooms)) {
-      ++current_pool;
-      int64_t pool_capacity = 0;
-      for (RoomId room : rooms) {
-        pool_capacity += int64_t(data.room_capacities[room]);
-      }
-      data.pool_limits.push_back({.seats = pool_capacity, .rooms = rooms.size()});
-      pool_representative_sections.push_back(section);
-      previous_rooms = rooms;
+      section_pool_ids_[section] = current_pool;
     }
-    section_pool_ids[section] = current_pool;
+
+    superset_pools_ = build_superset_pools(pool_representative_sections);
   }
-  data.num_room_pools = data.pool_limits.size();
 
-  return {
-      .pool_ids = std::move(section_pool_ids),
-      .seat_demands = std::move(section_seat_demands),
-      .superset_pools = build_superset_pools(data, pool_representative_sections),
-  };
-}
+  [[nodiscard]] auto build_superset_pools(
+      const Vector<SectionId>& pool_representative_sections
+  ) const -> JaggedArray<PoolId> {
+    // Propagate each restricted pool's demand to every restricted superset pool containing it,
+    // enforcing Hall-type necessary capacity bounds across nested room pools (e.g., computer labs
+    // inside a campus room pool).
+    const int num_room_pools = pool_representative_sections.size();
+    JaggedArray<PoolId> result;
+    result.finish_row();
 
-void populate_exam_pool_demands(ProblemData& data, const SectionPoolInfo& section_pools) {
-  data.exam_pool_demands.reserve_num_rows(data.num_exams);
-  Vector<PoolDemand> restricted_demands;
-  Vector<PoolDemand> merged_demands;
-
-  for (ExamId exam : data.exams()) {
-    int exam_seat_demand = 0;
-    int min_rooms = 0;
-    restricted_demands.clear();
-    for (SectionId section : data.sections_of_exam(exam)) {
-      const int seat_demand = section_pools.seat_demands[section];
-      exam_seat_demand += seat_demand;
-      min_rooms += data.section_min_rooms[section];
-      const PoolId pool = section_pools.pool_ids[section];
-      if (pool == GLOBAL_POOL) {
-        continue;
+    for (PoolId pool = FIRST_RESTRICTED_POOL; pool < num_room_pools; ++pool) {
+      const auto subset_rooms =
+          target_->sections.feasible_rooms[pool_representative_sections[pool]];
+      for (PoolId candidate = FIRST_RESTRICTED_POOL; candidate < num_room_pools; ++candidate) {
+        if (candidate == pool) {
+          result.append(candidate);
+          continue;
+        }
+        const auto candidate_rooms =
+            target_->sections.feasible_rooms[pool_representative_sections[candidate]];
+        if (subset_rooms.size() < candidate_rooms.size()
+            && std::ranges::includes(candidate_rooms, subset_rooms)) {
+          result.append(candidate);
+        }
       }
-      for (PoolId target_pool : section_pools.superset_pools[pool]) {
-        restricted_demands.push_back({
-            .pool = target_pool,
-            .load = {.students = seat_demand, .min_rooms = data.section_min_rooms[section]},
-        });
-      }
+      result.finish_row();
     }
-
-    std::ranges::sort(restricted_demands, {}, &PoolDemand::pool);
-    merged_demands.clear();
-    merged_demands.push_back({
-        .pool = GLOBAL_POOL,
-        .load = {.students = exam_seat_demand, .min_rooms = min_rooms},
-    });
-    for (const PoolDemand& demand : restricted_demands) {
-      if (merged_demands.back().pool == demand.pool) {
-        merged_demands.back().load += demand.load;
-      } else {
-        merged_demands.push_back(demand);
-      }
-    }
-    data.exam_pool_demands.append_row(merged_demands);
+    return result;
   }
-}
 
-}  // namespace
+  void build_exam_pool_demands() {
+    Vector<PoolDemand> restricted_demands;
+    Vector<PoolDemand> merged_demands;
 
-ProblemData::ProblemData(const Vector<Exam>& exams, const Vector<Room>& rooms) {
-  const auto room_ids = validate_input(exams, rooms);
-  populate_exams(*this, exams);
-  populate_students(*this, exams);
-  const JaggedArray<StudentId> section_students = populate_sections(*this, exams);
-  conflict_adjacency_ = populate_conflicts(*this, section_students);
-  populate_rooms(*this, rooms);
-  populate_timestamps(*this, exams);
-  populate_feasible_slots(*this, exams);
-  SectionDemands section_demands = populate_feasible_rooms_and_demands(*this, exams, room_ids);
-  const SectionPoolInfo section_pools = populate_section_pools(*this, std::move(section_demands));
-  populate_exam_pool_demands(*this, section_pools);
-}
+    for (ExamId exam : target_->exams.ids()) {
+      int exam_seat_demand = 0;
+      int min_rooms = 0;
+      restricted_demands.clear();
+      for (SectionId section : target_->exams.sections_of(exam)) {
+        const int seat_demand = section_seat_demands_[section];
+        exam_seat_demand += seat_demand;
+        min_rooms += target_->sections.min_rooms[section];
+        const PoolId pool = section_pool_ids_[section];
+        if (pool == GLOBAL_POOL) {
+          continue;
+        }
+        for (PoolId target_pool : superset_pools_[pool]) {
+          restricted_demands.push_back({
+              .pool = target_pool,
+              .load = {.students = seat_demand, .min_rooms = target_->sections.min_rooms[section]},
+          });
+        }
+      }
 
-auto ProblemData::sections_of_exam(ExamId exam) const noexcept
-    -> std::ranges::iota_view<SectionId, SectionId> {
-  return std::views::iota(exam_section_offsets[exam], exam_section_offsets[exam + 1]);
+      std::ranges::sort(restricted_demands, {}, &PoolDemand::pool);
+      merged_demands.clear();
+      merged_demands.push_back({
+          .pool = GLOBAL_POOL,
+          .load = {.students = exam_seat_demand, .min_rooms = min_rooms},
+      });
+      for (const PoolDemand& demand : restricted_demands) {
+        if (merged_demands.back().pool == demand.pool) {
+          merged_demands.back().load += demand.load;
+        } else {
+          merged_demands.push_back(demand);
+        }
+      }
+      target_->exams.pool_demands.append_row(merged_demands);
+    }
+  }
+
+  const Vector<Exam>* raw_exams_ = nullptr;
+  const Vector<Room>* raw_rooms_ = nullptr;
+  ProblemData* target_ = nullptr;
+
+  std::unordered_map<std::string_view, RoomId> room_ids_;
+  JaggedArray<StudentId> section_students_;
+  Vector<int> section_seat_demands_;
+  Vector<SectionId> restricted_sections_;
+  Vector<PoolId> section_pool_ids_;
+  JaggedArray<PoolId> superset_pools_;
+};
+
+ProblemData::ProblemData(const Vector<Exam>& raw_exams, const Vector<Room>& raw_rooms) {
+  Builder(raw_exams, raw_rooms, *this).run();
 }
 
 }  // namespace cetp

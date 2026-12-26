@@ -121,10 +121,10 @@ def test_load_uet_242_1_deterministic_ordering_and_metadata():
     assert [room.code for room in first.rooms] == sorted(room.code for room in first.rooms)
     assert list(first.slot_timestamps) == sorted(first.slot_timestamps)
     assert first.official_schedule == second.official_schedule
-    assert first.problem.num_exams == 31
-    assert first.problem.num_sections == 61
-    assert first.problem.num_rooms == 35
-    assert first.problem.num_slots == 21
+    assert first.problem.exams.count == 31
+    assert first.problem.sections.count == 61
+    assert first.problem.rooms.count == 35
+    assert first.problem.slots.count == 21
     # Oral sections are marked single_room=True; seated sections default to False.
     oral_flags = [
         section.single_room

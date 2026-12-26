@@ -352,20 +352,20 @@ def test_returned_collections_are_defensive_copies():
     assert exam.feasible_timestamps == [0, DAY]
 
     problem = solvers.ProblemData([exam], [solvers.Room("R0", 10), solvers.Room("R1", 10)])
-    problem.exam_codes.clear()
-    problem.section_codes.clear()
-    problem.room_codes.clear()
-    problem.campus_names.clear()
-    problem.student_codes.clear()
-    problem.slot_timestamps.clear()
-    problem.section_to_exam.clear()
-    assert problem.exam_codes == ["E0"]
-    assert problem.section_codes == ["S0"]
-    assert problem.room_codes == ["R0", "R1"]
-    assert problem.campus_names == ["default"]
-    assert problem.student_codes == ["a", "b"]
-    assert problem.slot_timestamps == [0, DAY]
-    assert problem.section_to_exam == [0]
+    problem.exams.codes.clear()
+    problem.sections.codes.clear()
+    problem.rooms.codes.clear()
+    problem.campuses.names.clear()
+    problem.students.codes.clear()
+    problem.slots.timestamps.clear()
+    problem.sections.exam_ids.clear()
+    assert problem.exams.codes == ["E0"]
+    assert problem.sections.codes == ["S0"]
+    assert problem.rooms.codes == ["R0", "R1"]
+    assert problem.campuses.names == ["default"]
+    assert problem.students.codes == ["a", "b"]
+    assert problem.slots.timestamps == [0, DAY]
+    assert problem.sections.exam_ids == [0]
 
 
 def test_problem_dimensions_and_capacity_pool_metadata(large_problem_data):
@@ -373,23 +373,63 @@ def test_problem_dimensions_and_capacity_pool_metadata(large_problem_data):
 
     problem = solvers.ProblemData(exams, rooms)
 
-    assert problem.num_exams == 120
-    assert problem.num_sections == 120
-    assert problem.num_rooms == 8
-    assert problem.num_campuses == 2
-    assert problem.num_room_pools == 1
-    assert problem.total_room_capacity == sum(room.capacity for room in rooms)
-    assert problem.num_slots == 20
-    assert problem.num_students == 12 * 15
-    assert problem.num_enrollments == 120 * 15
-    assert problem.exam_codes == [exam.code for exam in exams]
-    assert problem.section_codes == [f"UET{i:03d}_SEC1" for i in range(120)]
-    assert problem.room_codes == [room.code for room in rooms]
-    assert problem.campus_names == ["Ton That Thuyet", "Xuan Thuy"]
-    assert len(problem.student_codes) == problem.num_students
-    assert problem.student_codes == sorted(problem.student_codes)
-    assert problem.slot_timestamps == timestamps
-    assert problem.section_to_exam == list(range(120))
+    assert problem.exams.count == 120
+    assert len(problem.exams) == 120
+    assert problem.sections.count == 120
+    assert len(problem.sections) == 120
+    assert problem.rooms.count == 8
+    assert len(problem.rooms) == 8
+    assert problem.campuses.count == 2
+    assert len(problem.campuses) == 2
+    assert problem.room_pools.count == 1
+    assert len(problem.room_pools) == 1
+    assert problem.rooms.total_capacity == sum(room.capacity for room in rooms)
+    assert problem.slots.count == 20
+    assert len(problem.slots) == 20
+    assert problem.students.count == 12 * 15
+    assert len(problem.students) == 12 * 15
+    assert problem.students.total_enrollments == 120 * 15
+    assert problem.exams.codes == [exam.code for exam in exams]
+    assert problem.sections.codes == [f"UET{i:03d}_SEC1" for i in range(120)]
+    assert problem.rooms.codes == [room.code for room in rooms]
+    assert problem.campuses.names == ["Ton That Thuyet", "Xuan Thuy"]
+    assert len(problem.students.codes) == problem.students.count
+    assert problem.students.codes == sorted(problem.students.codes)
+    assert problem.slots.timestamps == timestamps
+    assert problem.sections.exam_ids == list(range(120))
+
+
+def test_problem_substructs_keep_parent_alive_and_drop_legacy_flat_names():
+    import gc
+
+    exam = solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["a"], ["R0"])], [0])
+    exams_view = solvers.ProblemData([exam], [solvers.Room("R0", 10)]).exams
+    gc.collect()
+    assert exams_view.count == 1
+    assert len(exams_view) == 1
+    assert exams_view.codes == ["E0"]
+
+    problem = solvers.ProblemData([exam], [solvers.Room("R0", 10)])
+    legacy_names = (
+        "num_exams",
+        "num_slots",
+        "num_rooms",
+        "num_campuses",
+        "num_room_pools",
+        "num_sections",
+        "num_students",
+        "num_enrollments",
+        "total_room_capacity",
+        "exam_codes",
+        "section_codes",
+        "room_codes",
+        "campus_names",
+        "student_codes",
+        "slot_timestamps",
+        "section_to_exam",
+    )
+    for name in legacy_names:
+        assert not hasattr(problem, name)
 
 
 def test_problem_groups_restricted_feasible_rooms_into_distinct_pools():
@@ -405,8 +445,8 @@ def test_problem_groups_restricted_feasible_rooms_into_distinct_pools():
         solvers.Exam("E3", 2, [solvers.ExamSection("S3", ["d"], ["R2"])], [0]),
     ]
     problem = solvers.ProblemData(exams, rooms)
-    assert problem.total_room_capacity == 90
-    assert problem.num_room_pools == 3
+    assert problem.rooms.total_capacity == 90
+    assert problem.room_pools.count == 3
 
 
 def test_sparse_and_negative_timestamps_build_sorted_union_slots():
@@ -414,8 +454,8 @@ def test_sparse_and_negative_timestamps_build_sorted_union_slots():
     e1 = solvers.Exam("E1", 4, [solvers.ExamSection("S1", ["shared"], ["R0"])], [2 * DAY, 0])
     problem = solvers.ProblemData([e0, e1], [solvers.Room("R0", 10)])
 
-    assert problem.slot_timestamps == [-DAY, 0, 2 * DAY]
-    assert problem.num_slots == 3
+    assert problem.slots.timestamps == [-DAY, 0, 2 * DAY]
+    assert problem.slots.count == 3
 
 
 def test_sa_auto_cooling_rate_none_defaults_and_copying():

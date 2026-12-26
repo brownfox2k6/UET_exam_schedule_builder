@@ -16,7 +16,9 @@ struct Stage1FeasibilityReport {
   int infeasible_slot_assignments = 0;
 };
 
-/** Checks that `schedule` has length `num_exams` and every slot lies in `[0, num_slots)`. */
+/**
+ * Checks that `schedule` has length `exams.count()` and every slot lies in `[0, slots.count())`.
+ */
 void validate_schedule_bounds(const ProblemData& problem, ScheduleView schedule);
 
 /** Checks a complete schedule against slot-length, bounds, feasible-slot, and conflict rules. */
