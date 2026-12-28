@@ -1,6 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <cassert>
+#include <concepts>
+#include <ranges>
 #include <utility>
 
 #include "utils/span.hpp"
@@ -49,11 +52,11 @@ public:
       assert(cursors[row_index] < values.size());
       values[cursors[row_index]++] = std::move(value);
     });
-#ifndef NDEBUG
-    for (int row_index = 0; row_index < num_rows; ++row_index) {
-      assert(cursors[row_index] == offsets[row_index + 1]);
-    }
-#endif
+    assert(
+        std::ranges::equal(
+            Span<const int>{cursors}.first(num_rows), Span<const int>{offsets}.subspan(1)
+        )
+    );
     return {std::move(values), std::move(offsets)};
   }
 
@@ -72,8 +75,10 @@ public:
 
   void finish_row() { offsets_.push_back(values_.size()); }
 
-  void append_row(Span<const T> row) {
-    values_.append_range(row);
+  template <std::ranges::input_range Range>
+    requires std::convertible_to<std::ranges::range_reference_t<Range>, T>
+  void append_row(Range&& row) {
+    values_.append_range(std::forward<Range>(row));
     finish_row();
   }
 

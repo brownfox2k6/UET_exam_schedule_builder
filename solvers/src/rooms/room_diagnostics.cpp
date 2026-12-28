@@ -1,8 +1,8 @@
 #include "rooms/room_diagnostics.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
-#include <optional>
 
 #include "domain/problem_data.hpp"
 #include "domain/schedule_validation.hpp"
@@ -128,7 +128,8 @@ private:
       int& exam_distinct_campuses
   ) -> SectionSummary {
     SectionSummary summary;
-    std::optional<CampusId> first_campus;
+    assert(!assigned_rooms.empty());
+    const CampusId first_campus = problem_->rooms.campus_ids[assigned_rooms.front()];
     const auto eligible_rooms = problem_->sections.eligible_rooms[context.section];
 
     for (RoomId room : assigned_rooms) {
@@ -145,9 +146,7 @@ private:
       }
 
       const CampusId campus = problem_->rooms.campus_ids[room];
-      if (!first_campus.has_value()) {
-        first_campus = campus;
-      } else if (campus != *first_campus) {
+      if (campus != first_campus) {
         summary.spans_multiple_campuses = true;
       }
       if (exam_campus_stamp_[campus] != context.exam) {

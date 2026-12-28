@@ -28,12 +28,10 @@ public:
   CsrMatrix() = default;
 
   /** Constructs a CSR matrix by compressing all entries not equal to `zero_value`. */
-  explicit CsrMatrix(const Matrix<T>& matrix, T zero_value = T()) {
-    offsets_.assign(matrix.num_rows() + 1, 0);
-    const auto non_zero_count =
-        int(std::ranges::count_if(matrix.data(), [&zero_value](const T& value) -> bool {
-          return value != zero_value;
-        }));
+  explicit CsrMatrix(const Matrix<T>& matrix, T zero_value = T())
+      : offsets_(matrix.num_rows() + 1, 0) {
+    const int non_zero_count =
+        matrix.num_elements() - int(std::ranges::count(matrix.data(), zero_value));
     indices_.reserve(non_zero_count);
     values_.reserve(non_zero_count);
     for (int row = 0; row < matrix.num_rows(); ++row) {

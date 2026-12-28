@@ -85,11 +85,10 @@ SlotState::SlotState(const evaluation::SlotEvaluator& evaluator)
       slot_loads_(problem_->slots.count(), problem_->room_pools.count(), SlotLoad{}),
       pool_max_demands_(compute_pool_max_demands(*problem_)),
       slot_tight_pool_counts_(problem_->slots.count(), 0) {
-  for (PoolId pool : problem_->room_pools.ids()) {
-    if (!problem_->room_pools.limits[pool].accepts(pool_max_demands_[pool])) {
-      ++base_tight_pool_count_;
-    }
-  }
+  base_tight_pool_count_ =
+      int(std::ranges::count_if(problem_->room_pools.ids(), [this](PoolId pool) -> bool {
+        return !problem_->room_pools.limits[pool].accepts(pool_max_demands_[pool]);
+      }));
   reset();
 }
 

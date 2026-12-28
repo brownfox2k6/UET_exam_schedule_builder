@@ -47,7 +47,10 @@ public:
     reset();
   }
 
-  /** Returns the most constrained unscheduled exam or `INVALID_EXAM` for a complete schedule. */
+  /**
+   * Returns the most constrained unscheduled exam, or `INVALID_EXAM` on a dead-end (0 feasible
+   * slots). Requires at least one unscheduled exam.
+   */
   [[nodiscard]] auto select_next_exam() const noexcept -> ExamId;
 
   void collect_feasible_slots(ExamId exam, Vector<SlotId>& feasible_slots) const;

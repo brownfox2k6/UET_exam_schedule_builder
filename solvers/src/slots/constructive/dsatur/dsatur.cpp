@@ -4,7 +4,6 @@
 #include <cassert>
 #include <cstdint>
 #include <random>
-#include <ranges>
 
 #include "domain/problem_data.hpp"
 #include "domain/types.hpp"
@@ -63,15 +62,15 @@ struct ScoredSlot {
     const SlotId chosen_slot = feasible_slots[random_int(random_engine, 0, feasible_slots.size())];
     return {.delta = state.delta_penalty(exam, chosen_slot), .slot = chosen_slot};
   }
-  scored_slots.assign_range(feasible_slots | std::views::transform([&](SlotId slot) -> ScoredSlot {
-                              return {.delta = state.delta_penalty(exam, slot), .slot = slot};
-                            }));
+  scored_slots.clear();
+  for (SlotId slot : feasible_slots) {
+    scored_slots.push_back({.delta = state.delta_penalty(exam, slot), .slot = slot});
+  }
 
   // Shuffle first and sort strictly by `delta` so equal-cost ties vary uniformly across runs.
   std::ranges::shuffle(scored_slots, random_engine);
-  const int candidate_count = std::min(candidate_list_size, scored_slots.size());
   std::ranges::stable_sort(scored_slots, {}, &ScoredSlot::delta);
-  return scored_slots[random_int(random_engine, 0, candidate_count)];
+  return scored_slots[random_int(random_engine, 0, candidate_list_size)];
 }
 
 [[nodiscard]] auto construct_single_attempt(
@@ -85,12 +84,11 @@ struct ScoredSlot {
 
   for (int step = 0; step < state.problem().exams.count(); ++step) {
     const ExamId exam = state.select_next_exam();
-    assert(exam != INVALID_EXAM);
-
-    state.collect_feasible_slots(exam, feasible_slots);
-    if (feasible_slots.empty()) {
+    if (exam == INVALID_EXAM) {
       return false;
     }
+    state.collect_feasible_slots(exam, feasible_slots);
+    assert(!feasible_slots.empty());
     const ScoredSlot chosen =
         candidate_list_size == 1
             ? choose_greedy_slot(state, exam, feasible_slots, random_engine)

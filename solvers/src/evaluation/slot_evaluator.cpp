@@ -72,8 +72,7 @@ auto SlotEvaluator::build_pool_load_curves(const ProblemData& problem, const Par
   const double threshold = params.high_load_threshold();
   const double inverse_headroom = 1.0 / (1.0 - threshold);
   curves.reserve(problem.room_pools.count());
-  for (PoolId pool : problem.room_pools.ids()) {
-    const CapacityLimit limit = problem.room_pools.limits[pool];
+  for (const CapacityLimit limit : problem.room_pools.limits) {
     PoolLoadPenaltyCurve curve;
     if (limit.rooms > 0) {
       const auto rooms = double(limit.rooms);
@@ -194,12 +193,11 @@ auto SlotEvaluator::evaluate_high_load_penalty(const Matrix<SlotLoad>& slot_load
 auto SlotEvaluator::evaluate_schedule_breakdown(SlotScheduleStateView state) const noexcept
     -> PenaltyBreakdown {
   assert(state.slot_loads != nullptr);
-  PenaltyBreakdown breakdown;
-  breakdown.proximity_penalty = evaluate_proximity_penalty(state.schedule);
-  if (has_high_load_penalty()) {
-    breakdown.high_load_penalty = evaluate_high_load_penalty(*state.slot_loads);
-  }
-  return breakdown;
+  return {
+      .proximity_penalty = evaluate_proximity_penalty(state.schedule),
+      .high_load_penalty =
+          has_high_load_penalty() ? evaluate_high_load_penalty(*state.slot_loads) : 0.0,
+  };
 }
 
 auto SlotEvaluator::evaluate_schedule(SlotScheduleStateView state) const noexcept -> double {

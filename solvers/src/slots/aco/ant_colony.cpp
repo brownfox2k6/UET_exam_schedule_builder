@@ -164,11 +164,11 @@ private:
     state_.reset();
     for (int step = 0; step < state_.problem().exams.count(); ++step) {
       const ExamId exam = state_.select_next_exam();
-      assert(exam != INVALID_EXAM);
-      state_.collect_feasible_slots(exam, feasible_slots_);
-      if (feasible_slots_.empty()) {
+      if (exam == INVALID_EXAM) {
         return false;
       }
+      state_.collect_feasible_slots(exam, feasible_slots_);
+      assert(!feasible_slots_.empty());
       const double total_weight =
           score_feasible_slots(exam, feasible_slots_, params, alpha_log_pheromone);
       const SlotId slot = sample_slot(feasible_slots_, total_weight);
@@ -226,13 +226,9 @@ private:
   }
 
   [[nodiscard]] auto find_best_worker() noexcept -> AntWorker* {
-    AntWorker* best_worker = nullptr;
-    for (AntWorker& worker : workers_ | std::views::filter(&AntWorker::is_feasible)) {
-      if (best_worker == nullptr || worker.penalty() < best_worker->penalty()) {
-        best_worker = &worker;
-      }
-    }
-    return best_worker;
+    auto feasible_workers = workers_ | std::views::filter(&AntWorker::is_feasible);
+    const auto best = std::ranges::min_element(feasible_workers, {}, &AntWorker::penalty);
+    return best == feasible_workers.end() ? nullptr : &*best;
   }
 
   void update_pheromone(ScheduleView schedule) noexcept {

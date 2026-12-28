@@ -103,9 +103,7 @@ public:
 
   /** Returns a read-only span of currently available options for `item`. */
   [[nodiscard]] auto operator[](int item) const noexcept -> Span<const int> {
-    const auto row = options_[item];
-    const int count = available_count(item);
-    return row.subspan(0, count);
+    return options_[item].first(available_count(item));
   }
 
 private:

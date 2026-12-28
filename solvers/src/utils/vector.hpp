@@ -336,7 +336,7 @@ constexpr void swap(Vector<T, Allocator>& left, Vector<T, Allocator>& right) noe
 }
 
 // ADL equivalents of `std::erase` / `std::erase_if`, returning `Vector::size_type`.
-template <typename T, typename Allocator, typename Value>
+template <typename T, typename Allocator, typename Value = T>
 constexpr auto erase(Vector<T, Allocator>& values, const Value& value) ->
     typename Vector<T, Allocator>::size_type {
   return typename Vector<T, Allocator>::size_type(std::erase(values.std_vector(), value));

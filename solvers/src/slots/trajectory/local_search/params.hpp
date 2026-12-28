@@ -30,8 +30,7 @@ public:
   }
 
   [[nodiscard]] auto has_finite_stopping_limit() const noexcept -> bool {
-    const bool may_search = !max_improvements_.has_value() || *max_improvements_ > 0;
-    return patience_.has_value() || !may_search;
+    return patience_.has_value() || max_improvements_ == 0;
   }
 
   [[nodiscard]] static auto stopping_parameter_label() noexcept -> std::string_view {

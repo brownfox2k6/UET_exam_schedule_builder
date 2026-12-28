@@ -7,7 +7,6 @@
 #include <cmath>
 #include <cstdint>
 #include <ranges>
-#include <utility>
 
 #include <ortools/sat/cp_model.h>
 #include <ortools/sat/cp_model.pb.h>
@@ -300,8 +299,8 @@ private:
       if (!is_single_room) {
         solution.unused_capacity += int64_t(problem_->rooms.capacities[room]);
       }
-      if (const CampusId campus = problem_->rooms.campus_ids[room];
-          exam_campus_stamp[campus] != exam) {
+      const CampusId campus = problem_->rooms.campus_ids[room];
+      if (exam_campus_stamp[campus] != exam) {
         exam_campus_stamp[campus] = exam;
         ++new_campuses;
       }
@@ -319,10 +318,11 @@ private:
       RoomAssignmentStatus status,
       SlotSolveMetrics metrics
   ) const -> SlotSolution {
-    SlotSolution solution;
-    solution.attempted = true;
-    solution.status = status;
-    solution.metrics = metrics;
+    SlotSolution solution{
+        .attempted = true,
+        .status = status,
+        .metrics = metrics,
+    };
     // Each room can be opened at most once per slot, bounding total assigned room entries.
     solution.rooms_by_section.reserve_num_elements(
         std::min(problem_->rooms.count(), room_choices_.size())
@@ -382,94 +382,67 @@ private:
     const JaggedArray<ExamId>& exams_by_slot,
     const Vector<SlotSolution>& slot_solutions
 ) -> RoomAssignment {
-  auto overall_status = RoomAssignmentStatus::OPTIMAL;
-  int non_empty_slot_count = 0;
-  int optimal_slot_count = 0;
-  int suboptimal_slot_count = 0;
-  double max_slot_elapsed_seconds = 0.0;
-  double total_objective_gap = 0.0;
-  double max_slot_relative_gap = 0.0;
+  RoomAssignment result{.status = RoomAssignmentStatus::OPTIMAL};
 
   for (SlotId slot : problem.slots.ids()) {
     if (!exams_by_slot[slot].empty()) {
-      ++non_empty_slot_count;
+      ++result.non_empty_slot_count;
     }
     const SlotSolution& solution = slot_solutions[slot];
     if (!solution.attempted) {
       continue;
     }
-    overall_status = std::max(overall_status, solution.status);
-    max_slot_elapsed_seconds = std::max(max_slot_elapsed_seconds, solution.metrics.elapsed_seconds);
+    result.status = std::max(result.status, solution.status);
+    result.max_slot_elapsed_seconds =
+        std::max(result.max_slot_elapsed_seconds, solution.metrics.elapsed_seconds);
     if (solution.status == RoomAssignmentStatus::OPTIMAL) {
-      ++optimal_slot_count;
+      ++result.optimal_slot_count;
     } else if (solution.status == RoomAssignmentStatus::FEASIBLE) {
-      ++suboptimal_slot_count;
-      total_objective_gap += solution.metrics.objective_gap;
-      max_slot_relative_gap = std::max(max_slot_relative_gap, solution.metrics.relative_gap);
+      ++result.suboptimal_slot_count;
+      result.total_objective_gap += solution.metrics.objective_gap;
+      result.max_slot_relative_gap =
+          std::max(result.max_slot_relative_gap, solution.metrics.relative_gap);
     }
   }
-  if (!is_found(overall_status)) {
-    return {
-        .status = overall_status,
-        .non_empty_slot_count = non_empty_slot_count,
-        .optimal_slot_count = optimal_slot_count,
-        .suboptimal_slot_count = suboptimal_slot_count,
-        .max_slot_elapsed_seconds = max_slot_elapsed_seconds,
-        .total_objective_gap = total_objective_gap,
-        .max_slot_relative_gap = max_slot_relative_gap,
-    };
+  if (!result.is_found()) {
+    return result;
   }
 
-  assert(optimal_slot_count + suboptimal_slot_count == non_empty_slot_count);
+  assert(result.optimal_slot_count + result.suboptimal_slot_count == result.non_empty_slot_count);
   assert(
-      overall_status != RoomAssignmentStatus::OPTIMAL
-      || (suboptimal_slot_count == 0 && total_objective_gap == 0.0)
+      result.status != RoomAssignmentStatus::OPTIMAL
+      || (result.suboptimal_slot_count == 0 && result.total_objective_gap == 0.0)
   );
 
   Vector<Span<const RoomId>> rooms_by_section_spans(problem.sections.count());
   int room_count = 0;
-  int64_t extra_campuses = 0;
-  int64_t unused_capacity = 0;
 
-  for (SlotId slot : problem.slots.ids()) {
-    const SlotSolution& solution = slot_solutions[slot];
+  for (const SlotSolution& solution : slot_solutions) {
     assert(solution.section_ids.size() == solution.rooms_by_section.num_rows());
     room_count += solution.rooms_by_section.num_elements();
-    extra_campuses += solution.extra_campuses;
-    unused_capacity += solution.unused_capacity;
+    result.extra_campuses += solution.extra_campuses;
+    result.unused_capacity += solution.unused_capacity;
     for (const auto [index, section] : enumerate(solution.section_ids)) {
       rooms_by_section_spans[section] = solution.rooms_by_section[index];
     }
   }
 
-  JaggedArray<RoomId> rooms_by_section;
-  rooms_by_section.reserve_num_rows(problem.sections.count());
-  rooms_by_section.reserve_num_elements(room_count);
-  for (SectionId section : problem.sections.ids()) {
-    rooms_by_section.append_row(rooms_by_section_spans[section]);
+  result.rooms_by_section.reserve_num_rows(problem.sections.count());
+  result.rooms_by_section.reserve_num_elements(room_count);
+  for (Span<const RoomId> section_rooms : rooms_by_section_spans) {
+    result.rooms_by_section.append_row(section_rooms);
   }
 
 #ifndef NDEBUG
   const RoomAssignmentDiagnostics diagnostics =
-      diagnose_room_assignment(problem, schedule, rooms_by_section);
+      diagnose_room_assignment(problem, schedule, result.rooms_by_section);
   assert(diagnostics.is_stage_2_feasible());
-  assert(diagnostics.room_count == rooms_by_section.num_elements());
-  assert(diagnostics.extra_campuses == extra_campuses);
-  assert(diagnostics.unused_capacity == unused_capacity);
+  assert(diagnostics.room_count == result.rooms_by_section.num_elements());
+  assert(diagnostics.extra_campuses == result.extra_campuses);
+  assert(diagnostics.unused_capacity == result.unused_capacity);
 #endif
 
-  return {
-      .status = overall_status,
-      .rooms_by_section = std::move(rooms_by_section),
-      .extra_campuses = extra_campuses,
-      .unused_capacity = unused_capacity,
-      .non_empty_slot_count = non_empty_slot_count,
-      .optimal_slot_count = optimal_slot_count,
-      .suboptimal_slot_count = suboptimal_slot_count,
-      .max_slot_elapsed_seconds = max_slot_elapsed_seconds,
-      .total_objective_gap = total_objective_gap,
-      .max_slot_relative_gap = max_slot_relative_gap,
-  };
+  return result;
 }
 
 }  // namespace

@@ -1,6 +1,5 @@
 #include "slots/trajectory/trajectory_improver.hpp"
 
-#include <concepts>
 #include <cstdint>
 #include <random>
 #include <variant>
@@ -32,36 +31,10 @@
 namespace cetp::slots {
 namespace {
 
-template <typename ParamsType, typename OnFinish>
-auto run_typed_trajectory(
-    SlotState& state,
-    NeighborhoodSampler& sampler,
-    const ParamsType& params,
-    const SearchBudget& budget,
-    std::mt19937& random_engine,
-    const SlotProgressCallback& callback,
-    OnFinish on_finish
-) {
-  auto execute = [&](auto run_function, PollingOptions polling) {
-    SearchRun search_run(budget, callback, polling);
-    search_run.record_initial(state);
-    run_function(state, sampler, params, random_engine, search_run);
-    return on_finish(search_run);
-  };
-  if constexpr (std::same_as<ParamsType, local_search::Params>) {
-    return execute(local_search::run, local_search::POLLING_OPTIONS);
-  } else if constexpr (std::same_as<ParamsType, tabu_search::Params>) {
-    return execute(tabu_search::run, tabu_search::POLLING_OPTIONS);
-  } else if constexpr (std::same_as<ParamsType, simulated_annealing::Params>) {
-    return execute(simulated_annealing::run, simulated_annealing::POLLING_OPTIONS);
-  } else if constexpr (std::same_as<ParamsType, late_acceptance::Params>) {
-    return execute(late_acceptance::run, late_acceptance::POLLING_OPTIONS);
-  } else if constexpr (std::same_as<ParamsType, great_deluge::Params>) {
-    return execute(great_deluge::run, great_deluge::POLLING_OPTIONS);
-  } else {
-    static_assert(false, "Unhandled TrajectoryParams alternative");
-  }
-}
+template <typename... Ts>
+struct Overloaded : Ts... {
+  using Ts::operator()...;
+};
 
 template <typename OnFinish>
 auto run_trajectory(
@@ -74,11 +47,31 @@ auto run_trajectory(
     OnFinish on_finish
 ) {
   std::mt19937 random_engine = make_random_engine(base_seed);
+  auto execute = [&](auto run_function, PollingOptions polling, const auto& typed_params) -> auto {
+    SearchRun search_run(budget, callback, polling);
+    search_run.record_initial(state);
+    run_function(state, sampler, typed_params, random_engine, search_run);
+    return on_finish(search_run);
+  };
   return std::visit(
-      [&](const auto& typed_params) {
-        return run_typed_trajectory(
-            state, sampler, typed_params, budget, random_engine, callback, on_finish
-        );
+      Overloaded{
+          [&](const local_search::Params& typed_params) -> auto {
+            return execute(local_search::run, local_search::POLLING_OPTIONS, typed_params);
+          },
+          [&](const tabu_search::Params& typed_params) -> auto {
+            return execute(tabu_search::run, tabu_search::POLLING_OPTIONS, typed_params);
+          },
+          [&](const simulated_annealing::Params& typed_params) -> auto {
+            return execute(
+                simulated_annealing::run, simulated_annealing::POLLING_OPTIONS, typed_params
+            );
+          },
+          [&](const late_acceptance::Params& typed_params) -> auto {
+            return execute(late_acceptance::run, late_acceptance::POLLING_OPTIONS, typed_params);
+          },
+          [&](const great_deluge::Params& typed_params) -> auto {
+            return execute(great_deluge::run, great_deluge::POLLING_OPTIONS, typed_params);
+          },
       },
       params
   );

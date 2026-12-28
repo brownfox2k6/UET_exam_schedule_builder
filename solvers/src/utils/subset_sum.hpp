@@ -7,6 +7,7 @@
 #include <optional>
 #include <ranges>
 
+#include "utils/enumerate.hpp"
 #include "utils/limits.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
@@ -71,11 +72,9 @@ public:
     Vector<int> weights(std::from_range, values);
     std::ranges::sort(weights, std::ranges::greater{});
     int sum = 0;
-    int count = 0;
-    for (int value : weights) {
+    for (const auto [count, value] : enumerate(weights, 1)) {
       assert(value > 0);
       sum += value;
-      ++count;
       if (sum >= target) {
         return count;
       }

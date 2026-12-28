@@ -119,10 +119,10 @@ private:
   }
 
   void build_slots() {
-    Vector<Timestamp> timestamps(
-        std::from_range,
-        *raw_exams_ | std::views::transform(&Exam::eligible_timestamps) | std::views::join
-    );
+    Vector<Timestamp> timestamps;
+    for (const Exam& exam : *raw_exams_) {
+      timestamps.append_range(exam.eligible_timestamps());
+    }
     std::ranges::sort(timestamps);
     const auto [first, last] = std::ranges::unique(timestamps);
     timestamps.erase(first, last);
@@ -164,12 +164,11 @@ private:
       target_->exams.codes.emplace_back(exam.code());
       target_->exams.credits.push_back(exam.credits());
       target_->exams.student_counts.push_back(exam.student_count());
-      for (Timestamp timestamp : exam.eligible_timestamps()) {
-        target_->exams.eligible_slots.append(
-            find_sorted_index(target_->slots.timestamps, timestamp)
-        );
-      }
-      target_->exams.eligible_slots.finish_row();
+      target_->exams.eligible_slots.append_row(
+          exam.eligible_timestamps() | std::views::transform([this](Timestamp timestamp) -> SlotId {
+            return find_sorted_index(target_->slots.timestamps, timestamp);
+          })
+      );
 
       target_->exams.section_offsets_.push_back(next_section_offset);
       next_section_offset += exam.sections().size();
@@ -189,10 +188,12 @@ private:
         target_->sections.student_counts.push_back(section.students().size());
         target_->sections.is_single_room.push_back(uint8_t(section.is_single_room()));
 
-        for (std::string_view student : section.students()) {
-          section_students_.append(find_sorted_index(target_->students.codes, student));
-        }
-        section_students_.finish_row();
+        section_students_.append_row(
+            section.students()
+            | std::views::transform([this](std::string_view student) -> StudentId {
+                return find_sorted_index(target_->students.codes, student);
+              })
+        );
 
         scratch.section_rooms.assign_range(
             section.eligible_rooms()
@@ -286,7 +287,6 @@ private:
   void build_conflicts() {
     const int num_exams = target_->exams.count();
     const JaggedArray<ExamId> exams_by_student = build_exams_by_student();
-
     Matrix<int> conflicts_matrix(num_exams, num_exams, 0);
     target_->conflicts.adjacency_ = Matrix<uint8_t>(num_exams, num_exams, 0);
     for (StudentId student : target_->students.ids()) {
@@ -300,13 +300,12 @@ private:
         }
       }
     }
-
     target_->conflicts.matrix_ = CsrMatrix<int>(conflicts_matrix);
-    for (ExamId exam : target_->exams.ids()) {
-      const int weighted_degree =
-          std::ranges::fold_left(target_->conflicts.matrix_[exam].values, 0, std::plus{});
-      target_->conflicts.weighted_degrees_.push_back(weighted_degree);
-    }
+    target_->conflicts.weighted_degrees_.assign_range(
+        target_->exams.ids() | std::views::transform([this](ExamId exam) -> int {
+          return std::ranges::fold_left(target_->conflicts.matrix_[exam].values, 0, std::plus{});
+        })
+    );
   }
 
   [[nodiscard]] auto build_exams_by_student() const -> JaggedArray<ExamId> {
