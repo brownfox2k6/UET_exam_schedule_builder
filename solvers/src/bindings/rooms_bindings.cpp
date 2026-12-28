@@ -84,89 +84,66 @@ auto room_assignment_diagnostics_fields(
 void bind_rooms(nb::module_& module) {
   using Params = rooms::Params;
   const Params defaults;
-  auto params_class =
-      bind_params_class<Params>(module, "RoomAssignmentParams", [](const Params& self) -> nb::dict {
+  bind_params_class<Params>(
+      module,
+      "RoomAssignmentParams",
+      [](const Params& self) -> nb::dict {
         nb::dict result;
         result["slot_time_limit"] = self.slot_time_limit();
         result["num_workers"] = self.num_workers();
         return result;
-      });
-  params_class.def(
-      nb::new_([](double slot_time_limit, int num_workers) -> Params {
-        Params params;
-        params.set_slot_time_limit(slot_time_limit);
-        params.set_num_workers(num_workers);
-        return params;
-      }),
-      "slot_time_limit"_a = defaults.slot_time_limit(),
-      "num_workers"_a = defaults.num_workers()
-  );
-  params_class.def_prop_rw(
-      "slot_time_limit", &Params::slot_time_limit, &Params::set_slot_time_limit
-  );
-  params_class.def_prop_rw("num_workers", &Params::num_workers, &Params::set_num_workers);
+      }
+  )
+      .def(
+          nb::new_([](double slot_time_limit, int num_workers) -> Params {
+            Params params;
+            params.set_slot_time_limit(slot_time_limit);
+            params.set_num_workers(num_workers);
+            return params;
+          }),
+          "slot_time_limit"_a = defaults.slot_time_limit(),
+          "num_workers"_a = defaults.num_workers()
+      )
+      .def_prop_rw("slot_time_limit", &Params::slot_time_limit, &Params::set_slot_time_limit)
+      .def_prop_rw("num_workers", &Params::num_workers, &Params::set_num_workers);
 
-  auto status = nb::enum_<rooms::RoomAssignmentStatus>(module, "RoomAssignmentStatus");
-  status.value("OPTIMAL", rooms::RoomAssignmentStatus::OPTIMAL);
-  status.value("FEASIBLE", rooms::RoomAssignmentStatus::FEASIBLE);
-  status.value("UNKNOWN", rooms::RoomAssignmentStatus::UNKNOWN);
-  status.value("INFEASIBLE", rooms::RoomAssignmentStatus::INFEASIBLE);
+  using enum rooms::RoomAssignmentStatus;
+  nb::enum_<rooms::RoomAssignmentStatus>(module, "RoomAssignmentStatus")
+      .value("OPTIMAL", OPTIMAL)
+      .value("FEASIBLE", FEASIBLE)
+      .value("UNKNOWN", UNKNOWN)
+      .value("INFEASIBLE", INFEASIBLE);
 
-  auto room_assignment_class = nb::class_<rooms::RoomAssignment>(module, "RoomAssignment");
-  room_assignment_class.def_prop_ro("is_found", &rooms::RoomAssignment::is_found);
-  room_assignment_class.def_ro("status", &rooms::RoomAssignment::status);
-  room_assignment_class.def_prop_ro("room_count", &rooms::RoomAssignment::room_count);
-  room_assignment_class.def_ro("extra_campuses", &rooms::RoomAssignment::extra_campuses);
-  room_assignment_class.def_ro("unused_capacity", &rooms::RoomAssignment::unused_capacity);
-  room_assignment_class.def_ro("elapsed_seconds", &rooms::RoomAssignment::elapsed_seconds);
-  room_assignment_class.def_ro(
-      "non_empty_slot_count", &rooms::RoomAssignment::non_empty_slot_count
-  );
-  room_assignment_class.def_ro("optimal_slot_count", &rooms::RoomAssignment::optimal_slot_count);
-  room_assignment_class.def_ro(
-      "suboptimal_slot_count", &rooms::RoomAssignment::suboptimal_slot_count
-  );
-  room_assignment_class.def_ro(
-      "max_slot_elapsed_seconds", &rooms::RoomAssignment::max_slot_elapsed_seconds
-  );
-  room_assignment_class.def_ro("total_objective_gap", &rooms::RoomAssignment::total_objective_gap);
-  room_assignment_class.def_ro(
-      "max_slot_relative_gap", &rooms::RoomAssignment::max_slot_relative_gap
-  );
-  room_assignment_class.def(
-      "rooms_for_section", &rooms::RoomAssignment::rooms_for_section, "section_id"_a
-  );
+  using Assignment = rooms::RoomAssignment;
+  auto room_assignment_class = nb::class_<Assignment>(module, "RoomAssignment");
+  room_assignment_class.def_prop_ro("is_found", &Assignment::is_found)
+      .def_ro("status", &Assignment::status)
+      .def_prop_ro("room_count", &Assignment::room_count)
+      .def_ro("extra_campuses", &Assignment::extra_campuses)
+      .def_ro("unused_capacity", &Assignment::unused_capacity)
+      .def_ro("elapsed_seconds", &Assignment::elapsed_seconds)
+      .def_ro("non_empty_slot_count", &Assignment::non_empty_slot_count)
+      .def_ro("optimal_slot_count", &Assignment::optimal_slot_count)
+      .def_ro("suboptimal_slot_count", &Assignment::suboptimal_slot_count)
+      .def_ro("max_slot_elapsed_seconds", &Assignment::max_slot_elapsed_seconds)
+      .def_ro("total_objective_gap", &Assignment::total_objective_gap)
+      .def_ro("max_slot_relative_gap", &Assignment::max_slot_relative_gap)
+      .def("rooms_for_section", &Assignment::rooms_for_section, "section_id"_a);
   bind_result_serialization(room_assignment_class, "RoomAssignment", &room_assignment_fields);
 
-  auto room_diagnostics =
-      nb::class_<rooms::RoomAssignmentDiagnostics>(module, "RoomAssignmentDiagnostics");
-  room_diagnostics.def_ro("room_count", &rooms::RoomAssignmentDiagnostics::room_count);
-  room_diagnostics.def_ro("extra_campuses", &rooms::RoomAssignmentDiagnostics::extra_campuses);
-  room_diagnostics.def_ro("unused_capacity", &rooms::RoomAssignmentDiagnostics::unused_capacity);
-  room_diagnostics.def_ro(
-      "shared_room_conflicts", &rooms::RoomAssignmentDiagnostics::shared_room_conflicts
-  );
-  room_diagnostics.def_ro(
-      "unassigned_sections", &rooms::RoomAssignmentDiagnostics::unassigned_sections
-  );
-  room_diagnostics.def_ro(
-      "duplicate_room_assignments", &rooms::RoomAssignmentDiagnostics::duplicate_room_assignments
-  );
-  room_diagnostics.def_ro(
-      "ineligible_room_assignments", &rooms::RoomAssignmentDiagnostics::ineligible_room_assignments
-  );
-  room_diagnostics.def_ro(
-      "multi_campus_sections", &rooms::RoomAssignmentDiagnostics::multi_campus_sections
-  );
-  room_diagnostics.def_ro(
-      "capacity_violations", &rooms::RoomAssignmentDiagnostics::capacity_violations
-  );
-  room_diagnostics.def_ro(
-      "room_count_violations", &rooms::RoomAssignmentDiagnostics::room_count_violations
-  );
-  room_diagnostics.def_prop_ro(
-      "is_stage_2_feasible", &rooms::RoomAssignmentDiagnostics::is_stage_2_feasible
-  );
+  using Diagnostics = rooms::RoomAssignmentDiagnostics;
+  auto room_diagnostics = nb::class_<Diagnostics>(module, "RoomAssignmentDiagnostics");
+  room_diagnostics.def_ro("room_count", &Diagnostics::room_count)
+      .def_ro("extra_campuses", &Diagnostics::extra_campuses)
+      .def_ro("unused_capacity", &Diagnostics::unused_capacity)
+      .def_ro("shared_room_conflicts", &Diagnostics::shared_room_conflicts)
+      .def_ro("unassigned_sections", &Diagnostics::unassigned_sections)
+      .def_ro("duplicate_room_assignments", &Diagnostics::duplicate_room_assignments)
+      .def_ro("ineligible_room_assignments", &Diagnostics::ineligible_room_assignments)
+      .def_ro("multi_campus_sections", &Diagnostics::multi_campus_sections)
+      .def_ro("capacity_violations", &Diagnostics::capacity_violations)
+      .def_ro("room_count_violations", &Diagnostics::room_count_violations)
+      .def_prop_ro("is_stage_2_feasible", &Diagnostics::is_stage_2_feasible);
   bind_result_serialization(
       room_diagnostics, "RoomAssignmentDiagnostics", &room_assignment_diagnostics_fields
   );

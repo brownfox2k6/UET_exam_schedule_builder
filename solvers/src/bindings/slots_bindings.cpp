@@ -110,45 +110,38 @@ void bind_stopping_validator(nb::module_& module) {
   );
 }
 
-template <typename Params, typename SolveFunction>
+template <typename Params, typename SolveFunction, typename ParamsArg>
 void bind_slot_constructor(
     nb::module_& module,
     SolveFunction solve_function,
-    const char* params_argument_name,
-    bool has_default
+    ParamsArg&& params_arg
 ) {
-  auto wrapped = [solve_function](
-                     const ProblemData& problem,
-                     Params params,
-                     evaluation::Params evaluation_params,
-                     slots::SearchBudget budget,
-                     uint64_t base_seed,
-                     const nb::object& python_callback
-                 ) -> slots::SlotResult {
-    return run_with_progress_callback(
-        python_callback, [&](const slots::SlotProgressCallback& callback) -> slots::SlotResult {
-          return solve_function(problem, params, evaluation_params, budget, base_seed, callback);
-        }
-    );
-  };
-  auto define_construct_slots = [&](auto&& params_argument) -> void {
-    module.def(
-        "construct_slots",
-        wrapped,
-        "problem"_a,
-        std::forward<decltype(params_argument)>(params_argument),
-        "evaluation_params"_a = evaluation::Params{},
-        nb::kw_only(),
-        "budget"_a = slots::SearchBudget(),
-        "base_seed"_a = DEFAULT_BASE_SEED,
-        "callback"_a = nb::none()
-    );
-  };
-  if (has_default) {
-    define_construct_slots(nb::arg(params_argument_name) = Params{});
-  } else {
-    define_construct_slots(nb::arg(params_argument_name));
-  }
+  module.def(
+      "construct_slots",
+      [solve_function](
+          const ProblemData& problem,
+          Params params,
+          evaluation::Params evaluation_params,
+          slots::SearchBudget budget,
+          uint64_t base_seed,
+          const nb::object& python_callback
+      ) -> slots::SlotResult {
+        return run_with_progress_callback(
+            python_callback, [&](const slots::SlotProgressCallback& callback) -> slots::SlotResult {
+              return solve_function(
+                  problem, params, evaluation_params, budget, base_seed, callback
+              );
+            }
+        );
+      },
+      "problem"_a,
+      std::forward<ParamsArg>(params_arg),
+      "evaluation_params"_a = evaluation::Params{},
+      nb::kw_only(),
+      "budget"_a = slots::SearchBudget(),
+      "base_seed"_a = DEFAULT_BASE_SEED,
+      "callback"_a = nb::none()
+  );
   bind_stopping_validator<Params>(module);
 }
 
@@ -163,24 +156,25 @@ auto bind_trajectory_params_class(nb::module_& module, const char* name, ExtraFi
     return result;
   };
   auto bound = bind_params_class<Params>(module, name, std::move(to_dict));
-  bound.def_prop_rw("weight_1_move", &Params::weight_1_move, &Params::set_weight_1_move);
-  bound.def_prop_rw("weight_2_swap", &Params::weight_2_swap, &Params::set_weight_2_swap);
-  bound.def_prop_rw("weight_kempe", &Params::weight_kempe, &Params::set_weight_kempe);
-  bound.def(
-      "set_move_weights",
-      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-      [](Params& self, double weight_1_move, double weight_2_swap, double weight_kempe) -> void {
-        // NOLINTEND(bugprone-easily-swappable-parameters)
-        self.set_move_weights({
-            .weight_1_move = weight_1_move,
-            .weight_2_swap = weight_2_swap,
-            .weight_kempe = weight_kempe,
-        });
-      },
-      "weight_1_move"_a,
-      "weight_2_swap"_a,
-      "weight_kempe"_a
-  );
+  bound.def_prop_rw("weight_1_move", &Params::weight_1_move, &Params::set_weight_1_move)
+      .def_prop_rw("weight_2_swap", &Params::weight_2_swap, &Params::set_weight_2_swap)
+      .def_prop_rw("weight_kempe", &Params::weight_kempe, &Params::set_weight_kempe)
+      .def(
+          "set_move_weights",
+          // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+          [](Params& self, double weight_1_move, double weight_2_swap, double weight_kempe)
+              -> void {
+            // NOLINTEND(bugprone-easily-swappable-parameters)
+            self.set_move_weights({
+                .weight_1_move = weight_1_move,
+                .weight_2_swap = weight_2_swap,
+                .weight_kempe = weight_kempe,
+            });
+          },
+          "weight_1_move"_a,
+          "weight_2_swap"_a,
+          "weight_kempe"_a
+      );
   return bound;
 }
 
@@ -204,40 +198,46 @@ auto bind_iteration_trajectory_params_class(
 void bind_search_budget(nb::module_& module) {
   using Budget = slots::SearchBudget;
   const Budget defaults;
-  auto bound =
-      bind_params_class<Budget>(module, "SearchBudget", [](const Budget& self) -> nb::dict {
+  bind_params_class<Budget>(
+      module,
+      "SearchBudget",
+      [](const Budget& self) -> nb::dict {
         nb::dict result;
         result["time_limit"] = self.time_limit();
         return result;
-      });
-  bound.def(nb::init<std::optional<double>>(), "time_limit"_a = defaults.time_limit());
-  bound.def_prop_rw("time_limit", &Budget::time_limit, &Budget::set_time_limit);
+      }
+  )
+      .def(nb::init<std::optional<double>>(), "time_limit"_a = defaults.time_limit())
+      .def_prop_rw("time_limit", &Budget::time_limit, &Budget::set_time_limit);
 }
 
 void bind_dsatur_params(nb::module_& module) {
   using Params = dsatur::Params;
   const Params defaults;
-  auto bound =
-      bind_params_class<Params>(module, "DsaturConstruction", [](const Params& self) -> nb::dict {
+  bind_params_class<Params>(
+      module,
+      "DsaturConstruction",
+      [](const Params& self) -> nb::dict {
         nb::dict result;
         result["candidate_list_size"] = self.candidate_list_size();
         result["max_retries"] = self.max_retries();
         return result;
-      });
-  bound.def(
-      nb::new_([](int candidate_list_size, std::optional<int> max_retries) -> Params {
-        Params params;
-        params.set_candidate_list_size(candidate_list_size);
-        params.set_max_retries(max_retries);
-        return params;
-      }),
-      "candidate_list_size"_a = defaults.candidate_list_size(),
-      "max_retries"_a = defaults.max_retries()
-  );
-  bound.def_prop_rw(
-      "candidate_list_size", &Params::candidate_list_size, &Params::set_candidate_list_size
-  );
-  bound.def_prop_rw("max_retries", &Params::max_retries, &Params::set_max_retries);
+      }
+  )
+      .def(
+          nb::new_([](int candidate_list_size, std::optional<int> max_retries) -> Params {
+            Params params;
+            params.set_candidate_list_size(candidate_list_size);
+            params.set_max_retries(max_retries);
+            return params;
+          }),
+          "candidate_list_size"_a = defaults.candidate_list_size(),
+          "max_retries"_a = defaults.max_retries()
+      )
+      .def_prop_rw(
+          "candidate_list_size", &Params::candidate_list_size, &Params::set_candidate_list_size
+      )
+      .def_prop_rw("max_retries", &Params::max_retries, &Params::set_max_retries);
 }
 
 auto intensifier_to_object(const aco::IntensifierParams& intensifier) -> nb::object {
@@ -259,8 +259,10 @@ auto intensifier_to_object(const aco::IntensifierParams& intensifier) -> nb::obj
 void bind_aco_params(nb::module_& module) {
   using Params = aco::Params;
   const Params defaults;
-  auto bound = bind_params_class<Params>(
-      module, "AntColonyOptimization", [](const Params& self) -> nb::dict {
+  bind_params_class<Params>(
+      module,
+      "AntColonyOptimization",
+      [](const Params& self) -> nb::dict {
         nb::dict result;
         result["num_iterations"] = self.num_iterations();
         result["num_ants"] = self.num_ants();
@@ -275,282 +277,292 @@ void bind_aco_params(nb::module_& module) {
         result["intensifier"] = intensifier_to_object(self.intensifier());
         return result;
       }
-  );
-  bound.def(
-      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-      nb::new_(
-          [](std::optional<int> num_iterations,
-             int num_ants,
-             double alpha,
-             double beta,
-             double rho,
-             double tau_min,
-             double tau_max,
-             int max_retries,
-             int num_workers,
-             double heuristic_smoothing,
-             const aco::IntensifierParams& intensifier) -> Params {
-            // NOLINTEND(bugprone-easily-swappable-parameters)
-            Params params;
-            params.set_num_iterations(num_iterations);
-            params.set_num_ants(num_ants);
-            params.set_alpha(alpha);
-            params.set_beta(beta);
-            params.set_rho(rho);
-            params.set_tau_bounds(tau_min, tau_max);
-            params.set_max_retries(max_retries);
-            params.set_num_workers(num_workers);
-            params.set_heuristic_smoothing(heuristic_smoothing);
-            params.set_intensifier(intensifier);
-            return params;
-          }
-      ),
-      "num_iterations"_a = defaults.num_iterations(),
-      "num_ants"_a = defaults.num_ants(),
-      "alpha"_a = defaults.alpha(),
-      "beta"_a = defaults.beta(),
-      "rho"_a = defaults.rho(),
-      "tau_min"_a = defaults.tau_min(),
-      "tau_max"_a = defaults.tau_max(),
-      "max_retries"_a = defaults.max_retries(),
-      "num_workers"_a = defaults.num_workers(),
-      "heuristic_smoothing"_a = defaults.heuristic_smoothing(),
-      "intensifier"_a = defaults.intensifier()
-  );
-  bound.def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations);
-  bound.def_prop_rw("num_ants", &Params::num_ants, &Params::set_num_ants);
-  bound.def_prop_rw("alpha", &Params::alpha, &Params::set_alpha);
-  bound.def_prop_rw("beta", &Params::beta, &Params::set_beta);
-  bound.def_prop_rw(
-      "heuristic_smoothing", &Params::heuristic_smoothing, &Params::set_heuristic_smoothing
-  );
-  bound.def_prop_rw("rho", &Params::rho, &Params::set_rho);
-  bound.def_prop_rw("tau_min", &Params::tau_min, &Params::set_tau_min);
-  bound.def_prop_rw("tau_max", &Params::tau_max, &Params::set_tau_max);
-  bound.def_prop_rw("max_retries", &Params::max_retries, &Params::set_max_retries);
-  bound.def_prop_rw("num_workers", &Params::num_workers, &Params::set_num_workers);
-  bound.def_prop_rw("intensifier", &Params::intensifier, &Params::set_intensifier);
-  bound.def("set_tau_bounds", &Params::set_tau_bounds, "tau_min"_a, "tau_max"_a);
+  )
+      .def(
+          // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+          nb::new_(
+              [](std::optional<int> num_iterations,
+                 int num_ants,
+                 double alpha,
+                 double beta,
+                 double rho,
+                 double tau_min,
+                 double tau_max,
+                 int max_retries,
+                 int num_workers,
+                 double heuristic_smoothing,
+                 const aco::IntensifierParams& intensifier) -> Params {
+                // NOLINTEND(bugprone-easily-swappable-parameters)
+                Params params;
+                params.set_num_iterations(num_iterations);
+                params.set_num_ants(num_ants);
+                params.set_alpha(alpha);
+                params.set_beta(beta);
+                params.set_rho(rho);
+                params.set_tau_bounds(tau_min, tau_max);
+                params.set_max_retries(max_retries);
+                params.set_num_workers(num_workers);
+                params.set_heuristic_smoothing(heuristic_smoothing);
+                params.set_intensifier(intensifier);
+                return params;
+              }
+          ),
+          "num_iterations"_a = defaults.num_iterations(),
+          "num_ants"_a = defaults.num_ants(),
+          "alpha"_a = defaults.alpha(),
+          "beta"_a = defaults.beta(),
+          "rho"_a = defaults.rho(),
+          "tau_min"_a = defaults.tau_min(),
+          "tau_max"_a = defaults.tau_max(),
+          "max_retries"_a = defaults.max_retries(),
+          "num_workers"_a = defaults.num_workers(),
+          "heuristic_smoothing"_a = defaults.heuristic_smoothing(),
+          "intensifier"_a = defaults.intensifier()
+      )
+      .def_prop_rw("num_iterations", &Params::num_iterations, &Params::set_num_iterations)
+      .def_prop_rw("num_ants", &Params::num_ants, &Params::set_num_ants)
+      .def_prop_rw("alpha", &Params::alpha, &Params::set_alpha)
+      .def_prop_rw("beta", &Params::beta, &Params::set_beta)
+      .def_prop_rw(
+          "heuristic_smoothing", &Params::heuristic_smoothing, &Params::set_heuristic_smoothing
+      )
+      .def_prop_rw("rho", &Params::rho, &Params::set_rho)
+      .def_prop_rw("tau_min", &Params::tau_min, &Params::set_tau_min)
+      .def_prop_rw("tau_max", &Params::tau_max, &Params::set_tau_max)
+      .def_prop_rw("max_retries", &Params::max_retries, &Params::set_max_retries)
+      .def_prop_rw("num_workers", &Params::num_workers, &Params::set_num_workers)
+      .def_prop_rw("intensifier", &Params::intensifier, &Params::set_intensifier)
+      .def("set_tau_bounds", &Params::set_tau_bounds, "tau_min"_a, "tau_max"_a);
 }
 
 void bind_local_search_params(nb::module_& module) {
   using Params = local_search::Params;
   const Params defaults;
-  auto bound = bind_trajectory_params_class<Params>(
-      module, "LocalSearch", [](const Params& self) -> nb::dict {
+  bind_trajectory_params_class<Params>(
+      module,
+      "LocalSearch",
+      [](const Params& self) -> nb::dict {
         nb::dict result;
         result["max_improvements"] = self.max_improvements();
         result["patience"] = self.patience();
         return result;
       }
-  );
-  bound.def(
-      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-      nb::new_(
-          [](double weight_1_move,
-             double weight_2_swap,
-             double weight_kempe,
-             std::optional<int> max_improvements,
-             std::optional<int> patience) -> Params {
-            // NOLINTEND(bugprone-easily-swappable-parameters)
-            Params params;
-            params.set_move_weights({
-                .weight_1_move = weight_1_move,
-                .weight_2_swap = weight_2_swap,
-                .weight_kempe = weight_kempe,
-            });
-            params.set_max_improvements(max_improvements);
-            params.set_patience(patience);
-            return params;
-          }
-      ),
-      "weight_1_move"_a = defaults.weight_1_move(),
-      "weight_2_swap"_a = defaults.weight_2_swap(),
-      "weight_kempe"_a = defaults.weight_kempe(),
-      "max_improvements"_a = defaults.max_improvements(),
-      "patience"_a = defaults.patience()
-  );
-  bound.def_prop_rw("max_improvements", &Params::max_improvements, &Params::set_max_improvements);
-  bound.def_prop_rw("patience", &Params::patience, &Params::set_patience);
+  )
+      .def(
+          // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+          nb::new_(
+              [](double weight_1_move,
+                 double weight_2_swap,
+                 double weight_kempe,
+                 std::optional<int> max_improvements,
+                 std::optional<int> patience) -> Params {
+                // NOLINTEND(bugprone-easily-swappable-parameters)
+                Params params;
+                params.set_move_weights({
+                    .weight_1_move = weight_1_move,
+                    .weight_2_swap = weight_2_swap,
+                    .weight_kempe = weight_kempe,
+                });
+                params.set_max_improvements(max_improvements);
+                params.set_patience(patience);
+                return params;
+              }
+          ),
+          "weight_1_move"_a = defaults.weight_1_move(),
+          "weight_2_swap"_a = defaults.weight_2_swap(),
+          "weight_kempe"_a = defaults.weight_kempe(),
+          "max_improvements"_a = defaults.max_improvements(),
+          "patience"_a = defaults.patience()
+      )
+      .def_prop_rw("max_improvements", &Params::max_improvements, &Params::set_max_improvements)
+      .def_prop_rw("patience", &Params::patience, &Params::set_patience);
 }
 
 void bind_tabu_search_params(nb::module_& module) {
   using Params = tabu_search::Params;
   const Params defaults;
-  auto bound = bind_iteration_trajectory_params_class<Params>(
-      module, "TabuSearch", [](const Params& self, nb::dict& result) -> void {
+  bind_iteration_trajectory_params_class<Params>(
+      module,
+      "TabuSearch",
+      [](const Params& self, nb::dict& result) -> void {
         result["min_tenure"] = self.min_tenure();
         result["max_tenure"] = self.max_tenure();
         result["candidate_list_size"] = self.candidate_list_size();
       }
-  );
-  bound.def(
-      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-      nb::new_(
-          [](std::optional<int> num_iterations,
-             int min_tenure,
-             int max_tenure,
-             int candidate_list_size,
-             double weight_1_move,
-             double weight_2_swap,
-             double weight_kempe) -> Params {
-            // NOLINTEND(bugprone-easily-swappable-parameters)
-            Params params;
-            params.set_num_iterations(num_iterations);
-            params.set_tenure_bounds(min_tenure, max_tenure);
-            params.set_candidate_list_size(candidate_list_size);
-            params.set_move_weights({
-                .weight_1_move = weight_1_move,
-                .weight_2_swap = weight_2_swap,
-                .weight_kempe = weight_kempe,
-            });
-            return params;
-          }
-      ),
-      "num_iterations"_a = defaults.num_iterations(),
-      "min_tenure"_a = defaults.min_tenure(),
-      "max_tenure"_a = defaults.max_tenure(),
-      "candidate_list_size"_a = defaults.candidate_list_size(),
-      "weight_1_move"_a = defaults.weight_1_move(),
-      "weight_2_swap"_a = defaults.weight_2_swap(),
-      "weight_kempe"_a = defaults.weight_kempe()
-  );
-  bound.def_prop_rw("min_tenure", &Params::min_tenure, &Params::set_min_tenure);
-  bound.def_prop_rw("max_tenure", &Params::max_tenure, &Params::set_max_tenure);
-  bound.def_prop_rw(
-      "candidate_list_size", &Params::candidate_list_size, &Params::set_candidate_list_size
-  );
-  bound.def("set_tenure_bounds", &Params::set_tenure_bounds, "min_tenure"_a, "max_tenure"_a);
+  )
+      .def(
+          // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+          nb::new_(
+              [](std::optional<int> num_iterations,
+                 int min_tenure,
+                 int max_tenure,
+                 int candidate_list_size,
+                 double weight_1_move,
+                 double weight_2_swap,
+                 double weight_kempe) -> Params {
+                // NOLINTEND(bugprone-easily-swappable-parameters)
+                Params params;
+                params.set_num_iterations(num_iterations);
+                params.set_tenure_bounds(min_tenure, max_tenure);
+                params.set_candidate_list_size(candidate_list_size);
+                params.set_move_weights({
+                    .weight_1_move = weight_1_move,
+                    .weight_2_swap = weight_2_swap,
+                    .weight_kempe = weight_kempe,
+                });
+                return params;
+              }
+          ),
+          "num_iterations"_a = defaults.num_iterations(),
+          "min_tenure"_a = defaults.min_tenure(),
+          "max_tenure"_a = defaults.max_tenure(),
+          "candidate_list_size"_a = defaults.candidate_list_size(),
+          "weight_1_move"_a = defaults.weight_1_move(),
+          "weight_2_swap"_a = defaults.weight_2_swap(),
+          "weight_kempe"_a = defaults.weight_kempe()
+      )
+      .def_prop_rw("min_tenure", &Params::min_tenure, &Params::set_min_tenure)
+      .def_prop_rw("max_tenure", &Params::max_tenure, &Params::set_max_tenure)
+      .def_prop_rw(
+          "candidate_list_size", &Params::candidate_list_size, &Params::set_candidate_list_size
+      )
+      .def("set_tenure_bounds", &Params::set_tenure_bounds, "min_tenure"_a, "max_tenure"_a);
 }
 
 void bind_simulated_annealing_params(nb::module_& module) {
   using Params = simulated_annealing::Params;
   const Params defaults;
-  auto bound = bind_iteration_trajectory_params_class<Params>(
-      module, "SimulatedAnnealing", [](const Params& self, nb::dict& result) -> void {
+  bind_iteration_trajectory_params_class<Params>(
+      module,
+      "SimulatedAnnealing",
+      [](const Params& self, nb::dict& result) -> void {
         result["initial_temperature"] = self.initial_temperature();
         result["cooling_rate"] = self.cooling_rate();
         result["min_temperature"] = self.min_temperature();
       }
-  );
-  bound.def(
-      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-      nb::new_(
-          [](std::optional<int> num_iterations,
-             double initial_temperature,
-             std::optional<double> cooling_rate,
-             double min_temperature,
-             double weight_1_move,
-             double weight_2_swap,
-             double weight_kempe) -> Params {
-            // NOLINTEND(bugprone-easily-swappable-parameters)
-            Params params;
-            params.set_num_iterations(num_iterations);
-            params.set_temperature_bounds(min_temperature, initial_temperature);
-            params.set_cooling_rate(cooling_rate);
-            params.set_move_weights({
-                .weight_1_move = weight_1_move,
-                .weight_2_swap = weight_2_swap,
-                .weight_kempe = weight_kempe,
-            });
-            return params;
-          }
-      ),
-      "num_iterations"_a = defaults.num_iterations(),
-      "initial_temperature"_a = defaults.initial_temperature(),
-      "cooling_rate"_a = defaults.cooling_rate(),
-      "min_temperature"_a = defaults.min_temperature(),
-      "weight_1_move"_a = defaults.weight_1_move(),
-      "weight_2_swap"_a = defaults.weight_2_swap(),
-      "weight_kempe"_a = defaults.weight_kempe()
-  );
-  bound.def_prop_rw(
-      "initial_temperature", &Params::initial_temperature, &Params::set_initial_temperature
-  );
-  bound.def_prop_rw("cooling_rate", &Params::cooling_rate, &Params::set_cooling_rate);
-  bound.def_prop_rw("min_temperature", &Params::min_temperature, &Params::set_min_temperature);
-  bound.def(
-      "set_temperature_bounds",
-      &Params::set_temperature_bounds,
-      "min_temperature"_a,
-      "initial_temperature"_a
-  );
+  )
+      .def(
+          // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+          nb::new_(
+              [](std::optional<int> num_iterations,
+                 double initial_temperature,
+                 std::optional<double> cooling_rate,
+                 double min_temperature,
+                 double weight_1_move,
+                 double weight_2_swap,
+                 double weight_kempe) -> Params {
+                // NOLINTEND(bugprone-easily-swappable-parameters)
+                Params params;
+                params.set_num_iterations(num_iterations);
+                params.set_temperature_bounds(min_temperature, initial_temperature);
+                params.set_cooling_rate(cooling_rate);
+                params.set_move_weights({
+                    .weight_1_move = weight_1_move,
+                    .weight_2_swap = weight_2_swap,
+                    .weight_kempe = weight_kempe,
+                });
+                return params;
+              }
+          ),
+          "num_iterations"_a = defaults.num_iterations(),
+          "initial_temperature"_a = defaults.initial_temperature(),
+          "cooling_rate"_a = defaults.cooling_rate(),
+          "min_temperature"_a = defaults.min_temperature(),
+          "weight_1_move"_a = defaults.weight_1_move(),
+          "weight_2_swap"_a = defaults.weight_2_swap(),
+          "weight_kempe"_a = defaults.weight_kempe()
+      )
+      .def_prop_rw(
+          "initial_temperature", &Params::initial_temperature, &Params::set_initial_temperature
+      )
+      .def_prop_rw("cooling_rate", &Params::cooling_rate, &Params::set_cooling_rate)
+      .def_prop_rw("min_temperature", &Params::min_temperature, &Params::set_min_temperature)
+      .def(
+          "set_temperature_bounds",
+          &Params::set_temperature_bounds,
+          "min_temperature"_a,
+          "initial_temperature"_a
+      );
 }
 
 void bind_late_acceptance_params(nb::module_& module) {
   using Params = late_acceptance::Params;
   const Params defaults;
-  auto bound = bind_iteration_trajectory_params_class<Params>(
-      module, "LateAcceptance", [](const Params& self, nb::dict& result) -> void {
+  bind_iteration_trajectory_params_class<Params>(
+      module,
+      "LateAcceptance",
+      [](const Params& self, nb::dict& result) -> void {
         result["history_length"] = self.history_length();
       }
-  );
-  bound.def(
-      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-      nb::new_(
-          [](std::optional<int> num_iterations,
-             int history_length,
-             double weight_1_move,
-             double weight_2_swap,
-             double weight_kempe) -> Params {
-            // NOLINTEND(bugprone-easily-swappable-parameters)
-            Params params;
-            params.set_num_iterations(num_iterations);
-            params.set_history_length(history_length);
-            params.set_move_weights({
-                .weight_1_move = weight_1_move,
-                .weight_2_swap = weight_2_swap,
-                .weight_kempe = weight_kempe,
-            });
-            return params;
-          }
-      ),
-      "num_iterations"_a = defaults.num_iterations(),
-      "history_length"_a = defaults.history_length(),
-      "weight_1_move"_a = defaults.weight_1_move(),
-      "weight_2_swap"_a = defaults.weight_2_swap(),
-      "weight_kempe"_a = defaults.weight_kempe()
-  );
-  bound.def_prop_rw("history_length", &Params::history_length, &Params::set_history_length);
+  )
+      .def(
+          // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+          nb::new_(
+              [](std::optional<int> num_iterations,
+                 int history_length,
+                 double weight_1_move,
+                 double weight_2_swap,
+                 double weight_kempe) -> Params {
+                // NOLINTEND(bugprone-easily-swappable-parameters)
+                Params params;
+                params.set_num_iterations(num_iterations);
+                params.set_history_length(history_length);
+                params.set_move_weights({
+                    .weight_1_move = weight_1_move,
+                    .weight_2_swap = weight_2_swap,
+                    .weight_kempe = weight_kempe,
+                });
+                return params;
+              }
+          ),
+          "num_iterations"_a = defaults.num_iterations(),
+          "history_length"_a = defaults.history_length(),
+          "weight_1_move"_a = defaults.weight_1_move(),
+          "weight_2_swap"_a = defaults.weight_2_swap(),
+          "weight_kempe"_a = defaults.weight_kempe()
+      )
+      .def_prop_rw("history_length", &Params::history_length, &Params::set_history_length);
 }
 
 void bind_great_deluge_params(nb::module_& module) {
   using Params = great_deluge::Params;
   const Params defaults;
-  auto bound = bind_iteration_trajectory_params_class<Params>(
-      module, "GreatDeluge", [](const Params& self, nb::dict& result) -> void {
+  bind_iteration_trajectory_params_class<Params>(
+      module,
+      "GreatDeluge",
+      [](const Params& self, nb::dict& result) -> void {
         result["initial_level_factor"] = self.initial_level_factor();
       }
-  );
-  bound.def(
-      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-      nb::new_(
-          [](std::optional<int> num_iterations,
-             double initial_level_factor,
-             double weight_1_move,
-             double weight_2_swap,
-             double weight_kempe) -> Params {
-            // NOLINTEND(bugprone-easily-swappable-parameters)
-            Params params;
-            params.set_num_iterations(num_iterations);
-            params.set_initial_level_factor(initial_level_factor);
-            params.set_move_weights({
-                .weight_1_move = weight_1_move,
-                .weight_2_swap = weight_2_swap,
-                .weight_kempe = weight_kempe,
-            });
-            return params;
-          }
-      ),
-      "num_iterations"_a = defaults.num_iterations(),
-      "initial_level_factor"_a = defaults.initial_level_factor(),
-      "weight_1_move"_a = defaults.weight_1_move(),
-      "weight_2_swap"_a = defaults.weight_2_swap(),
-      "weight_kempe"_a = defaults.weight_kempe()
-  );
-  bound.def_prop_rw(
-      "initial_level_factor", &Params::initial_level_factor, &Params::set_initial_level_factor
-  );
+  )
+      .def(
+          // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+          nb::new_(
+              [](std::optional<int> num_iterations,
+                 double initial_level_factor,
+                 double weight_1_move,
+                 double weight_2_swap,
+                 double weight_kempe) -> Params {
+                // NOLINTEND(bugprone-easily-swappable-parameters)
+                Params params;
+                params.set_num_iterations(num_iterations);
+                params.set_initial_level_factor(initial_level_factor);
+                params.set_move_weights({
+                    .weight_1_move = weight_1_move,
+                    .weight_2_swap = weight_2_swap,
+                    .weight_kempe = weight_kempe,
+                });
+                return params;
+              }
+          ),
+          "num_iterations"_a = defaults.num_iterations(),
+          "initial_level_factor"_a = defaults.initial_level_factor(),
+          "weight_1_move"_a = defaults.weight_1_move(),
+          "weight_2_swap"_a = defaults.weight_2_swap(),
+          "weight_kempe"_a = defaults.weight_kempe()
+      )
+      .def_prop_rw(
+          "initial_level_factor", &Params::initial_level_factor, &Params::set_initial_level_factor
+      );
 }
 
 /** Input fields for constructing a `SlotResult` with optional penalty decomposition. */
@@ -571,23 +583,16 @@ struct SlotResultInput {
  * (`INF`) schedules keep both terms at `INF`.
  */
 [[nodiscard]] auto make_slot_result(SlotResultInput input) -> slots::SlotResult {
-  double resolved_proximity = INF;
-  double resolved_high_load = INF;
-  if (input.proximity_penalty.has_value() && input.high_load_penalty.has_value()) {
-    resolved_proximity = *input.proximity_penalty;
-    resolved_high_load = *input.high_load_penalty;
-  } else if (input.proximity_penalty.has_value()) {
-    resolved_proximity = *input.proximity_penalty;
-    resolved_high_load =
-        std::isinf(input.penalty) ? INF : (input.penalty - *input.proximity_penalty);
-  } else if (input.high_load_penalty.has_value()) {
-    resolved_high_load = *input.high_load_penalty;
-    resolved_proximity =
-        std::isinf(input.penalty) ? INF : (input.penalty - *input.high_load_penalty);
-  } else if (!std::isinf(input.penalty)) {
-    resolved_proximity = input.penalty;
-    resolved_high_load = 0.0;
-  }
+  const bool infinite = std::isinf(input.penalty);
+  const auto complement = [&](double term) -> double {
+    return infinite ? INF : input.penalty - term;
+  };
+  const double resolved_proximity = input.proximity_penalty.value_or(
+      input.high_load_penalty.transform(complement).value_or(infinite ? INF : input.penalty)
+  );
+  const double resolved_high_load = input.high_load_penalty.value_or(
+      input.proximity_penalty.transform(complement).value_or(infinite ? INF : 0.0)
+  );
   return {
       .schedule = std::move(input.schedule),
       .penalty = input.penalty,
@@ -601,53 +606,56 @@ struct SlotResultInput {
 }
 
 void bind_slot_results(nb::module_& module) {
-  auto progress_point = nb::class_<slots::ProgressPoint>(module, "ProgressPoint");
-  progress_point.def(nb::init<double, double>(), "elapsed_seconds"_a = 0.0, "penalty"_a = INF);
-  progress_point.def_ro("elapsed_seconds", &slots::ProgressPoint::elapsed_seconds);
-  progress_point.def_ro("penalty", &slots::ProgressPoint::penalty);
+  using ProgressPoint = slots::ProgressPoint;
+  auto progress_point = nb::class_<ProgressPoint>(module, "ProgressPoint");
+  progress_point.def(nb::init<double, double>(), "elapsed_seconds"_a = 0.0, "penalty"_a = INF)
+      .def_ro("elapsed_seconds", &ProgressPoint::elapsed_seconds)
+      .def_ro("penalty", &ProgressPoint::penalty);
   bind_result_serialization(progress_point, "ProgressPoint", &progress_point_fields);
 
-  auto slot_result = nb::class_<slots::SlotResult>(module, "SlotResult");
-  slot_result.def(
-      nb::new_(
-          [](Schedule schedule,
-             double penalty,
-             double elapsed_seconds,
-             int64_t iterations,
-             bool is_stopped_early,
-             Vector<slots::ProgressPoint> history,
-             std::optional<double> proximity_penalty,
-             std::optional<double> high_load_penalty) -> slots::SlotResult {
-            return make_slot_result({
-                .schedule = std::move(schedule),
-                .penalty = penalty,
-                .elapsed_seconds = elapsed_seconds,
-                .iterations = iterations,
-                .is_stopped_early = is_stopped_early,
-                .history = std::move(history),
-                .proximity_penalty = proximity_penalty,
-                .high_load_penalty = high_load_penalty,
-            });
-          }
-      ),
-      "schedule"_a = Schedule{},
-      "penalty"_a = INF,
-      "elapsed_seconds"_a = 0.0,
-      "iterations"_a = int64_t{0},
-      "is_stopped_early"_a = false,
-      "history"_a = Vector<slots::ProgressPoint>{},
-      "proximity_penalty"_a = std::nullopt,
-      "high_load_penalty"_a = std::nullopt
-  );
-  slot_result.def_prop_ro("is_found", &slots::SlotResult::is_found);
-  slot_result.def_ro("schedule", &slots::SlotResult::schedule);
-  slot_result.def_ro("penalty", &slots::SlotResult::penalty);
-  slot_result.def_ro("proximity_penalty", &slots::SlotResult::proximity_penalty);
-  slot_result.def_ro("high_load_penalty", &slots::SlotResult::high_load_penalty);
-  slot_result.def_ro("elapsed_seconds", &slots::SlotResult::elapsed_seconds);
-  slot_result.def_ro("iterations", &slots::SlotResult::iterations);
-  slot_result.def_ro("is_stopped_early", &slots::SlotResult::is_stopped_early);
-  slot_result.def_ro("history", &slots::SlotResult::history);
+  using SlotResult = slots::SlotResult;
+  auto slot_result = nb::class_<SlotResult>(module, "SlotResult");
+  slot_result
+      .def(
+          nb::new_(
+              [](Schedule schedule,
+                 double penalty,
+                 double elapsed_seconds,
+                 int64_t iterations,
+                 bool is_stopped_early,
+                 Vector<ProgressPoint> history,
+                 std::optional<double> proximity_penalty,
+                 std::optional<double> high_load_penalty) -> SlotResult {
+                return make_slot_result({
+                    .schedule = std::move(schedule),
+                    .penalty = penalty,
+                    .elapsed_seconds = elapsed_seconds,
+                    .iterations = iterations,
+                    .is_stopped_early = is_stopped_early,
+                    .history = std::move(history),
+                    .proximity_penalty = proximity_penalty,
+                    .high_load_penalty = high_load_penalty,
+                });
+              }
+          ),
+          "schedule"_a = Schedule{},
+          "penalty"_a = INF,
+          "elapsed_seconds"_a = 0.0,
+          "iterations"_a = int64_t{0},
+          "is_stopped_early"_a = false,
+          "history"_a = Vector<ProgressPoint>{},
+          "proximity_penalty"_a = std::nullopt,
+          "high_load_penalty"_a = std::nullopt
+      )
+      .def_prop_ro("is_found", &SlotResult::is_found)
+      .def_ro("schedule", &SlotResult::schedule)
+      .def_ro("penalty", &SlotResult::penalty)
+      .def_ro("proximity_penalty", &SlotResult::proximity_penalty)
+      .def_ro("high_load_penalty", &SlotResult::high_load_penalty)
+      .def_ro("elapsed_seconds", &SlotResult::elapsed_seconds)
+      .def_ro("iterations", &SlotResult::iterations)
+      .def_ro("is_stopped_early", &SlotResult::is_stopped_early)
+      .def_ro("history", &SlotResult::history);
   bind_result_serialization(slot_result, "SlotResult", &slot_result_fields);
 }
 
@@ -665,8 +673,10 @@ void bind_slots(nb::module_& module) {
   bind_aco_params(module);
   bind_slot_results(module);
 
-  bind_slot_constructor<dsatur::Params>(module, &dsatur::solve, "constructor_params", true);
-  bind_slot_constructor<aco::Params>(module, &aco::solve, "constructor_params", false);
+  bind_slot_constructor<dsatur::Params>(
+      module, &dsatur::solve, "constructor_params"_a = dsatur::Params{}
+  );
+  bind_slot_constructor<aco::Params>(module, &aco::solve, "constructor_params"_a);
 
   module.def(
       "improve_slots",
@@ -696,9 +706,7 @@ void bind_slots(nb::module_& module) {
   );
   module.def(
       "validate_stopping",
-      [](const slots::TrajectoryParams& params,
-         const slots::SearchBudget& budget,
-         bool has_callback) -> void { slots::validate_stopping(params, budget, has_callback); },
+      &slots::validate_stopping,
       "params"_a,
       "budget"_a = slots::SearchBudget(),
       "has_callback"_a = false

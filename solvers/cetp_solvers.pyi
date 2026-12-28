@@ -57,66 +57,66 @@ class ProblemData:
 
     class Exams:
         @property
+        def count(self) -> int: ...
+
+        def __len__(self) -> int: ...
+
+        @property
         def codes(self) -> list[str]: ...
 
+    class Sections:
         @property
         def count(self) -> int: ...
 
         def __len__(self) -> int: ...
 
-    class Sections:
         @property
         def codes(self) -> list[str]: ...
 
         @property
         def exam_ids(self) -> list[int]: ...
 
+    class Rooms:
         @property
         def count(self) -> int: ...
 
         def __len__(self) -> int: ...
 
-    class Rooms:
         @property
         def codes(self) -> list[str]: ...
 
         @property
         def total_capacity(self) -> int: ...
 
+    class Campuses:
         @property
         def count(self) -> int: ...
 
         def __len__(self) -> int: ...
 
-    class Campuses:
         @property
         def names(self) -> list[str]: ...
 
+    class Slots:
         @property
         def count(self) -> int: ...
 
         def __len__(self) -> int: ...
 
-    class Slots:
         @property
         def timestamps(self) -> list[int]: ...
 
+    class Students:
         @property
         def count(self) -> int: ...
 
         def __len__(self) -> int: ...
 
-    class Students:
         @property
         def codes(self) -> list[str]: ...
 
         @property
         def total_enrollments(self) -> int: ...
-
-        @property
-        def count(self) -> int: ...
-
-        def __len__(self) -> int: ...
 
     class RoomPools:
         @property

@@ -70,23 +70,27 @@ void bind_result_serialization(
     FieldsFunction fields_function
 ) {
   bind_equality(bound);
-  bound.def("__repr__", [name, fields_function](const Result& self) -> std::string {
-    return format_repr(name, fields_function(self, false));
-  });
-  bound.def("to_dict", [fields_function](const Result& self) -> nb::dict {
-    return fields_function(self, true);
-  });
+  bound
+      .def(
+          "__repr__",
+          [name, fields_function](const Result& self) -> std::string {
+            return format_repr(name, fields_function(self, false));
+          }
+      )
+      .def("to_dict", [fields_function](const Result& self) -> nb::dict {
+        return fields_function(self, true);
+      });
 }
 
 template <typename Params, typename ToDict>
 auto bind_params_class(nb::module_& module, const char* name, ToDict to_dict)
     -> nb::class_<Params> {
   auto bound = nb::class_<Params>(module, name);
-  bound.def("__copy__", [](const Params& self) -> Params { return self; });
-  bound.def("__deepcopy__", [](const Params& self, const nb::object&) -> Params { return self; });
+  bound.def(
+           "__copy__", [](const Params& self) -> Params { return self; }
+  ).def("__deepcopy__", [](const Params& self, const nb::object&) -> Params { return self; });
   bind_equality(bound);
-  bound.def("to_dict", to_dict);
-  bound.def("__repr__", [name, to_dict](const Params& self) -> std::string {
+  bound.def("to_dict", to_dict).def("__repr__", [name, to_dict](const Params& self) -> std::string {
     return format_repr(name, to_dict(self));
   });
   return bound;

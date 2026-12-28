@@ -34,75 +34,62 @@ auto schedule_diagnostics_fields(const evaluation::ScheduleDiagnostics& self, bo
 void bind_evaluation(nb::module_& module) {
   using Params = evaluation::Params;
   const Params defaults;
-  auto params_class =
-      bind_params_class<Params>(module, "EvaluationParams", [](const Params& self) -> nb::dict {
+  bind_params_class<Params>(
+      module,
+      "EvaluationParams",
+      [](const Params& self) -> nb::dict {
         nb::dict result;
         result["penalty_decay_base"] = self.penalty_decay_base();
         result["max_penalty_days"] = self.max_penalty_days();
         result["high_load_penalty_weight"] = self.high_load_penalty_weight();
         result["high_load_threshold"] = self.high_load_threshold();
         return result;
-      });
-  params_class.def(
-      // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-      nb::new_(
-          [](double penalty_decay_base,
-             std::optional<double> max_penalty_days,
-             double high_load_penalty_weight,
-             double high_load_threshold) -> Params {
-            // NOLINTEND(bugprone-easily-swappable-parameters)
-            Params params;
-            params.set_penalty_decay_base(penalty_decay_base);
-            params.set_max_penalty_days(max_penalty_days);
-            params.set_high_load_penalty_weight(high_load_penalty_weight);
-            params.set_high_load_threshold(high_load_threshold);
-            return params;
-          }
-      ),
-      "penalty_decay_base"_a = defaults.penalty_decay_base(),
-      "max_penalty_days"_a = defaults.max_penalty_days(),
-      "high_load_penalty_weight"_a = defaults.high_load_penalty_weight(),
-      "high_load_threshold"_a = defaults.high_load_threshold()
-  );
-  params_class.def_prop_rw(
-      "penalty_decay_base", &Params::penalty_decay_base, &Params::set_penalty_decay_base
-  );
-  params_class.def_prop_rw(
-      "max_penalty_days", &Params::max_penalty_days, &Params::set_max_penalty_days
-  );
-  params_class.def_prop_rw(
-      "high_load_penalty_weight",
-      &Params::high_load_penalty_weight,
-      &Params::set_high_load_penalty_weight
-  );
-  params_class.def_prop_rw(
-      "high_load_threshold", &Params::high_load_threshold, &Params::set_high_load_threshold
-  );
+      }
+  )
+      .def(
+          // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+          nb::new_(
+              [](double penalty_decay_base,
+                 std::optional<double> max_penalty_days,
+                 double high_load_penalty_weight,
+                 double high_load_threshold) -> Params {
+                // NOLINTEND(bugprone-easily-swappable-parameters)
+                Params params;
+                params.set_penalty_decay_base(penalty_decay_base);
+                params.set_max_penalty_days(max_penalty_days);
+                params.set_high_load_penalty_weight(high_load_penalty_weight);
+                params.set_high_load_threshold(high_load_threshold);
+                return params;
+              }
+          ),
+          "penalty_decay_base"_a = defaults.penalty_decay_base(),
+          "max_penalty_days"_a = defaults.max_penalty_days(),
+          "high_load_penalty_weight"_a = defaults.high_load_penalty_weight(),
+          "high_load_threshold"_a = defaults.high_load_threshold()
+      )
+      .def_prop_rw(
+          "penalty_decay_base", &Params::penalty_decay_base, &Params::set_penalty_decay_base
+      )
+      .def_prop_rw("max_penalty_days", &Params::max_penalty_days, &Params::set_max_penalty_days)
+      .def_prop_rw(
+          "high_load_penalty_weight",
+          &Params::high_load_penalty_weight,
+          &Params::set_high_load_penalty_weight
+      )
+      .def_prop_rw(
+          "high_load_threshold", &Params::high_load_threshold, &Params::set_high_load_threshold
+      );
 
-  auto schedule_diagnostics =
-      nb::class_<evaluation::ScheduleDiagnostics>(module, "ScheduleDiagnostics");
-  schedule_diagnostics.def_ro(
-      "proximity_penalty", &evaluation::ScheduleDiagnostics::proximity_penalty
-  );
-  schedule_diagnostics.def_ro(
-      "high_load_penalty", &evaluation::ScheduleDiagnostics::high_load_penalty
-  );
-  schedule_diagnostics.def_prop_ro(
-      "total_penalty", &evaluation::ScheduleDiagnostics::total_penalty
-  );
-  schedule_diagnostics.def_ro(
-      "weighted_student_conflicts", &evaluation::ScheduleDiagnostics::weighted_student_conflicts
-  );
-  schedule_diagnostics.def_ro(
-      "conflicting_exam_pairs", &evaluation::ScheduleDiagnostics::conflicting_exam_pairs
-  );
-  schedule_diagnostics.def_ro("pool_violations", &evaluation::ScheduleDiagnostics::pool_violations);
-  schedule_diagnostics.def_ro(
-      "ineligible_slot_assignments", &evaluation::ScheduleDiagnostics::ineligible_slot_assignments
-  );
-  schedule_diagnostics.def_prop_ro(
-      "is_stage_1_feasible", &evaluation::ScheduleDiagnostics::is_stage_1_feasible
-  );
+  using Diagnostics = evaluation::ScheduleDiagnostics;
+  auto schedule_diagnostics = nb::class_<Diagnostics>(module, "ScheduleDiagnostics");
+  schedule_diagnostics.def_ro("proximity_penalty", &Diagnostics::proximity_penalty)
+      .def_ro("high_load_penalty", &Diagnostics::high_load_penalty)
+      .def_prop_ro("total_penalty", &Diagnostics::total_penalty)
+      .def_ro("weighted_student_conflicts", &Diagnostics::weighted_student_conflicts)
+      .def_ro("conflicting_exam_pairs", &Diagnostics::conflicting_exam_pairs)
+      .def_ro("pool_violations", &Diagnostics::pool_violations)
+      .def_ro("ineligible_slot_assignments", &Diagnostics::ineligible_slot_assignments)
+      .def_prop_ro("is_stage_1_feasible", &Diagnostics::is_stage_1_feasible);
   bind_result_serialization(
       schedule_diagnostics, "ScheduleDiagnostics", &schedule_diagnostics_fields
   );
