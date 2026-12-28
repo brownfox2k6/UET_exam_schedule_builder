@@ -16,6 +16,7 @@
 #include "domain/room_pool.hpp"
 #include "domain/types.hpp"
 #include "utils/csr_matrix.hpp"
+#include "utils/enumerate.hpp"
 #include "utils/exception.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/limits.hpp"
@@ -89,10 +90,9 @@ private:
     }
 
     room_ids_.reserve(std::size_t(raw_rooms_->size()));
-    for (RoomId room_id = 0; room_id < raw_rooms_->size(); ++room_id) {
-      const std::string_view code = (*raw_rooms_)[room_id].code();
-      if (!room_ids_.emplace(code, room_id).second) {
-        throw invalid_argument("Duplicate room code '{}'", code);
+    for (const auto [room_id, room] : enumerate(*raw_rooms_)) {
+      if (!room_ids_.emplace(room.code(), room_id).second) {
+        throw invalid_argument("Duplicate room code '{}'", room.code());
       }
     }
 
@@ -184,7 +184,7 @@ private:
   void build_sections() {
     SectionRoomScratch scratch;
     SectionId section_id = 0;
-    for (ExamId exam_id = 0; const Exam& exam : *raw_exams_) {
+    for (const auto [exam_id, exam] : enumerate(*raw_exams_)) {
       for (const ExamSection& section : exam.sections()) {
         target_->sections.codes.emplace_back(section.code());
         target_->sections.exam_ids.push_back(exam_id);
@@ -213,7 +213,6 @@ private:
         }
         ++section_id;
       }
-      ++exam_id;
     }
   }
 
@@ -304,8 +303,7 @@ private:
     target_->conflicts.adjacency_ = Matrix<uint8_t>(num_exams, num_exams, 0);
     for (StudentId student : target_->students.ids()) {
       const Span<const ExamId> student_exams = exams_by_student[student];
-      for (int index = 0; index < student_exams.size(); ++index) {
-        const ExamId first_exam = student_exams[index];
+      for (const auto [index, first_exam] : enumerate(student_exams)) {
         for (ExamId second_exam : student_exams.subspan(index + 1)) {
           ++conflicts_matrix[first_exam, second_exam];
           ++conflicts_matrix[second_exam, first_exam];

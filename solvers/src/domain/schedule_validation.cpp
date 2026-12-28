@@ -9,6 +9,7 @@
 #include "domain/problem_data.hpp"
 #include "domain/room_pool.hpp"
 #include "domain/types.hpp"
+#include "utils/enumerate.hpp"
 #include "utils/exception.hpp"
 #include "utils/matrix.hpp"
 #include "utils/span.hpp"
@@ -47,14 +48,13 @@ void check_slot_and_conflict_rules(
 
     const Span<const ExamId> conflict_exams = problem.conflicts.neighbors(exam);
     const Span<const int> shared_counts = problem.conflicts.shared_students(exam);
-    for (int neighbor_index = 0; neighbor_index < conflict_exams.size(); ++neighbor_index) {
-      const ExamId other = conflict_exams[neighbor_index];
-      if (other > exam && slot == schedule[other]) {
+    for (const auto [neighbor_index, neighbor_exam] : enumerate(conflict_exams)) {
+      if (neighbor_exam > exam && slot == schedule[neighbor_exam]) {
         if (mode == FeasibilityCheckMode::ThrowOnFirst) {
           throw invalid_argument(
               "Exams '{}' and '{}' conflict in slot {}",
               problem.exams.codes[exam],
-              problem.exams.codes[other],
+              problem.exams.codes[neighbor_exam],
               slot
           );
         }

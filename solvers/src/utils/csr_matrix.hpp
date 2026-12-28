@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 
+#include "utils/enumerate.hpp"
 #include "utils/matrix.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
@@ -29,17 +30,14 @@ public:
   /** Constructs a CSR matrix by compressing all entries not equal to `zero_value`. */
   explicit CsrMatrix(const Matrix<T>& matrix, T zero_value = T()) {
     offsets_.assign(matrix.num_rows() + 1, 0);
-    const Vector<T>& matrix_data = matrix.data();
     const auto non_zero_count =
-        int(std::ranges::count_if(matrix_data, [&zero_value](const T& value) -> bool {
+        int(std::ranges::count_if(matrix.data(), [&zero_value](const T& value) -> bool {
           return value != zero_value;
         }));
     indices_.reserve(non_zero_count);
     values_.reserve(non_zero_count);
-    int flat_index = 0;
     for (int row = 0; row < matrix.num_rows(); ++row) {
-      for (int col = 0; col < matrix.num_cols(); ++col) {
-        const T& value = matrix_data[flat_index++];
+      for (const auto [col, value] : enumerate(matrix.row(row))) {
         if (value == zero_value) {
           continue;
         }

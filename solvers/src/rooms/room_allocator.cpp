@@ -19,6 +19,7 @@
 #include "domain/types.hpp"
 #include "rooms/params.hpp"
 #include "rooms/room_assignment.hpp"
+#include "utils/enumerate.hpp"
 #include "utils/jagged_array.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
@@ -437,8 +438,8 @@ private:
     total_rooms += solution.rooms_by_section.num_elements();
     extra_campuses += solution.extra_campuses;
     unused_capacity += solution.unused_capacity;
-    for (int index = 0; index < solution.section_ids.size(); ++index) {
-      rooms_by_section_spans[solution.section_ids[index]] = solution.rooms_by_section[index];
+    for (const auto [index, section] : enumerate(solution.section_ids)) {
+      rooms_by_section_spans[section] = solution.rooms_by_section[index];
     }
   }
 

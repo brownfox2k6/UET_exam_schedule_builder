@@ -8,6 +8,7 @@
 #include "domain/room_pool.hpp"
 #include "domain/types.hpp"
 #include "evaluation/slot_evaluator.hpp"
+#include "utils/enumerate.hpp"
 #include "utils/span.hpp"
 #include "utils/vector.hpp"
 
@@ -289,8 +290,7 @@ auto SlotState::evaluate_kempe_chain(
         }
     );
     transitions.clear();
-    for (int index = 0; index < scratch.exams_.size(); ++index) {
-      const ExamId exam = scratch.exams_[index];
+    for (const auto [index, exam] : enumerate(scratch.exams_)) {
       transitions.push_back({
           .exam = exam,
           .old_slot = assigned_slots_[exam],
