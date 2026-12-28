@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstdint>
 #include <random>
+#include <ranges>
 
 #include "domain/problem_data.hpp"
 #include "domain/types.hpp"
@@ -62,10 +63,9 @@ struct ScoredSlot {
     const SlotId chosen_slot = feasible_slots[random_int(random_engine, 0, feasible_slots.size())];
     return {.delta = state.delta_penalty(exam, chosen_slot), .slot = chosen_slot};
   }
-  scored_slots.clear();
-  for (SlotId slot : feasible_slots) {
-    scored_slots.push_back({.delta = state.delta_penalty(exam, slot), .slot = slot});
-  }
+  scored_slots.assign_range(feasible_slots | std::views::transform([&](SlotId slot) -> ScoredSlot {
+                              return {.delta = state.delta_penalty(exam, slot), .slot = slot};
+                            }));
 
   // Shuffle first and sort strictly by `delta` so equal-cost ties vary uniformly across runs.
   std::ranges::shuffle(scored_slots, random_engine);

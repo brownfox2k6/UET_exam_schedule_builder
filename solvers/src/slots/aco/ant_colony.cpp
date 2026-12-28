@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <tuple>
 #include <utility>
 
@@ -226,10 +227,7 @@ private:
 
   [[nodiscard]] auto find_best_worker() noexcept -> AntWorker* {
     AntWorker* best_worker = nullptr;
-    for (AntWorker& worker : workers_) {
-      if (!worker.is_feasible()) {
-        continue;
-      }
+    for (AntWorker& worker : workers_ | std::views::filter(&AntWorker::is_feasible)) {
       if (best_worker == nullptr || worker.penalty() < best_worker->penalty()) {
         best_worker = &worker;
       }

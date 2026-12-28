@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <ranges>
 #include <utility>
 
 #include <ortools/sat/cp_model.h>
@@ -218,25 +219,24 @@ private:
     }
 
     int eligible_campuses = 0;
-    for (int begin = 0; begin < exam_campus_indicators_.size();) {
-      const CampusId campus = exam_campus_indicators_[begin].campus;
-      int end = begin + 1;
-      while (end < exam_campus_indicators_.size()
-             && exam_campus_indicators_[end].campus == campus) {
-        ++end;
-      }
-      if (end - begin == 1) {
+    for (const auto campus_indicators :
+         exam_campus_indicators_
+             | std::views::chunk_by(
+                 [](const CampusIndicator& left, const CampusIndicator& right) -> bool {
+                   return left.campus == right.campus;
+                 }
+             )) {
+      if (campus_indicators.size() == 1) {
         // Only one section can use this campus, so its section flag directly serves as exam flag.
-        used_campuses_ += exam_campus_indicators_[begin].indicator;
+        used_campuses_ += campus_indicators.front().indicator;
       } else {
         const sat::BoolVar exam_campus = model_.NewBoolVar();
-        for (int index = begin; index < end; ++index) {
-          model_.AddImplication(exam_campus_indicators_[index].indicator, exam_campus);
+        for (const CampusIndicator& entry : campus_indicators) {
+          model_.AddImplication(entry.indicator, exam_campus);
         }
         used_campuses_ += exam_campus;
       }
       ++eligible_campuses;
-      begin = end;
     }
     // An exam can span at most `min(section_count, eligible_campuses)` campuses (-1 for baseline).
     max_extra_campuses_ += std::min(section_count, eligible_campuses) - 1;
@@ -250,19 +250,16 @@ private:
 
     int64_t max_slot_capacity = 0;
     Vector<sat::BoolVar> room_choice_variables;
-    for (int begin = 0; begin < room_uses_.size();) {
-      const RoomId room = room_uses_[begin].room;
-      room_choice_variables.clear();
-      int end = begin;
-      while (end < room_uses_.size() && room_uses_[end].room == room) {
-        room_choice_variables.push_back(room_uses_[end].choice);
-        ++end;
-      }
-      if (room_choice_variables.size() > 1) {
+    for (const auto uses_for_room :
+         room_uses_ | std::views::chunk_by([](const RoomUse& left, const RoomUse& right) -> bool {
+           return left.room == right.room;
+         })) {
+      const RoomId room = uses_for_room.front().room;
+      if (uses_for_room.size() > 1) {
+        room_choice_variables.assign_range(uses_for_room | std::views::transform(&RoomUse::choice));
         model_.AddAtMostOne(room_choice_variables.std_vector());
       }
       max_slot_capacity += problem_->rooms.capacities[room];
-      begin = end;
     }
     return max_slot_capacity;
   }

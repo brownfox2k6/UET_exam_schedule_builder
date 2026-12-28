@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -118,10 +119,10 @@ private:
   }
 
   void build_slots() {
-    Vector<Timestamp> timestamps;
-    for (const Exam& exam : *raw_exams_) {
-      timestamps.append_range(exam.feasible_timestamps());
-    }
+    Vector<Timestamp> timestamps(
+        std::from_range,
+        *raw_exams_ | std::views::transform(&Exam::feasible_timestamps) | std::views::join
+    );
     std::ranges::sort(timestamps);
     const auto [first, last] = std::ranges::unique(timestamps);
     timestamps.erase(first, last);
@@ -129,10 +130,9 @@ private:
   }
 
   void build_campuses() {
-    Vector<std::string_view> unique_campuses;
-    for (const Room& room : *raw_rooms_) {
-      unique_campuses.push_back(room.campus());
-    }
+    Vector<std::string_view> unique_campuses(
+        std::from_range, *raw_rooms_ | std::views::transform(&Room::campus)
+    );
     target_->campuses.names = deduplicate_strings(unique_campuses);
   }
 
@@ -148,16 +148,14 @@ private:
   }
 
   void build_students() {
-    int total_enrollments = 0;
     Vector<std::string_view> all_enrollments;
     for (const Exam& exam : *raw_exams_) {
-      total_enrollments += exam.student_count();
       for (const ExamSection& section : exam.sections()) {
         all_enrollments.append_range(section.students());
       }
     }
+    target_->students.total_enrollments = all_enrollments.size();
     target_->students.codes = deduplicate_strings(all_enrollments);
-    target_->students.total_enrollments = total_enrollments;
   }
 
   void build_exams() {
@@ -196,12 +194,12 @@ private:
         }
         section_students_.finish_row();
 
-        scratch.section_rooms.clear();
-        for (std::string_view room_code : section.feasible_rooms()) {
-          const auto room_iterator = room_ids_.find(room_code);
-          assert(room_iterator != room_ids_.end());
-          scratch.section_rooms.push_back(room_iterator->second);
-        }
+        scratch.section_rooms.assign_range(
+            section.feasible_rooms()
+            | std::views::transform([this](std::string_view room_code) -> RoomId {
+                return room_ids_.at(room_code);
+              })
+        );
 
         const SectionBounds bounds = prune_and_bound_section_rooms(exam, section, scratch);
         target_->sections.feasible_rooms.append_row(scratch.pruned_rooms);
@@ -248,18 +246,10 @@ private:
     int min_rooms = I32_MAX;
     int seat_demand = I32_MAX;
 
-    int campus_begin = 0;
-    while (campus_begin < scratch.section_rooms.size()) {
-      const CampusId campus = target_->rooms.campus_ids[scratch.section_rooms[campus_begin]];
-      int campus_end = campus_begin + 1;
-      while (campus_end < scratch.section_rooms.size()
-             && target_->rooms.campus_ids[scratch.section_rooms[campus_end]] == campus) {
-        ++campus_end;
-      }
-
-      const auto campus_rooms = Span<const RoomId>(scratch.section_rooms)
-                                    .subspan(campus_begin, campus_end - campus_begin);
-
+    for (const auto campus_rooms :
+         scratch.section_rooms | std::views::chunk_by([this](RoomId left, RoomId right) -> bool {
+           return target_->rooms.campus_ids[left] == target_->rooms.campus_ids[right];
+         })) {
       scratch.campus_capacities.clear();
       int64_t campus_capacity = 0;
       for (RoomId room : campus_rooms) {
@@ -278,8 +268,6 @@ private:
         seat_demand = std::min(seat_demand, *campus_seat_demand);
         scratch.pruned_rooms.append_range(campus_rooms);
       }
-
-      campus_begin = campus_end;
     }
 
     if (scratch.pruned_rooms.empty()) {
@@ -351,49 +339,52 @@ private:
         }
     );
 
-    Vector<SectionId> pool_representative_sections = {INVALID_SECTION};
-    PoolId current_pool = GLOBAL_POOL;
-    Span<const RoomId> previous_rooms;
-    for (SectionId section : restricted_sections_) {
-      const auto candidate_rooms = target_->sections.feasible_rooms[section];
-      if (previous_rooms.empty() || !std::ranges::equal(candidate_rooms, previous_rooms)) {
-        ++current_pool;
-        int64_t pool_capacity = 0;
-        for (RoomId room : candidate_rooms) {
-          pool_capacity += int64_t(target_->rooms.capacities[room]);
-        }
-        target_->room_pools.limits.push_back(
-            {.seats = pool_capacity, .rooms = candidate_rooms.size()}
-        );
-        pool_representative_sections.push_back(section);
-        previous_rooms = candidate_rooms;
+    Vector<SectionId> restricted_pool_representatives;
+    for (const auto [pool, pool_sections] :
+         restricted_sections_
+             | std::views::chunk_by([this](SectionId left, SectionId right) -> bool {
+                 return std::ranges::equal(
+                     target_->sections.feasible_rooms[left], target_->sections.feasible_rooms[right]
+                 );
+               })
+             | enumerate(FIRST_RESTRICTED_POOL)) {
+      const SectionId representative = pool_sections.front();
+      const Span<const RoomId> candidate_rooms = target_->sections.feasible_rooms[representative];
+      int64_t pool_capacity = 0;
+      for (RoomId room : candidate_rooms) {
+        pool_capacity += int64_t(target_->rooms.capacities[room]);
       }
-      section_pool_ids_[section] = current_pool;
+      target_->room_pools.limits.push_back(
+          {.seats = pool_capacity, .rooms = candidate_rooms.size()}
+      );
+      restricted_pool_representatives.push_back(representative);
+      for (SectionId section : pool_sections) {
+        section_pool_ids_[section] = pool;
+      }
     }
 
-    superset_pools_ = build_superset_pools(pool_representative_sections);
+    superset_pools_ = build_superset_pools(restricted_pool_representatives);
   }
 
   [[nodiscard]] auto build_superset_pools(
-      const Vector<SectionId>& pool_representative_sections
+      Span<const SectionId> restricted_pool_representatives
   ) const -> JaggedArray<PoolId> {
     // Propagate each restricted pool's demand to every restricted superset pool containing it,
     // enforcing Hall-type necessary capacity bounds across nested room pools (e.g., computer labs
     // inside a campus room pool).
-    const int num_room_pools = pool_representative_sections.size();
     JaggedArray<PoolId> result;
     result.finish_row();
 
-    for (PoolId pool = FIRST_RESTRICTED_POOL; pool < num_room_pools; ++pool) {
-      const auto subset_rooms =
-          target_->sections.feasible_rooms[pool_representative_sections[pool]];
-      for (PoolId candidate = FIRST_RESTRICTED_POOL; candidate < num_room_pools; ++candidate) {
+    for (const auto [pool, representative] :
+         enumerate(restricted_pool_representatives, FIRST_RESTRICTED_POOL)) {
+      const auto subset_rooms = target_->sections.feasible_rooms[representative];
+      for (const auto [candidate, candidate_representative] :
+           enumerate(restricted_pool_representatives, FIRST_RESTRICTED_POOL)) {
         if (candidate == pool) {
           result.append(candidate);
           continue;
         }
-        const auto candidate_rooms =
-            target_->sections.feasible_rooms[pool_representative_sections[candidate]];
+        const auto candidate_rooms = target_->sections.feasible_rooms[candidate_representative];
         if (subset_rooms.size() < candidate_rooms.size()
             && std::ranges::includes(candidate_rooms, subset_rooms)) {
           result.append(candidate);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <concepts>
 #include <iterator>
 #include <ranges>
 #include <type_traits>
@@ -46,6 +47,12 @@ public:
     }
 
     constexpr void operator++(int) { ++(*this); }
+
+    [[nodiscard]] constexpr auto operator==(const Iterator& other) const -> bool
+      requires std::equality_comparable<UnderlyingIterator>
+    {
+      return current_ == other.current_;
+    }
 
     [[nodiscard]] constexpr auto operator==(const UnderlyingSentinel& end) const -> bool {
       return current_ == end;
