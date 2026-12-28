@@ -53,7 +53,7 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
         stuck = solvers.improve_slots(
             problem, initial_schedule, ls_params, evaluation_params, base_seed=42
         )
-        assert stuck.found
+        assert stuck.is_found
         assert stuck.schedule == initial_schedule
         assert stuck.penalty == pytest.approx(15.0)
 
@@ -71,7 +71,7 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
         evaluation_params,
         base_seed=42,
     )
-    assert low_level.found
+    assert low_level.is_found
     assert low_level.iterations == 500
     assert low_level.schedule == initial_schedule
     assert low_level.penalty == pytest.approx(15.0)
@@ -90,7 +90,7 @@ def test_classical_gd_escapes_strict_local_minimum_where_local_search_gets_stuck
         evaluation_params,
         base_seed=42,
     )
-    assert escaped.found
+    assert escaped.is_found
     assert escaped.iterations == 500
     assert escaped.schedule == [3, 0]
     assert escaped.penalty == pytest.approx(3.75)
@@ -118,8 +118,8 @@ def test_gd_handles_time_budget_decay():
         budget=solvers.SearchBudget(time_limit=0.05),
         base_seed=42,
     )
-    assert timed.found
-    assert timed.stopped_early
+    assert timed.is_found
+    assert timed.is_stopped_early
     assert timed.schedule == [3, 0]
     assert timed.penalty == pytest.approx(3.75)
     assert_valid_schedule(problem, exams, timed.schedule)
@@ -136,9 +136,9 @@ def test_gd_zero_iterations_returns_initial_schedule_without_searching():
         evaluation_params,
         base_seed=42,
     )
-    assert zero_iterations.found
+    assert zero_iterations.is_found
     assert zero_iterations.iterations == 0
-    assert not zero_iterations.stopped_early
+    assert not zero_iterations.is_stopped_early
     assert zero_iterations.schedule == [1, 2]
     assert zero_iterations.penalty == pytest.approx(15.0)
     assert len(zero_iterations.history) == 1
@@ -172,8 +172,8 @@ def test_gd_callback_only_mode_decays_water_level_and_escapes():
         base_seed=42,
         callback=lambda iteration, _elapsed, _penalty: iteration < 2500,
     )
-    assert result.found
-    assert result.stopped_early
+    assert result.is_found
+    assert result.is_stopped_early
     assert result.schedule == [3, 0]
     assert result.penalty == pytest.approx(3.75)
     assert_valid_schedule(problem, exams, result.schedule)
@@ -188,7 +188,7 @@ def test_gd_unit_initial_level_factor_determinism(large_problem_data):
         helper_params.eval,
         base_seed=42,
     )
-    assert initial.found
+    assert initial.is_found
 
     params = solvers.GreatDeluge(
         num_iterations=1500,
@@ -200,7 +200,7 @@ def test_gd_unit_initial_level_factor_determinism(large_problem_data):
     second = solvers.improve_slots(
         problem, initial.schedule, params, helper_params.eval, base_seed=42
     )
-    assert first.found
+    assert first.is_found
     assert first.schedule == second.schedule
     assert first.penalty == second.penalty
     assert first.penalty <= initial.penalty + 1e-12
@@ -230,7 +230,7 @@ def test_great_deluge_handles_zero_initial_penalty():
         solvers.EvaluationParams(),
         base_seed=42,
     )
-    assert result.found
+    assert result.is_found
     assert result.iterations == 50
     assert result.penalty == pytest.approx(0.0)
     assert_valid_schedule(problem, exams, result.schedule)
@@ -254,8 +254,8 @@ def test_gd_dual_budget_respects_time_limit():
         budget=solvers.SearchBudget(time_limit=0.02),
         base_seed=42,
     )
-    assert result.found
-    assert result.stopped_early
+    assert result.is_found
+    assert result.is_stopped_early
     assert result.iterations < 10_000_000
     assert result.penalty <= 15.0 + 1e-12
     assert_valid_schedule(problem, exams, result.schedule)
@@ -303,7 +303,7 @@ def test_gd_accepts_neutral_plateau_moves_at_unit_level_factor():
         evaluation_params,
         base_seed=42,
     )
-    assert result.found
+    assert result.is_found
     assert result.schedule == [2, 3, 0]
     assert result.penalty == pytest.approx(3.75)
     assert_valid_schedule(problem, exams, result.schedule)

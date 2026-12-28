@@ -91,8 +91,8 @@ public:
   SearchRun(SearchRun&&) = delete;
   auto operator=(SearchRun&&) -> SearchRun& = delete;
 
-  [[nodiscard]] auto best_penalty() const noexcept -> double { return best_penalty_; }
-  [[nodiscard]] auto stopped_early() const noexcept -> bool { return stopped_early_; }
+  [[nodiscard]] auto incumbent_penalty() const noexcept -> double { return incumbent_penalty_; }
+  [[nodiscard]] auto is_stopped_early() const noexcept -> bool { return is_stopped_early_; }
   [[nodiscard]] auto has_time_limit() const noexcept -> bool {
     return clock_.time_limit().has_value();
   }
@@ -113,20 +113,20 @@ public:
     return SearchBudget(remaining);
   }
 
-  void mark_budget_expired() noexcept { stopped_early_ = true; }
+  void mark_budget_expired() noexcept { is_stopped_early_ = true; }
 
   /**
    * Checks wall-clock budget expiration (throttled unless `force` is true)
-   * and marks `stopped_early`.
+   * and marks `is_stopped_early`.
    */
-  [[nodiscard]] auto check_budget(bool force = false) noexcept -> bool {
+  [[nodiscard]] auto is_budget_expired(bool force = false) noexcept -> bool {
     const std::optional<double> limit = clock_.time_limit();
     if (!limit.has_value()) {
       return false;
     }
     sample_elapsed_seconds(force);
     if (last_elapsed_seconds_ >= *limit) {
-      stopped_early_ = true;
+      is_stopped_early_ = true;
       return true;
     }
     return false;
@@ -134,12 +134,12 @@ public:
 
   /**
    * Fraction of active iteration/time budget consumed so far, clamped to [0, 1].
-   * Shares throttled wall-clock sampling with `check_budget()`.
+   * Shares throttled wall-clock sampling with `is_budget_expired()`.
    */
-  [[nodiscard]] auto budget_progress(std::optional<int> max_iterations) noexcept -> double {
+  [[nodiscard]] auto budget_progress(std::optional<int> num_iterations) noexcept -> double {
     double fraction = 0.0;
-    if (max_iterations.has_value() && *max_iterations > 0) {
-      fraction = std::clamp(double(iterations_) / double(*max_iterations), 0.0, 1.0);
+    if (num_iterations.has_value() && *num_iterations > 0) {
+      fraction = std::clamp(double(iterations_) / double(*num_iterations), 0.0, 1.0);
     }
     return std::max(fraction, time_progress());
   }
@@ -154,8 +154,8 @@ public:
 
   /** Restores the incumbent schedule into `state` if one exists and differs from `state`. */
   void restore_incumbent(SlotState& state) const {
-    if (has_incumbent() && state.assigned_slots() != best_schedule_) {
-      state.load(best_schedule_);
+    if (has_incumbent() && state.assigned_slots() != incumbent_schedule_) {
+      state.load(incumbent_schedule_);
     }
   }
 
@@ -163,17 +163,17 @@ public:
    * Evaluates a feasible candidate state against the current incumbent.
    * Resynchronizes `state` via `SlotState::recompute_exact_penalty_breakdown()` to prevent drift.
    */
-  auto record_candidate(SlotState& state) -> bool {
+  auto try_update_incumbent(SlotState& state) -> bool {
     if (!has_incumbent()) {
       set_incumbent(state, state.recompute_exact_penalty_breakdown());
       return true;
     }
-    const double tolerance = improvement_tolerance(best_penalty_);
-    if (state.penalty() >= best_penalty_ - tolerance) {
+    const double tolerance = penalty_tolerance(incumbent_penalty_);
+    if (state.penalty() >= incumbent_penalty_ - tolerance) {
       return false;
     }
     const evaluation::PenaltyBreakdown breakdown = state.recompute_exact_penalty_breakdown();
-    if (breakdown.total() >= best_penalty_ - tolerance) {
+    if (breakdown.total() >= incumbent_penalty_ - tolerance) {
       return false;
     }
     set_incumbent(state, breakdown);
@@ -182,14 +182,14 @@ public:
 
   /**
    * Advances iteration counter and polls callback on improvement or when `callback_poll_mask`
-   * matches. Returns `false` if cancelled by callback (setting `stopped_early`).
+   * matches. Returns `false` if cancelled by callback (setting `is_stopped_early`).
    */
   [[nodiscard]] auto step_iteration(bool improved) -> bool {
     ++iterations_;
     if (*callback_ && (improved || (iterations_ & int64_t(polling_.callback_poll_mask)) == 0)) {
       const double elapsed_seconds = clock_.elapsed_seconds();
-      if (!(*callback_)(iterations_, elapsed_seconds, best_penalty_)) {
-        stopped_early_ = true;
+      if (!(*callback_)(iterations_, elapsed_seconds, incumbent_penalty_)) {
+        is_stopped_early_ = true;
         return false;
       }
       sample_elapsed_seconds(true);
@@ -199,19 +199,21 @@ public:
 
   [[nodiscard]] auto finalize() -> SlotResult {
     return {
-        .schedule = std::move(best_schedule_),
-        .penalty = best_penalty_,
-        .proximity_penalty = best_proximity_penalty_,
-        .high_load_penalty = best_high_load_penalty_,
+        .schedule = std::move(incumbent_schedule_),
+        .penalty = incumbent_penalty_,
+        .proximity_penalty = incumbent_proximity_penalty_,
+        .high_load_penalty = incumbent_high_load_penalty_,
         .elapsed_seconds = clock_.elapsed_seconds(),
         .iterations = iterations_,
-        .stopped_early = stopped_early_,
+        .is_stopped_early = is_stopped_early_,
         .history = std::move(history_),
     };
   }
 
 private:
-  [[nodiscard]] auto has_incumbent() const noexcept -> bool { return !std::isinf(best_penalty_); }
+  [[nodiscard]] auto has_incumbent() const noexcept -> bool {
+    return !std::isinf(incumbent_penalty_);
+  }
 
   void sample_elapsed_seconds(bool force) noexcept {
     if (force || last_clock_sample_iteration_ < 0
@@ -231,26 +233,28 @@ private:
   }
 
   void set_incumbent(const SlotState& state, evaluation::PenaltyBreakdown breakdown) {
-    best_schedule_ = state.assigned_slots();
-    best_penalty_ = breakdown.total();
-    best_proximity_penalty_ = breakdown.proximity_penalty;
-    best_high_load_penalty_ = breakdown.high_load_penalty;
-    history_.push_back({.elapsed_seconds = clock_.elapsed_seconds(), .penalty = best_penalty_});
+    incumbent_schedule_ = state.assigned_slots();
+    incumbent_penalty_ = breakdown.total();
+    incumbent_proximity_penalty_ = breakdown.proximity_penalty;
+    incumbent_high_load_penalty_ = breakdown.high_load_penalty;
+    history_.push_back(
+        {.elapsed_seconds = clock_.elapsed_seconds(), .penalty = incumbent_penalty_}
+    );
   }
 
   SearchClock clock_;
   const SlotProgressCallback* callback_ = nullptr;
   PollingOptions polling_;
 
-  Schedule best_schedule_;
-  double best_penalty_ = INF;
-  double best_proximity_penalty_ = INF;
-  double best_high_load_penalty_ = INF;
+  Schedule incumbent_schedule_;
+  double incumbent_penalty_ = INF;
+  double incumbent_proximity_penalty_ = INF;
+  double incumbent_high_load_penalty_ = INF;
   double last_elapsed_seconds_ = 0.0;
   int64_t last_clock_sample_iteration_ = -1;
   Vector<ProgressPoint> history_;
   int64_t iterations_ = 0;
-  bool stopped_early_ = false;
+  bool is_stopped_early_ = false;
 };
 
 }  // namespace cetp::slots

@@ -268,7 +268,7 @@ def _verify_feasible_stage_1(
     instance_name: str,
     base_seed: int,
 ) -> None:
-    if not slot_result.found:
+    if not slot_result.is_found:
         return
     solvers.validate_schedule(problem, slot_result.schedule)
     diagnostics = solvers.diagnose_schedule(problem, slot_result.schedule, evaluation_params)
@@ -322,26 +322,26 @@ def _verify_feasible_stage_2(
     instance_name: str,
     base_seed: int,
 ) -> None:
-    if room_assignment is None or not room_assignment.found:
+    if room_assignment is None or not room_assignment.is_found:
         return
     if (
-        room_assignment.optimal_slot_count + room_assignment.feasible_slot_count
+        room_assignment.optimal_slot_count + room_assignment.suboptimal_slot_count
         != room_assignment.non_empty_slot_count
     ):
         raise RuntimeError(
             f"Stage-2 slot optimality count invariant violated for instance={instance_name!r}, "
             f"algorithm={algorithm_name!r}, seed={base_seed}: "
-            f"optimal ({room_assignment.optimal_slot_count}) + feasible "
-            f"({room_assignment.feasible_slot_count}) != non_empty "
+            f"optimal ({room_assignment.optimal_slot_count}) + suboptimal "
+            f"({room_assignment.suboptimal_slot_count}) != non_empty "
             f"({room_assignment.non_empty_slot_count})"
         )
     if room_assignment.status == solvers.RoomAssignmentStatus.OPTIMAL and (
-        room_assignment.feasible_slot_count != 0 or room_assignment.total_objective_gap != 0.0
+        room_assignment.suboptimal_slot_count != 0 or room_assignment.total_objective_gap != 0.0
     ):
         raise RuntimeError(
             f"Stage-2 OPTIMAL telemetry invariant violated for instance={instance_name!r}, "
             f"algorithm={algorithm_name!r}, seed={base_seed}: "
-            f"feasible_slot_count={room_assignment.feasible_slot_count}, "
+            f"suboptimal_slot_count={room_assignment.suboptimal_slot_count}, "
             f"total_objective_gap={room_assignment.total_objective_gap!r}"
         )
 

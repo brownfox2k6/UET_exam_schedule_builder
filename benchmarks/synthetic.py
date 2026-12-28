@@ -515,7 +515,7 @@ def generate_synthetic_instance(
                     if draft.restricted_campus is not None
                     else all_room_codes
                 ),
-                single_room=draft.single_room,
+                is_single_room=draft.single_room,
             )
             for draft in exam_drafts
         ]

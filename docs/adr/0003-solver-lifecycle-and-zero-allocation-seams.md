@@ -16,12 +16,12 @@ Within the C++ solver core (`solvers/src/`), we will preserve three deliberate i
 
 3. **Keep single-pass Stage-2 metric accumulation in `room_allocator.cpp`, verified in Debug against `room_diagnostics.cpp`.**
    - `SlotSolver::extract_solution` computes `extra_campuses` and `unused_capacity` directly in a single pass for Release builds, without invoking `diagnose_room_assignment` or allocating diagnostic matrices on the Release path.
-   - CP-SAT's `total_capacity_` objective intentionally includes `single_room` rooms as a tie-breaker to prefer smaller rooms, whereas reported `unused_capacity` excludes `single_room` sections.
+   - CP-SAT's `opened_capacity_` objective intentionally includes `is_single_room` rooms as a tie-breaker to prefer smaller rooms, whereas reported `unused_capacity` excludes `is_single_room` sections.
    - Parity with `diagnose_room_assignment` is enforced via `#ifndef NDEBUG` assertions run in CI Debug builds.
 
 ## Rationale
 
-Static architectural scans naturally flag these three seams as "shallow" or "leaking" (`SlotScheduleView`, `friend class SlotState` on `MoveScratch`, borrowed `Span` lifetimes, and mirrored Stage-2 metric rules). However, each seam reflects a concrete memory or hot-path invariant:
+Static architectural scans naturally flag these three seams as "shallow" or "leaking" (`SlotScheduleStateView`, `friend class SlotState` on `MoveScratch`, borrowed `Span` lifetimes, and mirrored Stage-2 metric rules). However, each seam reflects a concrete memory or hot-path invariant:
 
 - Merging `SlotEvaluator`, `SlotState`, and `ConstructiveState` either duplicates evaluator data across `N` ants or forces `improve_slots` and `evaluate_schedule` to allocate unused `O(E × S)` matrices or full mutable state.
 - Pure ACO and DSATUR maintain `N` `SlotState` instances with `0` `NeighborhoodSampler` instances, while memetic ACO maintains `N` `SlotState` instances with `1` `TrajectoryIntensifier` (lazily owning `1` `NeighborhoodSampler`). Folding `MoveScratch` into `SlotState` wastes `N×` scratch memory, and returning an owning `Vector` from `sample()` would introduce millions of heap allocations per second inside the SA, GD, LAHC, LS, and Tabu Search inner loops.
@@ -30,4 +30,4 @@ Static architectural scans naturally flag these three seams as "shallow" or "lea
 ## Consequences
 
 - Future architecture reviews should not propose merging `SlotEvaluator` / `SlotState` / `ConstructiveState`, embedding `NeighborhoodSampler` / `MoveScratch` into `SlotState`, replacing borrowed `Span<const ExamTransition>` moves with per-sample heap allocations, or calling `diagnose_room_assignment` on the Release path of `room_allocator.cpp` unless benchmarked evidence shows the memory and hot-loop overhead is negligible.
-- Any change to Stage-2 `extra_campuses` or `unused_capacity` semantics (including `single_room` rules) must update both `room_allocator.cpp` and `room_diagnostics.cpp`; CI Debug builds (`#ifndef NDEBUG`) serve as the automated parity gate.
+- Any change to Stage-2 `extra_campuses` or `unused_capacity` semantics (including `is_single_room` rules) must update both `room_allocator.cpp` and `room_diagnostics.cpp`; CI Debug builds (`#ifndef NDEBUG`) serve as the automated parity gate.

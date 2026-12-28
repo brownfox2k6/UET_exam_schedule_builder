@@ -19,18 +19,18 @@ constexpr double FALLBACK_DECAY_RATE = 0.9995;
 class GreatDelugePolicy {
 public:
   GreatDelugePolicy(const Params& params, SingleSampleInitialState initial_state)
-      : initial_level_(params.initial_level_factor() * initial_state.initial_penalty),
+      : initial_water_level_(params.initial_level_factor() * initial_state.initial_penalty),
         has_horizon_(initial_state.has_horizon),
-        fallback_water_level_(initial_level_) {
-    if (!std::isfinite(initial_level_)) {
+        fallback_water_level_(initial_water_level_) {
+    if (!std::isfinite(initial_water_level_)) {
       throw std::overflow_error("GD initial water level must be finite");
     }
   }
 
   [[nodiscard]] auto accept(const AcceptanceStep& step) const noexcept -> bool {
     const double water_level =
-        has_horizon_ ? initial_level_ * (1.0 - step.budget_progress) : fallback_water_level_;
-    const double tolerance = improvement_tolerance(water_level);
+        has_horizon_ ? initial_water_level_ * (1.0 - step.budget_progress) : fallback_water_level_;
+    const double tolerance = penalty_tolerance(water_level);
     return step.delta <= 0.0 || (step.current_penalty + step.delta) <= water_level + tolerance;
   }
 
@@ -41,7 +41,7 @@ public:
   }
 
 private:
-  double initial_level_ = 0.0;
+  double initial_water_level_ = 0.0;
   bool has_horizon_ = false;
   double fallback_water_level_ = 0.0;
 };
@@ -56,7 +56,7 @@ void run(
     SearchRun& search_run
 ) {
   const SingleSampleOptions options{
-      .move_probabilities = params.move_probabilities(),
+      .move_weights = params.move_weights(),
       .num_iterations = params.num_iterations(),
   };
   run_single_sample_loop(

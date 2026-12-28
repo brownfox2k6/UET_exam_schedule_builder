@@ -64,12 +64,12 @@ def _make_record(
         )
     )
     stage_1: dict[str, Any] = {
-        "found": stage_1_found,
+        "is_found": stage_1_found,
         "schedule": [0, 1] if stage_1_found else [],
         "penalty": resolved_total if stage_1_found else None,
         "elapsed_seconds": 0.5,
         "iterations": 10,
-        "stopped_early": False,
+        "is_stopped_early": False,
         "history": [],
     }
     if include_breakdown:
@@ -99,7 +99,7 @@ def _make_record(
         },
         stage_1=stage_1,
         stage_2={
-            "found": stage_2_found,
+            "is_found": stage_2_found,
             "status": "OPTIMAL" if stage_2_found else "INFEASIBLE",
             "room_count": 10 if stage_2_found else 0,
             "extra_campuses": 0,

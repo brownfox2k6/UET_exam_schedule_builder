@@ -345,7 +345,7 @@ def load_uet_dataset(
                 section.code,
                 list(section.students),
                 list(section.feasible_rooms),
-                single_room=section.single_room,
+                is_single_room=section.single_room,
             )
             for section in group.sections
         ]
@@ -439,10 +439,10 @@ def evaluate_official_baseline(
         proximity_penalty=diagnostics.proximity_penalty,
         high_load_penalty=diagnostics.high_load_penalty,
         total_penalty=diagnostics.total_penalty,
-        student_conflicts=diagnostics.student_conflicts,
-        student_conflict_pairs=diagnostics.student_conflict_pairs,
+        student_conflicts=diagnostics.weighted_student_conflicts,
+        student_conflict_pairs=diagnostics.conflicting_exam_pairs,
         pool_violations=diagnostics.pool_violations,
-        stage1_feasible=diagnostics.stage_1_feasible,
+        stage1_feasible=diagnostics.is_stage_1_feasible,
         room_count=room_count,
         shared_room_conflicts=shared_room_conflicts,
         extra_campuses=extra_campuses,

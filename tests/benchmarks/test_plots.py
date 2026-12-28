@@ -53,7 +53,7 @@ def _make_record(
         stage_2_payload = None
     elif stage_2_found:
         stage_2_payload = {
-            "found": True,
+            "is_found": True,
             "status": stage_2_status,
             "room_count": room_count,
             "extra_campuses": extra_campuses,
@@ -63,7 +63,7 @@ def _make_record(
         }
     else:
         stage_2_payload = {
-            "found": False,
+            "is_found": False,
             "status": stage_2_status,
             "room_count": 0,
             "extra_campuses": 0,
@@ -102,12 +102,12 @@ def _make_record(
             "enforce_single_thread": True,
         },
         stage_1={
-            "found": stage_1_found,
+            "is_found": stage_1_found,
             "schedule": [0] if stage_1_found else [],
             "penalty": stage_1_penalty,
             "elapsed_seconds": stage_1_time,
             "iterations": 10,
-            "stopped_early": False,
+            "is_stopped_early": False,
             "history": history if history is not None else [],
         },
         stage_2=stage_2_payload,

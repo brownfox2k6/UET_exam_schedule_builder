@@ -51,7 +51,7 @@ public:
   RoomDiagnosticsAccumulator(const ProblemData& problem, ScheduleView schedule)
       : problem_(&problem),
         schedule_(schedule),
-        slot_room_occupants_(problem.slots.count(), problem.rooms.count(), 0),
+        slot_room_occupant_counts_(problem.slots.count(), problem.rooms.count(), 0),
         seated_opened_rooms_(problem.slots.count(), problem.rooms.count(), 0),
         seen_room_stamp_(problem.rooms.count(), INVALID_SECTION),
         exam_campus_stamp_(problem.campuses.count(), INVALID_EXAM) {}
@@ -129,7 +129,7 @@ private:
   ) -> SectionSummary {
     SectionSummary summary;
     std::optional<CampusId> first_campus;
-    const auto feasible_rooms = problem_->sections.feasible_rooms[context.section];
+    const auto eligible_rooms = problem_->sections.eligible_rooms[context.section];
 
     for (RoomId room : assigned_rooms) {
       if (seen_room_stamp_[room] == context.section) {
@@ -140,8 +140,8 @@ private:
       ++summary.unique_rooms;
       summary.unique_capacity += int64_t(problem_->rooms.capacities[room]);
 
-      if (!std::ranges::binary_search(feasible_rooms, room)) {
-        ++diagnostics_.infeasible_room_assignments;
+      if (!std::ranges::binary_search(eligible_rooms, room)) {
+        ++diagnostics_.ineligible_room_assignments;
       }
 
       const CampusId campus = problem_->rooms.campus_ids[room];
@@ -155,13 +155,13 @@ private:
         ++exam_distinct_campuses;
       }
 
-      int& occupants = slot_room_occupants_[context.slot, room];
-      if (occupants == 0) {
+      int& occupant_count = slot_room_occupant_counts_[context.slot, room];
+      if (occupant_count == 0) {
         ++diagnostics_.room_count;
-      } else if (occupants == 1) {
+      } else if (occupant_count == 1) {
         ++diagnostics_.shared_room_conflicts;
       }
-      ++occupants;
+      ++occupant_count;
 
       if (!single_room && seated_opened_rooms_[context.slot, room] == 0) {
         seated_opened_rooms_[context.slot, room] = 1;
@@ -174,7 +174,7 @@ private:
 
   const ProblemData* problem_ = nullptr;
   ScheduleView schedule_;
-  Matrix<int> slot_room_occupants_;
+  Matrix<int> slot_room_occupant_counts_;
   Matrix<uint8_t> seated_opened_rooms_;
   Vector<SectionId> seen_room_stamp_;
   Vector<ExamId> exam_campus_stamp_;

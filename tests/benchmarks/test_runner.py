@@ -127,7 +127,7 @@ def test_standard_suite_runs_end_to_end_with_monotone_history(tmp_path: Path):
 
     assert len(records) == len(algorithms)
     for record in records:
-        assert record.stage_1["found"] is True
+        assert record.stage_1["is_found"] is True
         history_penalties = [point["penalty"] for point in record.stage_1["history"]]
         assert all(left >= right for left, right in zip(history_penalties, history_penalties[1:]))
     assert BenchmarkStore(output_path).load() == records
@@ -172,7 +172,7 @@ def test_stage_1_only_and_two_stage_execution_with_jsonl_round_trip(tmp_path: Pa
     assert len(two_stage_records) == 1
 
     for record in stage_1_records:
-        assert record.stage_1["found"] is True
+        assert record.stage_1["is_found"] is True
         assert record.stage_2 is None
         assert record.room_params is None
         assert record.budget["run_stage_2"] is False
@@ -181,13 +181,13 @@ def test_stage_1_only_and_two_stage_execution_with_jsonl_round_trip(tmp_path: Pa
         assert record.baseline is None
 
     two_stage_record = two_stage_records[0]
-    assert two_stage_record.stage_1["found"] is True
+    assert two_stage_record.stage_1["is_found"] is True
     assert two_stage_record.stage_2 is not None
-    assert two_stage_record.stage_2["found"] is True
+    assert two_stage_record.stage_2["is_found"] is True
     assert two_stage_record.stage_2["non_empty_slot_count"] > 0
     assert (
         two_stage_record.stage_2["optimal_slot_count"]
-        + two_stage_record.stage_2["feasible_slot_count"]
+        + two_stage_record.stage_2["suboptimal_slot_count"]
         == two_stage_record.stage_2["non_empty_slot_count"]
     )
     assert two_stage_record.stage_2["max_slot_elapsed_seconds"] >= 0.0
@@ -203,8 +203,8 @@ def test_stage_1_only_and_two_stage_execution_with_jsonl_round_trip(tmp_path: Pa
 
     # Mutating to_dict() must not mutate the frozen record.
     detached = two_stage_record.to_dict()
-    detached["stage_1"]["found"] = False
-    assert two_stage_record.stage_1["found"] is True
+    detached["stage_1"]["is_found"] = False
+    assert two_stage_record.stage_1["is_found"] is True
 
 
 def test_uet_instance_persists_dataset_metadata_and_baseline(tmp_path: Path):
@@ -273,7 +273,7 @@ def test_hybrid_stage_1a_time_fraction_forwards_through_solve_slots_seam(
             penalty=planted_penalty,
             elapsed_seconds=1.5,
             iterations=10,
-            stopped_early=False,
+            is_stopped_early=False,
             history=[solvers.ProgressPoint(elapsed_seconds=1.0, penalty=planted_penalty)],
         )
 
@@ -295,7 +295,7 @@ def test_hybrid_stage_1a_time_fraction_forwards_through_solve_slots_seam(
             penalty=planted_penalty,
             elapsed_seconds=0.5,
             iterations=20,
-            stopped_early=False,
+            is_stopped_early=False,
             history=[],
         )
 
@@ -343,7 +343,7 @@ def test_infeasible_stage_1_records_stage_2_none_and_persists_strict_json(
         output_path=output_path,
     )
 
-    assert record.stage_1["found"] is False
+    assert record.stage_1["is_found"] is False
     assert record.stage_1["penalty"] is None
     assert record.stage_2 is None
     assert BenchmarkStore(output_path).load() == [record]
@@ -363,7 +363,7 @@ def test_invalid_schedule_and_penalty_mismatch_abort_without_writing_jsonl(
             penalty=0.0,
             elapsed_seconds=0.1,
             iterations=1,
-            stopped_early=False,
+            is_stopped_early=False,
             history=[],
         )
 
@@ -384,7 +384,7 @@ def test_invalid_schedule_and_penalty_mismatch_abort_without_writing_jsonl(
             penalty=999999.0,
             elapsed_seconds=0.1,
             iterations=1,
-            stopped_early=False,
+            is_stopped_early=False,
             history=[],
         )
 
@@ -415,7 +415,7 @@ def test_invalid_schedule_and_penalty_mismatch_abort_without_writing_jsonl(
             evaluation_params=high_load_evaluation,
         ),
     )
-    assert high_load_record.stage_1["found"] is True
+    assert high_load_record.stage_1["is_found"] is True
     assert high_load_record.stage_1["penalty"] == pytest.approx(
         solvers.evaluate_schedule(
             instance.problem,
@@ -495,7 +495,7 @@ def test_single_thread_policy_and_parameter_validation(tmp_path: Path):
             run_config=BenchmarkRunConfig(stage_1_time_limit=None, run_stage_2=False),
         )
 
-    with pytest.raises(ValueError, match="Construction.max_retries=None"):
+    with pytest.raises(ValueError, match="DSATUR.max_retries=None"):
         run_benchmark_run(
             instance,
             AlgorithmConfig(
@@ -526,7 +526,7 @@ def test_single_thread_policy_and_parameter_validation(tmp_path: Path):
         ),
         run_config=BenchmarkRunConfig(stage_1_time_limit=None, run_stage_2=False),
     )
-    assert zero_improvement_record.stage_1["found"] is True
+    assert zero_improvement_record.stage_1["is_found"] is True
 
     with pytest.raises(ValueError, match="stage_1a_time_fraction requires a finite"):
         run_benchmark_run(
@@ -1420,7 +1420,7 @@ def test_toronto_instance_runs_stage_1_and_persists_metadata(tmp_path: Path):
         output_path=output_path,
     )
     assert record.instance_name == "tre92"
-    assert record.stage_1["found"] is True
+    assert record.stage_1["is_found"] is True
     assert record.stage_2 is None
     assert record.dataset_metadata["num_students"] == 4360
     assert record.dataset_metadata["num_slots"] == 35

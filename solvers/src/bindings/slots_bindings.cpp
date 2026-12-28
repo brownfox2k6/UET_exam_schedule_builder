@@ -45,21 +45,21 @@ namespace tabu_search = slots::tabu_search;
 
 auto progress_point_fields(const slots::ProgressPoint& point, bool json_safe) -> nb::dict {
   nb::dict fields;
-  fields["elapsed_seconds"] = format_double(point.elapsed_seconds, json_safe);
-  fields["penalty"] = format_double(point.penalty, json_safe);
+  fields["elapsed_seconds"] = to_python_double(point.elapsed_seconds, json_safe);
+  fields["penalty"] = to_python_double(point.penalty, json_safe);
   return fields;
 }
 
 auto slot_result_fields(const slots::SlotResult& self, bool json_safe) -> nb::dict {
   nb::dict fields;
-  fields["found"] = self.found();
+  fields["is_found"] = self.is_found();
   fields["schedule"] = nb::cast(self.schedule);
-  fields["penalty"] = format_double(self.penalty, json_safe);
-  fields["proximity_penalty"] = format_double(self.proximity_penalty, json_safe);
-  fields["high_load_penalty"] = format_double(self.high_load_penalty, json_safe);
-  fields["elapsed_seconds"] = format_double(self.elapsed_seconds, json_safe);
+  fields["penalty"] = to_python_double(self.penalty, json_safe);
+  fields["proximity_penalty"] = to_python_double(self.proximity_penalty, json_safe);
+  fields["high_load_penalty"] = to_python_double(self.high_load_penalty, json_safe);
+  fields["elapsed_seconds"] = to_python_double(self.elapsed_seconds, json_safe);
   fields["iterations"] = self.iterations;
-  fields["stopped_early"] = self.stopped_early;
+  fields["is_stopped_early"] = self.is_stopped_early;
   if (json_safe) {
     nb::list history;
     for (const slots::ProgressPoint& point : self.history) {
@@ -79,9 +79,11 @@ auto make_progress_callback(const nb::object& python_callback) -> slots::SlotPro
   if (!nb::isinstance<nb::callable>(python_callback)) {
     throw nb::type_error("callback must be callable or None");
   }
-  return [python_callback](int64_t iteration, double elapsed_seconds, double best_penalty) -> bool {
+  return [python_callback](
+             int64_t iteration, double elapsed_seconds, double incumbent_penalty
+         ) -> bool {
     const nb::gil_scoped_acquire acquire;
-    const nb::object result = python_callback(iteration, elapsed_seconds, best_penalty);
+    const nb::object result = python_callback(iteration, elapsed_seconds, incumbent_penalty);
     return result.is_none() || nb::cast<bool>(result);
   };
 }
@@ -98,7 +100,7 @@ auto run_with_progress_callback(const nb::object& python_callback, SolverFunctio
 template <typename Params>
 void bind_stopping_validator(nb::module_& module) {
   module.def(
-      "validate_stopping_condition",
+      "validate_stopping",
       [](const Params& params, const slots::SearchBudget& budget, bool has_callback) -> void {
         params.validate_stopping(budget, has_callback);
       },
@@ -212,7 +214,7 @@ void bind_search_budget(nb::module_& module) {
   bound.def_prop_rw("time_limit", &Budget::time_limit, &Budget::set_time_limit);
 }
 
-void bind_construction_params(nb::module_& module) {
+void bind_dsatur_params(nb::module_& module) {
   using Params = dsatur::Params;
   const Params defaults;
   auto bound =
@@ -372,7 +374,7 @@ void bind_local_search_params(nb::module_& module) {
   bound.def_prop_rw("patience", &Params::patience, &Params::set_patience);
 }
 
-void bind_tabu_params(nb::module_& module) {
+void bind_tabu_search_params(nb::module_& module) {
   using Params = tabu_search::Params;
   const Params defaults;
   auto bound = bind_iteration_trajectory_params_class<Params>(
@@ -426,25 +428,25 @@ void bind_simulated_annealing_params(nb::module_& module) {
   const Params defaults;
   auto bound = bind_iteration_trajectory_params_class<Params>(
       module, "SimulatedAnnealing", [](const Params& self, nb::dict& result) -> void {
-        result["initial_temp"] = self.initial_temp();
+        result["initial_temperature"] = self.initial_temperature();
         result["cooling_rate"] = self.cooling_rate();
-        result["min_temp"] = self.min_temp();
+        result["min_temperature"] = self.min_temperature();
       }
   );
   bound.def(
       // NOLINTBEGIN(bugprone-easily-swappable-parameters)
       nb::new_(
           [](std::optional<int> num_iterations,
-             double initial_temp,
+             double initial_temperature,
              std::optional<double> cooling_rate,
-             double min_temp,
+             double min_temperature,
              double weight_1_move,
              double weight_2_swap,
              double weight_kempe) -> Params {
             // NOLINTEND(bugprone-easily-swappable-parameters)
             Params params;
             params.set_num_iterations(num_iterations);
-            params.set_temp_bounds(min_temp, initial_temp);
+            params.set_temperature_bounds(min_temperature, initial_temperature);
             params.set_cooling_rate(cooling_rate);
             params.set_move_weights({
                 .weight_1_move = weight_1_move,
@@ -455,17 +457,24 @@ void bind_simulated_annealing_params(nb::module_& module) {
           }
       ),
       "num_iterations"_a = defaults.num_iterations(),
-      "initial_temp"_a = defaults.initial_temp(),
+      "initial_temperature"_a = defaults.initial_temperature(),
       "cooling_rate"_a = defaults.cooling_rate(),
-      "min_temp"_a = defaults.min_temp(),
+      "min_temperature"_a = defaults.min_temperature(),
       "weight_1_move"_a = defaults.weight_1_move(),
       "weight_2_swap"_a = defaults.weight_2_swap(),
       "weight_kempe"_a = defaults.weight_kempe()
   );
-  bound.def_prop_rw("initial_temp", &Params::initial_temp, &Params::set_initial_temp);
+  bound.def_prop_rw(
+      "initial_temperature", &Params::initial_temperature, &Params::set_initial_temperature
+  );
   bound.def_prop_rw("cooling_rate", &Params::cooling_rate, &Params::set_cooling_rate);
-  bound.def_prop_rw("min_temp", &Params::min_temp, &Params::set_min_temp);
-  bound.def("set_temp_bounds", &Params::set_temp_bounds, "min_temp"_a, "initial_temp"_a);
+  bound.def_prop_rw("min_temperature", &Params::min_temperature, &Params::set_min_temperature);
+  bound.def(
+      "set_temperature_bounds",
+      &Params::set_temperature_bounds,
+      "min_temperature"_a,
+      "initial_temperature"_a
+  );
 }
 
 void bind_late_acceptance_params(nb::module_& module) {
@@ -550,7 +559,7 @@ struct SlotResultInput {
   double penalty = INF;
   double elapsed_seconds = 0.0;
   int64_t iterations = 0;
-  bool stopped_early = false;
+  bool is_stopped_early = false;
   Vector<slots::ProgressPoint> history;
   std::optional<double> proximity_penalty;
   std::optional<double> high_load_penalty;
@@ -586,7 +595,7 @@ struct SlotResultInput {
       .high_load_penalty = resolved_high_load,
       .elapsed_seconds = input.elapsed_seconds,
       .iterations = input.iterations,
-      .stopped_early = input.stopped_early,
+      .is_stopped_early = input.is_stopped_early,
       .history = std::move(input.history),
   };
 }
@@ -605,7 +614,7 @@ void bind_slot_results(nb::module_& module) {
              double penalty,
              double elapsed_seconds,
              int64_t iterations,
-             bool stopped_early,
+             bool is_stopped_early,
              Vector<slots::ProgressPoint> history,
              std::optional<double> proximity_penalty,
              std::optional<double> high_load_penalty) -> slots::SlotResult {
@@ -614,7 +623,7 @@ void bind_slot_results(nb::module_& module) {
                 .penalty = penalty,
                 .elapsed_seconds = elapsed_seconds,
                 .iterations = iterations,
-                .stopped_early = stopped_early,
+                .is_stopped_early = is_stopped_early,
                 .history = std::move(history),
                 .proximity_penalty = proximity_penalty,
                 .high_load_penalty = high_load_penalty,
@@ -625,19 +634,19 @@ void bind_slot_results(nb::module_& module) {
       "penalty"_a = INF,
       "elapsed_seconds"_a = 0.0,
       "iterations"_a = int64_t{0},
-      "stopped_early"_a = false,
+      "is_stopped_early"_a = false,
       "history"_a = Vector<slots::ProgressPoint>{},
       "proximity_penalty"_a = std::nullopt,
       "high_load_penalty"_a = std::nullopt
   );
-  slot_result.def_prop_ro("found", &slots::SlotResult::found);
+  slot_result.def_prop_ro("is_found", &slots::SlotResult::is_found);
   slot_result.def_ro("schedule", &slots::SlotResult::schedule);
   slot_result.def_ro("penalty", &slots::SlotResult::penalty);
   slot_result.def_ro("proximity_penalty", &slots::SlotResult::proximity_penalty);
   slot_result.def_ro("high_load_penalty", &slots::SlotResult::high_load_penalty);
   slot_result.def_ro("elapsed_seconds", &slots::SlotResult::elapsed_seconds);
   slot_result.def_ro("iterations", &slots::SlotResult::iterations);
-  slot_result.def_ro("stopped_early", &slots::SlotResult::stopped_early);
+  slot_result.def_ro("is_stopped_early", &slots::SlotResult::is_stopped_early);
   slot_result.def_ro("history", &slots::SlotResult::history);
   bind_result_serialization(slot_result, "SlotResult", &slot_result_fields);
 }
@@ -646,9 +655,9 @@ void bind_slot_results(nb::module_& module) {
 
 void bind_slots(nb::module_& module) {
   bind_search_budget(module);
-  bind_construction_params(module);
+  bind_dsatur_params(module);
   bind_local_search_params(module);
-  bind_tabu_params(module);
+  bind_tabu_search_params(module);
   bind_simulated_annealing_params(module);
   bind_late_acceptance_params(module);
   bind_great_deluge_params(module);
@@ -656,8 +665,8 @@ void bind_slots(nb::module_& module) {
   bind_aco_params(module);
   bind_slot_results(module);
 
-  bind_slot_constructor<dsatur::Params>(module, &dsatur::solve, "construction_params", true);
-  bind_slot_constructor<aco::Params>(module, &aco::solve, "ant_colony_params", false);
+  bind_slot_constructor<dsatur::Params>(module, &dsatur::solve, "constructor_params", true);
+  bind_slot_constructor<aco::Params>(module, &aco::solve, "constructor_params", false);
 
   module.def(
       "improve_slots",
@@ -686,7 +695,7 @@ void bind_slots(nb::module_& module) {
       "callback"_a = nb::none()
   );
   module.def(
-      "validate_stopping_condition",
+      "validate_stopping",
       [](const slots::TrajectoryParams& params,
          const slots::SearchBudget& budget,
          bool has_callback) -> void { slots::validate_stopping(params, budget, has_callback); },

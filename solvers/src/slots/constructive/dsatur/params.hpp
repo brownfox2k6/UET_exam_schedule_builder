@@ -14,18 +14,18 @@ public:
   [[nodiscard]] auto max_retries() const noexcept -> std::optional<int> { return max_retries_; }
 
   void set_candidate_list_size(int candidate_list_size) {
-    require_positive(candidate_list_size, "Construction.candidate_list_size");
+    require_positive(candidate_list_size, "DSATUR.candidate_list_size");
     candidate_list_size_ = candidate_list_size;
   }
 
   void set_max_retries(std::optional<int> max_retries) {
-    require_optional_positive(max_retries, "Construction.max_retries");
+    require_optional_positive(max_retries, "DSATUR.max_retries");
     max_retries_ = max_retries;
   }
 
   void validate_stopping(const SearchBudget& budget, bool has_callback) const {
     validate_stopping_condition(
-        max_retries_.has_value(), budget, has_callback, "Construction.max_retries"
+        max_retries_.has_value(), budget, has_callback, "DSATUR.max_retries"
     );
   }
 

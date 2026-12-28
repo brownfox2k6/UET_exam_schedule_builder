@@ -18,14 +18,14 @@ using nb::literals::operator""_a;
 auto schedule_diagnostics_fields(const evaluation::ScheduleDiagnostics& self, bool json_safe)
     -> nb::dict {
   nb::dict fields;
-  fields["proximity_penalty"] = format_double(self.proximity_penalty, json_safe);
-  fields["high_load_penalty"] = format_double(self.high_load_penalty, json_safe);
-  fields["total_penalty"] = format_double(self.total_penalty(), json_safe);
-  fields["student_conflicts"] = self.student_conflicts;
-  fields["student_conflict_pairs"] = self.student_conflict_pairs;
+  fields["proximity_penalty"] = to_python_double(self.proximity_penalty, json_safe);
+  fields["high_load_penalty"] = to_python_double(self.high_load_penalty, json_safe);
+  fields["total_penalty"] = to_python_double(self.total_penalty(), json_safe);
+  fields["weighted_student_conflicts"] = self.weighted_student_conflicts;
+  fields["conflicting_exam_pairs"] = self.conflicting_exam_pairs;
   fields["pool_violations"] = self.pool_violations;
-  fields["infeasible_slot_assignments"] = self.infeasible_slot_assignments;
-  fields["stage_1_feasible"] = self.stage_1_feasible();
+  fields["ineligible_slot_assignments"] = self.ineligible_slot_assignments;
+  fields["is_stage_1_feasible"] = self.is_stage_1_feasible();
   return fields;
 }
 
@@ -91,17 +91,17 @@ void bind_evaluation(nb::module_& module) {
       "total_penalty", &evaluation::ScheduleDiagnostics::total_penalty
   );
   schedule_diagnostics.def_ro(
-      "student_conflicts", &evaluation::ScheduleDiagnostics::student_conflicts
+      "weighted_student_conflicts", &evaluation::ScheduleDiagnostics::weighted_student_conflicts
   );
   schedule_diagnostics.def_ro(
-      "student_conflict_pairs", &evaluation::ScheduleDiagnostics::student_conflict_pairs
+      "conflicting_exam_pairs", &evaluation::ScheduleDiagnostics::conflicting_exam_pairs
   );
   schedule_diagnostics.def_ro("pool_violations", &evaluation::ScheduleDiagnostics::pool_violations);
   schedule_diagnostics.def_ro(
-      "infeasible_slot_assignments", &evaluation::ScheduleDiagnostics::infeasible_slot_assignments
+      "ineligible_slot_assignments", &evaluation::ScheduleDiagnostics::ineligible_slot_assignments
   );
   schedule_diagnostics.def_prop_ro(
-      "stage_1_feasible", &evaluation::ScheduleDiagnostics::stage_1_feasible
+      "is_stage_1_feasible", &evaluation::ScheduleDiagnostics::is_stage_1_feasible
   );
   bind_result_serialization(
       schedule_diagnostics, "ScheduleDiagnostics", &schedule_diagnostics_fields

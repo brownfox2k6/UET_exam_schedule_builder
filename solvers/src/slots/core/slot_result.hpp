@@ -20,7 +20,7 @@ struct ProgressPoint {
 
 /** Progress callback; returning `false` requests early cancellation. */
 using SlotProgressCallback =
-    std::function<bool(int64_t iteration, double elapsed_seconds, double best_penalty)>;
+    std::function<bool(int64_t iteration, double elapsed_seconds, double incumbent_penalty)>;
 
 /** Output and benchmark telemetry of a slot-scheduling search or local-search run. */
 struct SlotResult {
@@ -30,11 +30,11 @@ struct SlotResult {
   double high_load_penalty = INF;
   double elapsed_seconds = 0.0;
   int64_t iterations = 0;
-  bool stopped_early = false;
+  bool is_stopped_early = false;
   Vector<ProgressPoint> history;
 
-  /** Returns true if a valid schedule was found. */
-  [[nodiscard]] auto found() const noexcept -> bool { return !std::isinf(penalty); }
+  /** Returns true if a feasible schedule was found. */
+  [[nodiscard]] auto is_found() const noexcept -> bool { return !std::isinf(penalty); }
 
   friend auto operator==(const SlotResult&, const SlotResult&) -> bool = default;
 };  // struct SlotResult

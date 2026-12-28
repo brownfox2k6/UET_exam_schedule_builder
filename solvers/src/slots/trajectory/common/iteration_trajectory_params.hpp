@@ -4,7 +4,7 @@
 #include <string_view>
 
 #include "slots/core/search_budget.hpp"
-#include "slots/trajectory/common/move_probabilities.hpp"
+#include "slots/trajectory/common/move_weights.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots {
@@ -45,9 +45,9 @@ protected:
       std::string_view owner_label,
       std::optional<int> default_num_iterations,
       std::string_view num_iterations_label,
-      MoveProbabilities move_probabilities = {}
+      MoveWeights move_weights = {}
   ) noexcept
-      : TrajectoryMoveParams(owner_label, move_probabilities),
+      : TrajectoryMoveParams(owner_label, move_weights),
         num_iterations_label_(num_iterations_label),
         num_iterations_(default_num_iterations) {}
   constexpr IterationTrajectoryParams(const IterationTrajectoryParams&) noexcept = default;

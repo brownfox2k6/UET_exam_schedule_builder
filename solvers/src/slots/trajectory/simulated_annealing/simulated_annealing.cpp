@@ -17,13 +17,13 @@ namespace {
 class SimulatedAnnealingPolicy {
 public:
   SimulatedAnnealingPolicy(const Params& params, bool has_horizon) noexcept
-      : minimum_temperature_(params.min_temp()),
-        use_horizon_cooling_(!params.cooling_rate().has_value() && has_horizon),
-        decay_rate_(params.cooling_rate().value_or(Params::DEFAULT_COOLING_RATE)),
-        temperature_(params.initial_temp()) {
-    if (use_horizon_cooling_) {
-      log_initial_temperature_ = std::log(params.initial_temp());
-      log_minimum_temperature_ = std::log(params.min_temp());
+      : min_temperature_(params.min_temperature()),
+        uses_horizon_cooling_(!params.cooling_rate().has_value() && has_horizon),
+        cooling_rate_(params.cooling_rate().value_or(Params::DEFAULT_COOLING_RATE)),
+        temperature_(params.initial_temperature()) {
+    if (uses_horizon_cooling_) {
+      log_initial_temperature_ = std::log(params.initial_temperature());
+      log_min_temperature_ = std::log(params.min_temperature());
     }
   }
 
@@ -37,26 +37,26 @@ public:
   }
 
   void after_iteration() noexcept {
-    if (!use_horizon_cooling_) {
-      temperature_ = std::max(minimum_temperature_, temperature_ * decay_rate_);
+    if (!uses_horizon_cooling_) {
+      temperature_ = std::max(min_temperature_, temperature_ * cooling_rate_);
     }
   }
 
 private:
   [[nodiscard]] auto current_temperature(double budget_progress) const noexcept -> double {
-    if (!use_horizon_cooling_) {
+    if (!uses_horizon_cooling_) {
       return temperature_;
     }
     const double log_temperature =
-        std::lerp(log_initial_temperature_, log_minimum_temperature_, budget_progress);
-    return std::max(minimum_temperature_, std::exp(log_temperature));
+        std::lerp(log_initial_temperature_, log_min_temperature_, budget_progress);
+    return std::max(min_temperature_, std::exp(log_temperature));
   }
 
-  double minimum_temperature_ = 0.0;
+  double min_temperature_ = 0.0;
   double log_initial_temperature_ = 0.0;
-  double log_minimum_temperature_ = 0.0;
-  bool use_horizon_cooling_ = false;
-  double decay_rate_ = Params::DEFAULT_COOLING_RATE;
+  double log_min_temperature_ = 0.0;
+  bool uses_horizon_cooling_ = false;
+  double cooling_rate_ = Params::DEFAULT_COOLING_RATE;
   double temperature_ = 0.0;
 };
 
@@ -70,7 +70,7 @@ void run(
     SearchRun& search_run
 ) {
   const SingleSampleOptions options{
-      .move_probabilities = params.move_probabilities(),
+      .move_weights = params.move_weights(),
       .num_iterations = params.num_iterations(),
   };
   run_single_sample_loop(

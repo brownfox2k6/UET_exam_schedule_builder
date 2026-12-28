@@ -38,23 +38,22 @@ auto status_name(rooms::RoomAssignmentStatus status) noexcept -> const char* {
 
 auto room_assignment_fields(const rooms::RoomAssignment& self, bool json_safe) -> nb::dict {
   nb::dict fields;
-  fields["found"] = self.found();
+  fields["is_found"] = self.is_found();
   fields["status"] = json_safe ? nb::cast(status_name(self.status)) : nb::cast(self.status);
   fields["room_count"] = self.room_count();
   fields["extra_campuses"] = self.extra_campuses;
   fields["unused_capacity"] = self.unused_capacity;
-  fields["elapsed_seconds"] = format_double(self.elapsed_seconds, json_safe);
+  fields["elapsed_seconds"] = to_python_double(self.elapsed_seconds, json_safe);
   fields["non_empty_slot_count"] = self.non_empty_slot_count;
   fields["optimal_slot_count"] = self.optimal_slot_count;
-  fields["feasible_slot_count"] = self.feasible_slot_count;
-  fields["max_slot_elapsed_seconds"] = format_double(self.max_slot_elapsed_seconds, json_safe);
-  fields["total_objective_gap"] = format_double(self.total_objective_gap, json_safe);
-  fields["max_slot_relative_gap"] = format_double(self.max_slot_relative_gap, json_safe);
+  fields["suboptimal_slot_count"] = self.suboptimal_slot_count;
+  fields["max_slot_elapsed_seconds"] = to_python_double(self.max_slot_elapsed_seconds, json_safe);
+  fields["total_objective_gap"] = to_python_double(self.total_objective_gap, json_safe);
+  fields["max_slot_relative_gap"] = to_python_double(self.max_slot_relative_gap, json_safe);
   if (json_safe) {
     nb::list rooms_by_section;
-    for (SectionId section_index = 0; section_index < self.rooms_by_section.num_rows();
-         ++section_index) {
-      rooms_by_section.append(nb::cast(self.rooms_by_section[section_index]));
+    for (SectionId section_id = 0; section_id < self.rooms_by_section.num_rows(); ++section_id) {
+      rooms_by_section.append(nb::cast(self.rooms_by_section[section_id]));
     }
     fields["rooms_by_section"] = std::move(rooms_by_section);
   }
@@ -72,11 +71,11 @@ auto room_assignment_diagnostics_fields(
   fields["shared_room_conflicts"] = self.shared_room_conflicts;
   fields["unassigned_sections"] = self.unassigned_sections;
   fields["duplicate_room_assignments"] = self.duplicate_room_assignments;
-  fields["infeasible_room_assignments"] = self.infeasible_room_assignments;
+  fields["ineligible_room_assignments"] = self.ineligible_room_assignments;
   fields["multi_campus_sections"] = self.multi_campus_sections;
   fields["capacity_violations"] = self.capacity_violations;
   fields["room_count_violations"] = self.room_count_violations;
-  fields["stage_2_feasible"] = self.stage_2_feasible();
+  fields["is_stage_2_feasible"] = self.is_stage_2_feasible();
   return fields;
 }
 
@@ -113,25 +112,31 @@ void bind_rooms(nb::module_& module) {
   status.value("UNKNOWN", rooms::RoomAssignmentStatus::UNKNOWN);
   status.value("INFEASIBLE", rooms::RoomAssignmentStatus::INFEASIBLE);
 
-  auto room_assignment = nb::class_<rooms::RoomAssignment>(module, "RoomAssignment");
-  room_assignment.def_prop_ro("found", &rooms::RoomAssignment::found);
-  room_assignment.def_ro("status", &rooms::RoomAssignment::status);
-  room_assignment.def_prop_ro("room_count", &rooms::RoomAssignment::room_count);
-  room_assignment.def_ro("extra_campuses", &rooms::RoomAssignment::extra_campuses);
-  room_assignment.def_ro("unused_capacity", &rooms::RoomAssignment::unused_capacity);
-  room_assignment.def_ro("elapsed_seconds", &rooms::RoomAssignment::elapsed_seconds);
-  room_assignment.def_ro("non_empty_slot_count", &rooms::RoomAssignment::non_empty_slot_count);
-  room_assignment.def_ro("optimal_slot_count", &rooms::RoomAssignment::optimal_slot_count);
-  room_assignment.def_ro("feasible_slot_count", &rooms::RoomAssignment::feasible_slot_count);
-  room_assignment.def_ro(
+  auto room_assignment_class = nb::class_<rooms::RoomAssignment>(module, "RoomAssignment");
+  room_assignment_class.def_prop_ro("is_found", &rooms::RoomAssignment::is_found);
+  room_assignment_class.def_ro("status", &rooms::RoomAssignment::status);
+  room_assignment_class.def_prop_ro("room_count", &rooms::RoomAssignment::room_count);
+  room_assignment_class.def_ro("extra_campuses", &rooms::RoomAssignment::extra_campuses);
+  room_assignment_class.def_ro("unused_capacity", &rooms::RoomAssignment::unused_capacity);
+  room_assignment_class.def_ro("elapsed_seconds", &rooms::RoomAssignment::elapsed_seconds);
+  room_assignment_class.def_ro(
+      "non_empty_slot_count", &rooms::RoomAssignment::non_empty_slot_count
+  );
+  room_assignment_class.def_ro("optimal_slot_count", &rooms::RoomAssignment::optimal_slot_count);
+  room_assignment_class.def_ro(
+      "suboptimal_slot_count", &rooms::RoomAssignment::suboptimal_slot_count
+  );
+  room_assignment_class.def_ro(
       "max_slot_elapsed_seconds", &rooms::RoomAssignment::max_slot_elapsed_seconds
   );
-  room_assignment.def_ro("total_objective_gap", &rooms::RoomAssignment::total_objective_gap);
-  room_assignment.def_ro("max_slot_relative_gap", &rooms::RoomAssignment::max_slot_relative_gap);
-  room_assignment.def(
+  room_assignment_class.def_ro("total_objective_gap", &rooms::RoomAssignment::total_objective_gap);
+  room_assignment_class.def_ro(
+      "max_slot_relative_gap", &rooms::RoomAssignment::max_slot_relative_gap
+  );
+  room_assignment_class.def(
       "rooms_for_section", &rooms::RoomAssignment::rooms_for_section, "section_id"_a
   );
-  bind_result_serialization(room_assignment, "RoomAssignment", &room_assignment_fields);
+  bind_result_serialization(room_assignment_class, "RoomAssignment", &room_assignment_fields);
 
   auto room_diagnostics =
       nb::class_<rooms::RoomAssignmentDiagnostics>(module, "RoomAssignmentDiagnostics");
@@ -148,7 +153,7 @@ void bind_rooms(nb::module_& module) {
       "duplicate_room_assignments", &rooms::RoomAssignmentDiagnostics::duplicate_room_assignments
   );
   room_diagnostics.def_ro(
-      "infeasible_room_assignments", &rooms::RoomAssignmentDiagnostics::infeasible_room_assignments
+      "ineligible_room_assignments", &rooms::RoomAssignmentDiagnostics::ineligible_room_assignments
   );
   room_diagnostics.def_ro(
       "multi_campus_sections", &rooms::RoomAssignmentDiagnostics::multi_campus_sections
@@ -160,7 +165,7 @@ void bind_rooms(nb::module_& module) {
       "room_count_violations", &rooms::RoomAssignmentDiagnostics::room_count_violations
   );
   room_diagnostics.def_prop_ro(
-      "stage_2_feasible", &rooms::RoomAssignmentDiagnostics::stage_2_feasible
+      "is_stage_2_feasible", &rooms::RoomAssignmentDiagnostics::is_stage_2_feasible
   );
   bind_result_serialization(
       room_diagnostics, "RoomAssignmentDiagnostics", &room_assignment_diagnostics_fields
@@ -170,13 +175,13 @@ void bind_rooms(nb::module_& module) {
       "assign_rooms",
       [](const ProblemData& problem,
          const Schedule& schedule,
-         rooms::Params room_params,
+         rooms::Params room_assignment_params,
          uint64_t base_seed) -> rooms::RoomAssignment {
-        return rooms::assign_rooms(problem, schedule, room_params, base_seed);
+        return rooms::assign_rooms(problem, schedule, room_assignment_params, base_seed);
       },
       "problem"_a,
       "schedule"_a,
-      "room_params"_a = rooms::Params{},
+      "room_assignment_params"_a = rooms::Params{},
       nb::kw_only(),
       "base_seed"_a = DEFAULT_BASE_SEED,
       nb::call_guard<nb::gil_scoped_release>()
@@ -209,11 +214,11 @@ void bind_rooms(nb::module_& module) {
       "diagnose_room_assignment",
       [](const ProblemData& problem,
          const Schedule& schedule,
-         const rooms::RoomAssignment& assignment) -> rooms::RoomAssignmentDiagnostics {
-        if (!assignment.found()) {
+         const rooms::RoomAssignment& room_assignment) -> rooms::RoomAssignmentDiagnostics {
+        if (!room_assignment.is_found()) {
           throw invalid_argument("Cannot diagnose rooms from an unfound RoomAssignment");
         }
-        return rooms::diagnose_room_assignment(problem, schedule, assignment.rooms_by_section);
+        return rooms::diagnose_room_assignment(problem, schedule, room_assignment.rooms_by_section);
       },
       "problem"_a,
       "schedule"_a,

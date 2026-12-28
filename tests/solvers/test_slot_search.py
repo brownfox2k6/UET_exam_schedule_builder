@@ -75,10 +75,10 @@ def test_slot_solver_valid_schedule_and_exact_penalty(spec, large_problem_data):
     problem = solvers.ProblemData(exams, rooms)
 
     result = solvers.construct_slots(problem, spec.fast_params(), hp.eval, base_seed=777)
-    assert result.found
+    assert result.is_found
     assert result.iterations >= 1
     assert result.elapsed_seconds >= 0.0
-    assert not result.stopped_early
+    assert not result.is_stopped_early
     assert_valid_schedule(problem, exams, result.schedule)
     expected_penalty = compute_exact_penalty(
         problem, exams, result.schedule, hp.eval.penalty_decay_base
@@ -95,8 +95,8 @@ def test_slot_solver_determinism_without_time_limit(spec, large_problem_data):
     result_a = solvers.construct_slots(problem, params, hp.eval, base_seed=12345)
     result_b = solvers.construct_slots(problem, params, hp.eval, base_seed=12345)
 
-    assert result_a.found
-    assert result_b.found
+    assert result_a.is_found
+    assert result_b.is_found
     assert result_a.penalty == result_b.penalty
     assert result_a.schedule == result_b.schedule
     assert result_a.iterations == result_b.iterations
@@ -111,8 +111,8 @@ def test_slot_solver_stochasticity_with_different_seeds(spec, large_problem_data
     result_a = solvers.construct_slots(problem, params, helper_params.eval, base_seed=111)
     result_b = solvers.construct_slots(problem, params, helper_params.eval, base_seed=222)
 
-    assert result_a.found
-    assert result_b.found
+    assert result_a.is_found
+    assert result_b.is_found
     assert (result_a.penalty, result_a.schedule) != (
         result_b.penalty,
         result_b.schedule,
@@ -133,7 +133,7 @@ def test_slot_solver_history_is_monotone_and_matches_result(spec, large_problem_
         problem, params, hp.eval, base_seed=999, callback=python_callback
     )
 
-    assert result.found
+    assert result.is_found
     iterations, elapsed_times, callback_penalties = zip(*callback_events)
     if spec.expected_multi_iterations is not None:
         assert iterations == tuple(range(1, spec.expected_multi_iterations + 1))
@@ -172,7 +172,7 @@ def test_slot_solver_respects_time_budget(spec, large_problem_data):
     result = solvers.construct_slots(
         problem, params, evaluation_params, budget=budget, base_seed=42
     )
-    assert result.stopped_early
+    assert result.is_stopped_early
     assert result.iterations < spec.expected_long_max_iterations
 
 
@@ -191,7 +191,7 @@ def test_slot_solver_callback_cancellation_and_none_return(spec, large_problem_d
     full = solvers.construct_slots(
         problem, params, hp.eval, base_seed=7, callback=continue_callback
     )
-    assert not full.stopped_early
+    assert not full.is_stopped_early
     assert seen_continue == list(range(1, full.iterations + 1))
 
     if spec.expected_multi_iterations is None:
@@ -216,10 +216,10 @@ def test_slot_solver_callback_cancellation_and_none_return(spec, large_problem_d
             base_seed=7,
             callback=cancel_infeasible_callback,
         )
-        assert cancelled.stopped_early
+        assert cancelled.is_stopped_early
         assert cancelled.iterations == 2
         assert seen_cancel == [1, 2]
-        assert not cancelled.found
+        assert not cancelled.is_found
         return
 
     seen_cancel = []
@@ -231,10 +231,10 @@ def test_slot_solver_callback_cancellation_and_none_return(spec, large_problem_d
     cancelled = solvers.construct_slots(
         problem, params, hp.eval, base_seed=7, callback=cancel_callback
     )
-    assert cancelled.stopped_early
+    assert cancelled.is_stopped_early
     assert cancelled.iterations == 2
     assert seen_cancel == [1, 2]
-    assert cancelled.found
+    assert cancelled.is_found
     assert_valid_schedule(problem, exams, cancelled.schedule)
 
 
@@ -252,7 +252,7 @@ def test_slot_solver_callback_exception_propagates_and_remains_reusable(spec):
         solvers.construct_slots(problem, params, evaluation_params, callback=failing_callback)
 
     recovered = solvers.construct_slots(problem, params, evaluation_params)
-    assert recovered.found
+    assert recovered.is_found
     assert recovered.schedule == [0]
 
 
@@ -300,7 +300,7 @@ def test_slot_solver_reports_not_found_on_infeasible_problems(spec, build_proble
         solvers.EvaluationParams(),
         callback=lambda iteration, _elapsed, penalty: progress.append((iteration, penalty)),
     )
-    assert not result.found
+    assert not result.is_found
     assert result.schedule == []
     assert result.penalty == inf
     assert result.history == []
@@ -328,7 +328,7 @@ def test_slot_solver_handles_64bit_boundary_seeds(spec, base_seed):
 
     first = solvers.construct_slots(problem, params, evaluation_params, base_seed=base_seed)
     second = solvers.construct_slots(problem, params, evaluation_params, base_seed=base_seed)
-    assert first.found
+    assert first.is_found
     assert first.schedule == second.schedule
     assert first.penalty == second.penalty
     assert_valid_schedule(problem, exams, first.schedule)
@@ -524,7 +524,7 @@ def test_local_search_mixed_kempe_maintains_exact_penalty_and_determinism_on_lar
         helper_params.eval,
         base_seed=55,
     )
-    assert initial.found
+    assert initial.is_found
 
     ls_params = solvers.LocalSearch(
         weight_1_move=0.3, weight_kempe=0.4, weight_2_swap=0.3, max_improvements=200, patience=500
@@ -536,7 +536,7 @@ def test_local_search_mixed_kempe_maintains_exact_penalty_and_determinism_on_lar
         problem, initial.schedule, ls_params, helper_params.eval, base_seed=99
     )
 
-    assert improved.found
+    assert improved.is_found
     assert improved.penalty <= initial.penalty + 1e-12
     assert improved.schedule == repeated.schedule
     assert improved.penalty == repeated.penalty
@@ -558,7 +558,7 @@ def test_aco_run_one_iteration(large_problem_data):
     problem = solvers.ProblemData(exams, rooms)
     result = solvers.construct_slots(problem, helper_params.aco, helper_params.eval, base_seed=100)
 
-    assert result.found
+    assert result.is_found
     assert result.iterations == 1
     assert_valid_schedule(problem, exams, result.schedule)
     assert result.penalty == pytest.approx(
@@ -591,7 +591,7 @@ def test_aco_log_space_weights_handle_extreme_parameters(tau_bounds, alpha, beta
     eval_p = solvers.EvaluationParams()
 
     result = solvers.construct_slots(problem, aco, eval_p, base_seed=42)
-    assert result.found
+    assert result.is_found
     assert isfinite(result.penalty)
     assert_valid_schedule(problem, exams, result.schedule)
     assert result.penalty == pytest.approx(
@@ -639,7 +639,7 @@ def test_aco_solves_tight_graph_coloring_with_multi_section_conflicts():
     eval_p = solvers.EvaluationParams()
 
     result = solvers.construct_slots(problem, aco, eval_p, base_seed=7)
-    assert result.found
+    assert result.is_found
     assert len(set(result.schedule)) == 3
     assert_valid_schedule(problem, exams, result.schedule)
     assert result.penalty == pytest.approx(
@@ -658,7 +658,7 @@ def test_aco_respects_stage1_room_pool_capacity_even_when_penalty_favors_packing
     aco = _make_aco_params(num_iterations=5, num_ants=4)
 
     result = solvers.construct_slots(problem, aco, solvers.EvaluationParams(), base_seed=42)
-    assert result.found
+    assert result.is_found
     assert len(set(result.schedule)) == 2
     assert_valid_schedule(problem, exams, result.schedule)
 
@@ -771,7 +771,7 @@ def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
     dsatur_result = solvers.construct_slots(
         larger_problem, solvers.DsaturConstruction(), weighted_evaluation_params, base_seed=42
     )
-    assert dsatur_result.found
+    assert dsatur_result.is_found
     assert dsatur_result.penalty == pytest.approx(
         solvers.evaluate_schedule(
             larger_problem, dsatur_result.schedule, weighted_evaluation_params
@@ -784,7 +784,7 @@ def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
         weighted_evaluation_params,
         base_seed=42,
     )
-    assert aco_result.found
+    assert aco_result.is_found
     assert aco_result.penalty == pytest.approx(
         solvers.evaluate_schedule(larger_problem, aco_result.schedule, weighted_evaluation_params)
     )
@@ -807,7 +807,7 @@ def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
             weighted_evaluation_params,
             base_seed=42,
         )
-        assert improved.found
+        assert improved.is_found
         assert improved.penalty == pytest.approx(
             solvers.evaluate_schedule(larger_problem, improved.schedule, weighted_evaluation_params)
         )
@@ -823,7 +823,7 @@ def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
         evaluation_params,
         base_seed=42,
     )
-    assert one_move_improved.found
+    assert one_move_improved.is_found
     assert one_move_improved.penalty == pytest.approx(0.0)
 
     two_pool_rooms = [
@@ -872,7 +872,7 @@ def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
         evaluation_params,
         base_seed=42,
     )
-    assert swap_improved.found
+    assert swap_improved.is_found
     assert swap_improved.penalty == pytest.approx(0.0)
 
     # Every exam in slot 0 conflicts with one exam in slot 1, forcing a 2-exam Kempe chain with
@@ -933,7 +933,7 @@ def test_soft_high_load_penalty_formula_and_incremental_delta_parity():
         evaluation_params,
         base_seed=42,
     )
-    assert kempe_improved.found
+    assert kempe_improved.is_found
     assert kempe_improved.penalty == pytest.approx(6.0)
 
 
@@ -958,7 +958,7 @@ def test_aco_and_local_search_handle_param_extremes(alpha, beta, rho):
     )
 
     first = solvers.construct_slots(problem, aco_p, eval_p, base_seed=42)
-    assert first.found
+    assert first.is_found
     assert_valid_schedule(problem, exams, first.schedule)
 
     ls_first = solvers.improve_slots(
@@ -989,7 +989,7 @@ def test_local_search_1_move_improves_schedule_and_matches_exact_penalty():
     eval_p = solvers.EvaluationParams()
 
     improved = solvers.improve_slots(problem, [0, 1], ls, eval_p, base_seed=42)
-    assert improved.found
+    assert improved.is_found
     assert improved.schedule == [0, 2]
     assert_valid_schedule(problem, exams, improved.schedule)
     assert improved.penalty == pytest.approx(
@@ -1015,7 +1015,7 @@ def test_local_search_2_swap_improves_conflicting_exams():
     initial_penalty = compute_exact_penalty(problem, exams, [1, 2, 0], eval_p.penalty_decay_base)
     improved = solvers.improve_slots(problem, [1, 2, 0], ls, eval_p, base_seed=42)
 
-    assert improved.found
+    assert improved.is_found
     assert improved.schedule == [0, 2, 1]
     assert improved.penalty < initial_penalty
     assert_valid_schedule(problem, exams, improved.schedule)
@@ -1040,7 +1040,7 @@ def test_local_search_2_swap_improves_non_conflicting_exams():
     eval_p = solvers.EvaluationParams()
 
     improved = solvers.improve_slots(problem, [0, 1, 2], ls, eval_p, base_seed=42)
-    assert improved.found
+    assert improved.is_found
     assert improved.schedule == [0, 2, 1]
     assert_valid_schedule(problem, exams, improved.schedule)
     assert improved.penalty == pytest.approx(
@@ -1133,10 +1133,10 @@ def test_local_search_maintains_exact_penalty_and_determinism_on_large_problem(
 
     problem = solvers.ProblemData(exams, rooms)
     initial = solvers.construct_slots(problem, hp.aco, hp.eval, base_seed=77)
-    assert initial.found
+    assert initial.is_found
 
     improved = solvers.improve_slots(problem, initial.schedule, hp.ls, hp.eval, base_seed=88)
-    assert improved.found
+    assert improved.is_found
     assert improved.penalty <= initial.penalty + 1e-12
     assert len(improved.history) >= 1
     assert improved.history[0].penalty == pytest.approx(initial.penalty)
@@ -1234,7 +1234,7 @@ def test_local_search_respects_time_budget_and_callback_cancellation(
     hp.aco.num_ants = 10
     hp.aco.num_iterations = 2
     initial = solvers.construct_slots(problem, hp.aco, hp.eval, base_seed=17)
-    assert initial.found
+    assert initial.is_found
 
     ls_long = solvers.LocalSearch()
     ls_long.max_improvements = 100_000
@@ -1248,7 +1248,7 @@ def test_local_search_respects_time_budget_and_callback_cancellation(
         budget=solvers.SearchBudget(time_limit=1e-4),
         base_seed=17,
     )
-    assert timed.stopped_early
+    assert timed.is_stopped_early
     assert_valid_schedule(problem, exams, timed.schedule)
 
     seen = []
@@ -1265,7 +1265,7 @@ def test_local_search_respects_time_budget_and_callback_cancellation(
         base_seed=17,
         callback=stop_immediately,
     )
-    assert cancelled.stopped_early
+    assert cancelled.is_stopped_early
     assert len(seen) == 1
     assert_valid_schedule(problem, exams, cancelled.schedule)
 
@@ -1349,14 +1349,14 @@ def test_zero_conflict_exams_with_disjoint_windows_score_zero_penalty():
     aco_p = _make_aco_params(num_iterations=2, num_ants=4)
 
     aco_res = solvers.construct_slots(problem, aco_p, eval_p, base_seed=7)
-    assert aco_res.found
+    assert aco_res.is_found
     assert aco_res.penalty == 0.0
     assert_valid_schedule(problem, exams, aco_res.schedule)
 
     ls_res = solvers.improve_slots(
         problem, aco_res.schedule, solvers.LocalSearch(), eval_p, base_seed=7
     )
-    assert ls_res.found
+    assert ls_res.is_found
     assert ls_res.penalty == 0.0
     assert_valid_schedule(problem, exams, ls_res.schedule)
 
@@ -1408,7 +1408,7 @@ def test_improve_slots_tabu_zero_iterations_returns_initial_schedule():
         problem, [0], solvers.TabuSearch(num_iterations=0), solvers.EvaluationParams()
     )
 
-    assert result.found
+    assert result.is_found
     assert result.iterations == 0
     assert result.schedule == [0]
     assert len(result.history) == 1
@@ -1420,13 +1420,13 @@ def test_improve_slots_tabu_improves_suboptimal_schedule(large_problem_data):
     construction = solvers.construct_slots(
         problem, solvers.DsaturConstruction(), helper_params.eval, base_seed=11
     )
-    assert construction.found
+    assert construction.is_found
 
     tabu_params = solvers.TabuSearch(num_iterations=40, candidate_list_size=32)
     improved = solvers.improve_slots(
         problem, construction.schedule, tabu_params, helper_params.eval, base_seed=11
     )
-    assert improved.found
+    assert improved.is_found
     assert improved.iterations == 40
     assert improved.penalty < construction.penalty
     assert_valid_schedule(problem, exams, improved.schedule)
@@ -1478,7 +1478,7 @@ def test_improve_slots_tabu_escapes_strict_local_minimum():
     tabu_result = solvers.improve_slots(
         problem, initial_schedule, tabu_params, evaluation_params, base_seed=42
     )
-    assert tabu_result.found
+    assert tabu_result.is_found
     assert tabu_result.schedule == [0, 3, 2]
     assert tabu_result.penalty < greedy_result.penalty
     expected = compute_exact_penalty(
@@ -1523,7 +1523,7 @@ def test_improve_slots_tabu_overrides_tabu_via_aspiration_criterion():
         weight_2_swap=0.0,
     )
     result = solvers.improve_slots(problem, [0, 1, 3], tabu_params, evaluation_params, base_seed=42)
-    assert result.found
+    assert result.is_found
     assert result.schedule == [0, 3, 1]
     expected = compute_exact_penalty(
         problem, exams, [0, 3, 1], evaluation_params.penalty_decay_base
@@ -1555,7 +1555,7 @@ def test_improve_slots_tabu_two_swap_and_kempe_neighborhoods():
     swap_result = solvers.improve_slots(
         problem_swap, [1, 0, 2], swap_only, evaluation_params, base_seed=7
     )
-    assert swap_result.found
+    assert swap_result.is_found
     assert swap_result.schedule == [0, 1, 2]
     assert_valid_schedule(problem_swap, exams_swap, swap_result.schedule)
 
@@ -1583,7 +1583,7 @@ def test_improve_slots_tabu_two_swap_and_kempe_neighborhoods():
     kempe_result = solvers.improve_slots(
         problem_kempe, [1, 0, 2], kempe_only, evaluation_params, base_seed=7
     )
-    assert kempe_result.found
+    assert kempe_result.is_found
     assert kempe_result.schedule == [0, 1, 2]
     assert_valid_schedule(problem_kempe, exams_kempe, kempe_result.schedule)
 
@@ -1606,10 +1606,10 @@ def test_random_1_move_and_kempe_sampling_exclude_current_slot():
         result = solvers.improve_slots(
             move_problem, [0, 1], ls_params, evaluation_params, base_seed=seed
         )
-        assert result.found
+        assert result.is_found
         assert result.iterations == 1
         assert result.schedule in ([2, 1], [0, 2])
-        assert not result.stopped_early
+        assert not result.is_stopped_early
 
     # Kempe-chain: E0(DAY) and E1(0) share "bridge" with feasible [0, DAY], while E2(-DAY) shares
     # "x12" with E1 and has feasible [-DAY, 10*DAY]. Every exam has 2 feasible slots, and every
@@ -1639,10 +1639,10 @@ def test_random_1_move_and_kempe_sampling_exclude_current_slot():
         result = solvers.improve_slots(
             kempe_problem, [2, 1, 0], kempe_params, evaluation_params, base_seed=seed
         )
-        assert result.found
+        assert result.is_found
         assert result.iterations == 1
         assert result.schedule in ([1, 2, 0], [2, 1, 3])
-        assert not result.stopped_early
+        assert not result.is_stopped_early
 
 
 def test_improve_slots_tabu_kempe_only_maintains_exact_penalty_and_determinism_on_large_problem(
@@ -1653,7 +1653,7 @@ def test_improve_slots_tabu_kempe_only_maintains_exact_penalty_and_determinism_o
     construction = solvers.construct_slots(
         problem, solvers.DsaturConstruction(), helper_params.eval, base_seed=23
     )
-    assert construction.found
+    assert construction.is_found
 
     tabu_params = solvers.TabuSearch(
         num_iterations=25,
@@ -1669,7 +1669,7 @@ def test_improve_slots_tabu_kempe_only_maintains_exact_penalty_and_determinism_o
         problem, construction.schedule, tabu_params, helper_params.eval, base_seed=91
     )
 
-    assert first.found
+    assert first.is_found
     assert first.iterations == 25
     assert first.schedule == second.schedule
     assert first.penalty == second.penalty
@@ -1712,7 +1712,7 @@ def test_local_search_does_not_mark_stopped_early_on_final_allowed_improvement()
         callback=sleep_over_budget,
     )
     assert finished.schedule == [0, 2]
-    assert not finished.stopped_early
+    assert not finished.is_stopped_early
 
     two_pairs = solvers.ProblemData(
         [
@@ -1744,7 +1744,7 @@ def test_local_search_does_not_mark_stopped_early_on_final_allowed_improvement()
         base_seed=1,
         callback=sleep_over_budget,
     )
-    assert truncated.stopped_early
+    assert truncated.is_stopped_early
     assert truncated.iterations == 1
 
 
@@ -1767,8 +1767,8 @@ def test_aco_checks_budget_inside_ant_retry_loops(num_workers):
         budget=solvers.SearchBudget(time_limit=0.01),
         base_seed=42,
     )
-    assert not result.found
-    assert result.stopped_early
+    assert not result.is_found
+    assert result.is_stopped_early
     assert result.iterations == 0
     assert result.elapsed_seconds < 2.0
 
@@ -1786,7 +1786,7 @@ def test_time_bounded_none_caps_across_slot_constructors(large_problem_data):
         budget=budget,
         base_seed=17,
     )
-    assert constructed.found
+    assert constructed.is_found
     assert_valid_schedule(problem, exams, constructed.schedule)
 
     infeasible = solvers.ProblemData(
@@ -1803,8 +1803,8 @@ def test_time_bounded_none_caps_across_slot_constructors(large_problem_data):
         budget=solvers.SearchBudget(time_limit=0.005),
         base_seed=17,
     )
-    assert not unbounded_infeasible.found
-    assert unbounded_infeasible.stopped_early
+    assert not unbounded_infeasible.is_found
+    assert unbounded_infeasible.is_stopped_early
 
     aco_result = solvers.construct_slots(
         problem,
@@ -1813,8 +1813,8 @@ def test_time_bounded_none_caps_across_slot_constructors(large_problem_data):
         budget=budget,
         base_seed=17,
     )
-    assert aco_result.found
-    assert aco_result.stopped_early
+    assert aco_result.is_found
+    assert aco_result.is_stopped_early
     assert_valid_schedule(problem, exams, aco_result.schedule)
 
 
@@ -1869,8 +1869,8 @@ def test_construct_slots_greedy_fast_path_is_deterministic_on_large_problem(
     first = solvers.construct_slots(problem, params, helper_params.eval, base_seed=31)
     second = solvers.construct_slots(problem, params, helper_params.eval, base_seed=31)
 
-    assert first.found
-    assert second.found
+    assert first.is_found
+    assert second.is_found
     assert first.iterations == 1
     assert first.schedule == second.schedule
     assert first.penalty == second.penalty
@@ -1895,8 +1895,8 @@ def test_aco_reports_last_incumbent_to_callback_under_tight_budget(large_problem
         callback=lambda _iteration, _elapsed, best: reported_penalties.append(best),
     )
 
-    assert result.found
-    assert result.stopped_early
+    assert result.is_found
+    assert result.is_stopped_early
     assert reported_penalties
     assert reported_penalties[-1] == result.penalty
 
@@ -1922,7 +1922,7 @@ def test_tabu_handles_int_max_tenure_without_overflow():
     result = solvers.improve_slots(
         problem, [0, 1], tabu_params, solvers.EvaluationParams(), base_seed=42
     )
-    assert result.found
+    assert result.is_found
     assert result.schedule == [0, 2]
     assert result.iterations == 5
 
@@ -1936,7 +1936,7 @@ def test_tabu_full_kempe_chain_tabu_determinism(large_problem_data):
         helper_params.eval,
         base_seed=19,
     )
-    assert initial.found
+    assert initial.is_found
 
     params = solvers.TabuSearch(
         num_iterations=60,
@@ -1953,7 +1953,7 @@ def test_tabu_full_kempe_chain_tabu_determinism(large_problem_data):
     second = solvers.improve_slots(
         problem, initial.schedule, params, helper_params.eval, base_seed=77
     )
-    assert first.found
+    assert first.is_found
     assert first.iterations == 60
     assert first.schedule == second.schedule
     assert first.penalty == second.penalty
@@ -1990,7 +1990,7 @@ def test_tabu_all_tabu_fallback_and_periodic_penalty_recompute():
         evaluation_params,
         base_seed=42,
     )
-    assert result.found
+    assert result.is_found
     assert result.iterations == 4200
     assert result.schedule == [0, 2]
     assert result.penalty == pytest.approx(
@@ -2025,7 +2025,7 @@ def test_aco_score_available_slots_handles_extreme_beta_and_zero_beta_without_na
             evaluation_params,
             base_seed=seed,
         )
-        assert result.found
+        assert result.is_found
         assert_valid_schedule(problem, exams, result.schedule)
         chosen_slots.add(result.schedule[1])
     assert chosen_slots == {0, 2}
@@ -2038,7 +2038,7 @@ def test_aco_score_available_slots_handles_extreme_beta_and_zero_beta_without_na
         evaluation_params,
         base_seed=42,
     )
-    assert zero_beta_result.found
+    assert zero_beta_result.is_found
     assert_valid_schedule(problem, exams, zero_beta_result.schedule)
 
 
@@ -2132,7 +2132,7 @@ def test_stage_1_penalty_resynchronization_parity_across_all_solvers():
             assert diagnostics.high_load_penalty > 0.0
 
         for result in results:
-            assert result.found
+            assert result.is_found
             solvers.validate_schedule(problem, result.schedule)
             exact_penalty = solvers.evaluate_schedule(problem, result.schedule, evaluation_params)
             assert result.penalty == pytest.approx(exact_penalty)
@@ -2173,7 +2173,7 @@ def test_kempe_chain_delta_parity_with_many_distinct_room_pools():
         initial = solvers.construct_slots(
             problem, solvers.DsaturConstruction(), evaluation_params, base_seed=17
         )
-        assert initial.found
+        assert initial.is_found
         if evaluation_params.high_load_penalty_weight > 0.0:
             diagnostics = solvers.diagnose_schedule(problem, initial.schedule, evaluation_params)
             assert diagnostics.high_load_penalty > 0.0
@@ -2219,7 +2219,7 @@ def test_kempe_chain_delta_parity_with_many_distinct_room_pools():
                 evaluation_params,
                 base_seed=42,
             )
-            assert result.found
+            assert result.is_found
             solvers.validate_schedule(problem, result.schedule)
             exact_penalty = solvers.evaluate_schedule(problem, result.schedule, evaluation_params)
             assert result.penalty == pytest.approx(exact_penalty)
@@ -2263,8 +2263,8 @@ def test_aco_normalized_heuristic_is_scale_invariant_and_handles_uniform_deltas(
     scaled_result = solvers.construct_slots(
         build_scaled(7), aco_params, evaluation_params, base_seed=42
     )
-    assert base_result.found is True
-    assert scaled_result.found is True
+    assert base_result.is_found is True
+    assert scaled_result.is_found is True
     assert scaled_result.schedule == base_result.schedule
     assert scaled_result.penalty == pytest.approx(7.0 * base_result.penalty, rel=1e-9)
 
@@ -2285,7 +2285,7 @@ def test_aco_normalized_heuristic_is_scale_invariant_and_handles_uniform_deltas(
         evaluation_params,
         base_seed=42,
     )
-    assert uniform_result.found is True
+    assert uniform_result.is_found is True
     assert isfinite(uniform_result.penalty)
     assert uniform_result.penalty == pytest.approx(0.0, abs=1e-12)
 
@@ -2321,7 +2321,7 @@ def test_aco_cached_proximity_delta_matches_exact_evaluation_across_retries():
         evaluation_params,
         base_seed=7,
     )
-    assert result.found is True
+    assert result.is_found is True
     exact_penalty = solvers.evaluate_schedule(problem, result.schedule, evaluation_params)
     diagnostics = solvers.diagnose_schedule(problem, result.schedule, evaluation_params)
     assert result.penalty == pytest.approx(exact_penalty, abs=1e-12)
@@ -2343,7 +2343,7 @@ def test_aco_cached_proximity_delta_matches_exact_evaluation_across_retries():
         evaluation_params,
         base_seed=7,
     )
-    assert greedy_like.found is True
+    assert greedy_like.is_found is True
     assert greedy_like.penalty == pytest.approx(
         solvers.evaluate_schedule(problem, greedy_like.schedule, evaluation_params),
         abs=1e-12,
@@ -2355,7 +2355,7 @@ def test_aco_cached_proximity_delta_matches_exact_evaluation_across_retries():
     [
         solvers.LocalSearch(max_improvements=50, patience=200),
         solvers.TabuSearch(num_iterations=10, candidate_list_size=16),
-        solvers.SimulatedAnnealing(num_iterations=250, initial_temp=10.0, cooling_rate=None),
+        solvers.SimulatedAnnealing(num_iterations=250, initial_temperature=10.0, cooling_rate=None),
         solvers.LateAcceptance(num_iterations=250, history_length=50),
         solvers.GreatDeluge(num_iterations=250, initial_level_factor=1.05),
     ],
@@ -2384,9 +2384,9 @@ def test_memetic_aco_improves_over_pure_aco_deterministically_and_keeps_pure_aco
     memetic_first = solvers.solve_slots(problem, memetic_aco, evaluation_params, base_seed=42)
     memetic_second = solvers.solve_slots(problem, memetic_aco, evaluation_params, base_seed=42)
 
-    assert pure_result.found is True
-    assert memetic_direct.found is True
-    assert memetic_first.found is True
+    assert pure_result.is_found is True
+    assert memetic_direct.is_found is True
+    assert memetic_first.is_found is True
     assert memetic_direct.schedule == memetic_first.schedule
     assert memetic_direct.penalty == pytest.approx(memetic_first.penalty, abs=1e-12)
     assert memetic_first.schedule == memetic_second.schedule
@@ -2410,8 +2410,8 @@ def test_memetic_aco_improves_over_pure_aco_deterministically_and_keeps_pure_aco
         budget=solvers.SearchBudget(time_limit=0.05),
         base_seed=42,
     )
-    assert budgeted.found is True
-    assert budgeted.stopped_early is True
+    assert budgeted.is_found is True
+    assert budgeted.is_stopped_early is True
 
     # Memetic ACO honors callback cancellation after the first iteration.
     seen_iterations: list[int] = []
@@ -2432,8 +2432,8 @@ def test_memetic_aco_improves_over_pure_aco_deterministically_and_keeps_pure_aco
         base_seed=42,
         callback=stop_after_first,
     )
-    assert cancelled.found is True
-    assert cancelled.stopped_early is True
+    assert cancelled.is_found is True
+    assert cancelled.is_stopped_early is True
     assert seen_iterations == [1]
 
 
@@ -2464,7 +2464,7 @@ def test_aco_rejects_unbounded_intensifier_even_with_budget_or_callback(
     budget = solvers.SearchBudget(time_limit=1.0)
 
     with pytest.raises(ValueError, match=r"ACO\.intensifier"):
-        solvers.cetp_solvers.validate_stopping_condition(aco, budget, True)
+        solvers.cetp_solvers.validate_stopping(aco, budget, True)
     with pytest.raises(ValueError, match=r"ACO\.intensifier"):
         solvers.prepare_timetable_plan(aco, budget=budget, has_callback=True)
     with pytest.raises(ValueError, match=r"ACO\.intensifier"):
@@ -2491,7 +2491,7 @@ def test_aco_accepts_zero_max_improvements_local_search_intensifier(large_proble
     )
     pure_result = solvers.construct_slots(problem, pure_aco, evaluation_params, base_seed=42)
     result = solvers.construct_slots(problem, aco, evaluation_params, base_seed=42)
-    assert result.found is True
+    assert result.is_found is True
     assert result.schedule == pure_result.schedule
     assert result.penalty == pytest.approx(pure_result.penalty, abs=1e-12)
 
@@ -2507,8 +2507,8 @@ def test_aco_in_place_intensifier_restores_best_incumbent_after_uphill_walk(larg
         num_workers=1,
         intensifier=solvers.SimulatedAnnealing(
             num_iterations=200,
-            initial_temp=1e9,
-            min_temp=1e8,
+            initial_temperature=1e9,
+            min_temperature=1e8,
             cooling_rate=0.9999,
         ),
     )
@@ -2516,8 +2516,8 @@ def test_aco_in_place_intensifier_restores_best_incumbent_after_uphill_walk(larg
     pure_result = solvers.construct_slots(problem, pure_aco, evaluation_params, base_seed=42)
     result = solvers.construct_slots(problem, uphill_aco, evaluation_params, base_seed=42)
 
-    assert pure_result.found is True
-    assert result.found is True
+    assert pure_result.is_found is True
+    assert result.is_found is True
     assert result.penalty <= pure_result.penalty + 1e-9
     exact_penalty = solvers.evaluate_schedule(problem, result.schedule, evaluation_params)
     assert result.penalty == pytest.approx(exact_penalty, abs=1e-9)
@@ -2533,7 +2533,7 @@ def test_aco_in_place_intensifier_propagates_budget_expiry_inside_intensifier(la
         num_workers=1,
         intensifier=solvers.SimulatedAnnealing(
             num_iterations=10_000_000,
-            initial_temp=10.0,
+            initial_temperature=10.0,
             cooling_rate=None,
         ),
     )
@@ -2546,8 +2546,8 @@ def test_aco_in_place_intensifier_propagates_budget_expiry_inside_intensifier(la
         base_seed=42,
     )
 
-    assert result.found is True
-    assert result.stopped_early is True
+    assert result.is_found is True
+    assert result.is_stopped_early is True
     assert result.iterations == 1
 
 
@@ -2574,7 +2574,7 @@ def test_dsatur_greedy_tie_breaking_and_cached_delta_with_high_load():
             symmetric_evaluation_params,
             base_seed=seed,
         )
-        assert result.found is True
+        assert result.is_found is True
         assert_valid_schedule(symmetric_problem, symmetric_exams, result.schedule)
         exact_penalty = solvers.evaluate_schedule(
             symmetric_problem, result.schedule, symmetric_evaluation_params
@@ -2615,7 +2615,7 @@ def test_dsatur_greedy_tie_breaking_and_cached_delta_with_high_load():
             high_load_evaluation_params,
             base_seed=7,
         )
-        assert result.found is True
+        assert result.is_found is True
         assert_valid_schedule(tight_problem, tight_exams, result.schedule)
         exact_penalty = solvers.evaluate_schedule(
             tight_problem, result.schedule, high_load_evaluation_params

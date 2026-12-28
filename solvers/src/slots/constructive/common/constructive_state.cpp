@@ -19,7 +19,7 @@ namespace {
 
 /** Orders unscheduled exams by remaining feasible slots, conflicts, and enrollment. */
 struct ExamPriority {
-  int feasible_slots = I32_MAX;
+  int feasible_slot_count = I32_MAX;
   int conflict_degree = I32_MIN;
   int weighted_conflict_degree = I32_MIN;
   int student_count = I32_MIN;
@@ -29,7 +29,8 @@ struct ExamPriority {
       const ExamPriority& right
   ) noexcept -> std::strong_ordering {
     // Fewer feasible slots => higher priority.
-    if (const auto ordering = right.feasible_slots <=> left.feasible_slots; ordering != 0) {
+    if (const auto ordering = right.feasible_slot_count <=> left.feasible_slot_count;
+        ordering != 0) {
       return ordering;
     }
     // Larger conflict degree => higher priority.
@@ -93,12 +94,12 @@ auto ConstructiveState::can_fit_peak_loads(ExamId exam) const noexcept -> bool {
 
 auto ConstructiveState::count_feasible_slots_capped(ExamId exam, int max_count) const noexcept
     -> int {
-  const int conflict_free = state_.conflict_free_count(exam);
+  const int conflict_free_count = state_.conflict_free_count(exam);
   if (tight_slots_.empty() || can_fit_peak_loads(exam)) {
-    return conflict_free;
+    return conflict_free_count;
   }
-  if (tight_slots_.size() < conflict_free) {
-    if (conflict_free - tight_slots_.size() > max_count) {
+  if (tight_slots_.size() < conflict_free_count) {
+    if (conflict_free_count - tight_slots_.size() > max_count) {
       return max_count + 1;
     }
     int blocked_count = 0;
@@ -107,7 +108,7 @@ auto ConstructiveState::count_feasible_slots_capped(ExamId exam, int max_count) 
         ++blocked_count;
       }
     }
-    return conflict_free - blocked_count;
+    return conflict_free_count - blocked_count;
   }
   int feasible_count = 0;
   for (SlotId slot : state_.conflict_free_slots(exam)) {
@@ -135,10 +136,10 @@ auto ConstructiveState::select_next_exam() const noexcept -> ExamId {
   // Ordering from van Bulck et al., DOI 10.1007/s10951-023-00799-1, tightened with capacity.
   // Forward-checking dead-end short-circuit: if any unscheduled exam has 0 feasible slots,
   // construction cannot succeed from this state so return it immediately.
-  const ProblemData& current_problem = problem();
+  const ProblemData& problem_data = problem();
   ExamId best_exam = INVALID_EXAM;
-  ExamPriority best_key{};
-  for (ExamId exam : current_problem.exams.ids()) {
+  ExamPriority best_priority{};
+  for (ExamId exam : problem_data.exams.ids()) {
     if (state_.assigned_slot(exam) != UNASSIGNED_SLOT) {
       continue;
     }
@@ -146,23 +147,23 @@ auto ConstructiveState::select_next_exam() const noexcept -> ExamId {
       return exam;
     }
     const int feasibility_cap =
-        best_exam == INVALID_EXAM ? current_problem.slots.count() : best_key.feasible_slots;
+        best_exam == INVALID_EXAM ? problem_data.slots.count() : best_priority.feasible_slot_count;
     const int feasible_count = count_feasible_slots_capped(exam, feasibility_cap);
     if (feasible_count == 0) {
       return exam;
     }
-    if (feasible_count > best_key.feasible_slots) {
+    if (feasible_count > best_priority.feasible_slot_count) {
       continue;
     }
-    const ExamPriority key{
-        .feasible_slots = feasible_count,
-        .conflict_degree = current_problem.conflicts.degree(exam),
-        .weighted_conflict_degree = current_problem.conflicts.weighted_degree(exam),
-        .student_count = current_problem.exams.student_counts[exam],
+    const ExamPriority priority{
+        .feasible_slot_count = feasible_count,
+        .conflict_degree = problem_data.conflicts.degree(exam),
+        .weighted_conflict_degree = problem_data.conflicts.weighted_degree(exam),
+        .student_count = problem_data.exams.student_counts[exam],
     };
-    if (key > best_key) {
+    if (priority > best_priority) {
       best_exam = exam;
-      best_key = key;
+      best_priority = priority;
     }
   }
   return best_exam;
@@ -170,7 +171,7 @@ auto ConstructiveState::select_next_exam() const noexcept -> ExamId {
 
 auto ConstructiveState::delta_penalty(ExamId exam, SlotId slot) const noexcept -> double {
   const double delta = proximity_delta_[exam, slot] + state_.delta_high_load_penalty(exam, slot);
-  assert(std::abs(delta - state_.delta_penalty(exam, slot)) <= improvement_tolerance(delta));
+  assert(std::abs(delta - state_.delta_penalty(exam, slot)) <= penalty_tolerance(delta));
   return delta;
 }
 
@@ -180,7 +181,7 @@ void ConstructiveState::assign(ExamId exam, SlotId slot, double precomputed_delt
   for (const PoolDemand& demand : problem().exams.pool_demands[exam]) {
     const SlotLoad load = state_.slot_load(slot, demand.pool);
     SlotLoad& peak = pool_peak_loads_[demand.pool];
-    peak.students = std::max(peak.students, load.students);
+    peak.min_seats = std::max(peak.min_seats, load.min_seats);
     peak.min_rooms = std::max(peak.min_rooms, load.min_rooms);
   }
   record_tight_slot(slot);

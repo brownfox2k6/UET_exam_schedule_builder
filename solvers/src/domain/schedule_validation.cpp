@@ -37,13 +37,13 @@ void check_slot_and_conflict_rules(
 ) {
   for (ExamId exam : problem.exams.ids()) {
     const SlotId slot = schedule[exam];
-    if (!std::ranges::binary_search(problem.exams.feasible_slots[exam], slot)) {
+    if (!std::ranges::binary_search(problem.exams.eligible_slots[exam], slot)) {
       if (mode == FeasibilityCheckMode::ThrowOnFirst) {
         throw invalid_argument(
-            "Exam '{}' assigned to infeasible slot {}", problem.exams.codes[exam], slot
+            "Exam '{}' assigned to ineligible slot {}", problem.exams.codes[exam], slot
         );
       }
-      ++report.infeasible_slot_assignments;
+      ++report.ineligible_slot_assignments;
     }
 
     const Span<const ExamId> conflict_exams = problem.conflicts.neighbors(exam);
@@ -58,8 +58,8 @@ void check_slot_and_conflict_rules(
               slot
           );
         }
-        report.student_conflicts += shared_counts[neighbor_index];
-        ++report.student_conflict_pairs;
+        report.weighted_student_conflicts += shared_counts[neighbor_index];
+        ++report.conflicting_exam_pairs;
       }
     }
   }
@@ -94,12 +94,12 @@ void check_pool_capacity_rules(
         ++report.pool_violations;
         continue;
       }
-      if (load.students > limit.seats) {
+      if (load.min_seats > limit.seats) {
         const std::string target =
             (pool == GLOBAL_POOL ? "exceeds total room capacity"
                                  : std::format("exceeds room pool {} capacity", pool));
         throw invalid_argument(
-            "Slot {} {} ({} students > {} seats)", slot, target, load.students, limit.seats
+            "Slot {} {} ({} min seats > {} seats)", slot, target, load.min_seats, limit.seats
         );
       }
       assert(load.min_rooms > limit.rooms);
@@ -138,13 +138,14 @@ void validate_schedule_bounds(const ProblemData& problem, ScheduleView schedule)
   }
 }
 
-void validate_slot_conflicts(const ProblemData& problem, ScheduleView schedule) {
+void validate_slot_and_conflict_rules(const ProblemData& problem, ScheduleView schedule) {
   validate_schedule_bounds(problem, schedule);
   Stage1FeasibilityReport report;
   check_slot_and_conflict_rules(problem, schedule, FeasibilityCheckMode::ThrowOnFirst, report);
 }
 
-auto validate_schedule(const ProblemData& problem, ScheduleView schedule) -> Matrix<SlotLoad> {
+auto validate_and_build_slot_loads(const ProblemData& problem, ScheduleView schedule)
+    -> Matrix<SlotLoad> {
   return run_stage_1_feasibility_checks(problem, schedule, FeasibilityCheckMode::ThrowOnFirst)
       .slot_loads;
 }

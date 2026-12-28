@@ -20,10 +20,10 @@ namespace cetp {
  */
 class AvailableSet {
 public:
-  AvailableSet(const JaggedArray<int>& available_original, int num_options)
-      : options_(available_original),
-        positions_(available_original.num_rows(), num_options),
-        active_ends_(available_original.offsets().size()) {
+  AvailableSet(const JaggedArray<int>& initial_options, int num_options)
+      : options_(initial_options),
+        positions_(initial_options.num_rows(), num_options),
+        active_ends_(initial_options.offsets().size()) {
     reset();
   }
 
@@ -39,7 +39,7 @@ public:
   }
 
   /** Returns the number of currently available options for `item`. */
-  [[nodiscard]] auto get_available_count(int item) const noexcept -> int {
+  [[nodiscard]] auto available_count(int item) const noexcept -> int {
     assert(item >= 0 && item < options_.num_rows());
     return active_ends_[item + 1] - options_.offsets()[item];
   }
@@ -52,7 +52,7 @@ public:
   /** Returns true if `option` is currently available for `item`. */
   [[nodiscard]] auto is_available(int item, int option) const noexcept -> bool {
     const int index = positions_[item, option];
-    return index >= 0 && index < get_available_count(item);
+    return index >= 0 && index < available_count(item);
   }
 
   /** Selects a uniformly random active option for `item` excluding `excluded_option` in O(1). */
@@ -75,7 +75,7 @@ public:
 
   /** Removes an active `option` from `item`'s available set in O(1). */
   void remove(int item, int option) noexcept {
-    const int count = get_available_count(item);
+    const int count = available_count(item);
     const int index = positions_[item, option];
     assert(index >= 0 && index < count && "Option must be active before removal");
     auto row = options_[item];
@@ -86,7 +86,7 @@ public:
 
   /** Restores an inactive `option` to `item`'s available set in O(1). */
   void restore(int item, int option) noexcept {
-    const int count = get_available_count(item);
+    const int count = available_count(item);
     const int index = positions_[item, option];
     assert(index >= 0 && index >= count && "Option must exist and be inactive before restoration");
     auto row = options_[item];
@@ -97,14 +97,14 @@ public:
 
   /** Returns the `index`-th currently available option for `item`. */
   [[nodiscard]] auto operator[](int item, int index) const noexcept -> int {
-    assert(index >= 0 && index < get_available_count(item));
+    assert(index >= 0 && index < available_count(item));
     return options_[item][index];
   }
 
   /** Returns a read-only span of currently available options for `item`. */
   [[nodiscard]] auto operator[](int item) const noexcept -> Span<const int> {
     const auto row = options_[item];
-    const int count = get_available_count(item);
+    const int count = available_count(item);
     return row.subspan(0, count);
   }
 

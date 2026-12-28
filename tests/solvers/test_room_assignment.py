@@ -847,7 +847,7 @@ def test_feasible_timeout_and_optimal_unknown_mix_preserve_exact_contracts():
     feasible_params.num_workers = 2
     feasible = solvers.assign_rooms(problem, schedule, feasible_params, base_seed=42)
     assert feasible.status == Status.FEASIBLE
-    assert feasible.found
+    assert feasible.is_found
     assert feasible.extra_campuses >= 1
     assert feasible.rooms_for_section(14) == [0]
     assert_allocation(
@@ -985,13 +985,13 @@ def test_single_room_section_ignores_seat_capacity_and_reports_zero_unused_capac
     exam = solvers.Exam(
         "ORAL1",
         3,
-        [solvers.ExamSection("ORAL1_1", oral_students, ["R0", "R1"], single_room=True)],
+        [solvers.ExamSection("ORAL1_1", oral_students, ["R0", "R1"], is_single_room=True)],
         [0],
     )
     problem = solvers.ProblemData([exam], rooms)
 
     slot_result = solvers.construct_slots(problem, solvers.DsaturConstruction(), base_seed=1)
-    assert slot_result.found
+    assert slot_result.is_found
     assert slot_result.schedule == [0]
 
     assignment = solvers.assign_rooms(problem, [0])
@@ -1009,7 +1009,7 @@ def test_single_room_prefers_smaller_room_leaving_larger_room_for_seated_section
         3,
         [
             solvers.ExamSection(
-                "ORAL1_1", [f"o{i}" for i in range(90)], ["R0", "R1"], single_room=True
+                "ORAL1_1", [f"o{i}" for i in range(90)], ["R0", "R1"], is_single_room=True
             )
         ],
         [0],
@@ -1036,39 +1036,47 @@ def test_single_room_respects_student_conflicts_and_room_exclusivity():
     oral_a = solvers.Exam(
         "ORAL_A",
         3,
-        [solvers.ExamSection("ORAL_A_1", ["shared", "a1"], ["R0"], single_room=True)],
+        [solvers.ExamSection("ORAL_A_1", ["shared", "a1"], ["R0"], is_single_room=True)],
         [0, 86400],
     )
     oral_b = solvers.Exam(
         "ORAL_B",
         3,
-        [solvers.ExamSection("ORAL_B_1", ["shared", "b1"], ["R0"], single_room=True)],
+        [solvers.ExamSection("ORAL_B_1", ["shared", "b1"], ["R0"], is_single_room=True)],
         [0, 86400],
     )
     problem_conflict = solvers.ProblemData([oral_a, oral_b], rooms)
     res_conflict = solvers.construct_slots(
         problem_conflict, solvers.DsaturConstruction(), base_seed=1
     )
-    assert res_conflict.found
+    assert res_conflict.is_found
     assert res_conflict.schedule[0] != res_conflict.schedule[1]
 
     # Non-conflicting oral exams in the same slot with only 1 room must be infeasible.
     oral_c = solvers.Exam(
         "ORAL_C",
         3,
-        [solvers.ExamSection("ORAL_C_1", [f"c{i}" for i in range(60)], ["R0"], single_room=True)],
+        [
+            solvers.ExamSection(
+                "ORAL_C_1", [f"c{i}" for i in range(60)], ["R0"], is_single_room=True
+            )
+        ],
         [0],
     )
     oral_d = solvers.Exam(
         "ORAL_D",
         3,
-        [solvers.ExamSection("ORAL_D_1", [f"d{i}" for i in range(60)], ["R0"], single_room=True)],
+        [
+            solvers.ExamSection(
+                "ORAL_D_1", [f"d{i}" for i in range(60)], ["R0"], is_single_room=True
+            )
+        ],
         [0],
     )
     problem_one_room = solvers.ProblemData([oral_c, oral_d], rooms)
     assert not solvers.construct_slots(
         problem_one_room, solvers.DsaturConstruction(), base_seed=1
-    ).found
+    ).is_found
     assert_empty_assignment(solvers.assign_rooms(problem_one_room, [0, 0]), Status.INFEASIBLE)
 
 
@@ -1085,7 +1093,7 @@ def test_diagnose_room_assignment_matches_feasible_assignments_and_exports():
         3,
         [
             solvers.ExamSection(
-                "ORAL1_1", [f"o{i}" for i in range(90)], ["R0", "R1"], single_room=True
+                "ORAL1_1", [f"o{i}" for i in range(90)], ["R0", "R1"], is_single_room=True
             )
         ],
         [0],
@@ -1101,21 +1109,21 @@ def test_diagnose_room_assignment_matches_feasible_assignments_and_exports():
     )
     problem = solvers.ProblemData([oral, split_exam], rooms)
     assignment = solvers.assign_rooms(problem, [0, 0])
-    assert assignment.found
+    assert assignment.is_found
 
     from_assignment = solvers.diagnose_room_assignment(problem, [0, 0], assignment)
     raw_rooms = [assignment.rooms_for_section(section) for section in range(problem.sections.count)]
     from_raw = solvers.diagnose_room_assignment(problem, [0, 0], raw_rooms)
 
     assert from_assignment == from_raw
-    assert from_assignment.stage_2_feasible is True
+    assert from_assignment.is_stage_2_feasible is True
     assert from_assignment.room_count == assignment.room_count == 3
     assert from_assignment.extra_campuses == assignment.extra_campuses == 1
     assert from_assignment.unused_capacity == assignment.unused_capacity == (50 - 45) + (40 - 30)
     assert from_assignment.shared_room_conflicts == 0
     assert from_assignment.unassigned_sections == 0
     assert from_assignment.duplicate_room_assignments == 0
-    assert from_assignment.infeasible_room_assignments == 0
+    assert from_assignment.ineligible_room_assignments == 0
     assert from_assignment.multi_campus_sections == 0
     assert from_assignment.capacity_violations == 0
     assert from_assignment.room_count_violations == 0
@@ -1126,11 +1134,11 @@ def test_diagnose_room_assignment_matches_feasible_assignments_and_exports():
         "shared_room_conflicts": 0,
         "unassigned_sections": 0,
         "duplicate_room_assignments": 0,
-        "infeasible_room_assignments": 0,
+        "ineligible_room_assignments": 0,
         "multi_campus_sections": 0,
         "capacity_violations": 0,
         "room_count_violations": 0,
-        "stage_2_feasible": True,
+        "is_stage_2_feasible": True,
     }
     assert "RoomAssignmentDiagnostics" in repr(from_assignment)
 
@@ -1157,12 +1165,12 @@ def test_diagnose_room_assignment_detects_all_violations_without_throwing():
         "E1",
         3,
         [
-            # Sec 2: oral single_room=True with [R0, R1] fails count & shares R0
+            # Sec 2: oral is_single_room=True with [R0, R1] fails count & shares R0
             solvers.ExamSection(
                 "E1_S0",
                 ["shared"] + [f"c{i}" for i in range(50)],
                 ["R0", "R1"],
-                single_room=True,
+                is_single_room=True,
             ),
             # Sec 3: unassigned []
             solvers.ExamSection("E1_S1", ["d0", "d1"], ["R0"]),
@@ -1174,16 +1182,16 @@ def test_diagnose_room_assignment_detects_all_violations_without_throwing():
     # Slot-0 assignments across 4 sections:
     # - Sec 0 (seated, 4 students): [0, 0, 2] -> dup=1, infeas=1, multi_campus=1
     # - Sec 1 (seated, 60 students, min_rooms=2): [0] -> shared R0, cap=1, cnt=1
-    # - Sec 2 (oral, single_room=True): [0, 1] -> 3rd on R0, cnt=1 (2 != 1)
+    # - Sec 2 (oral, is_single_room=True): [0, 1] -> 3rd on R0, cnt=1 (2 != 1)
     # - Sec 3 (seated, 2 students): [] -> unassigned=1
     diag = solvers.diagnose_room_assignment(problem, [0, 0], [[0, 0, 2], [0], [0, 1], []])
 
-    assert diag.stage_2_feasible is False
+    assert diag.is_stage_2_feasible is False
     assert diag.room_count == 3  # Unique (slot, room): (0, 0), (0, 1), (0, 2)
     assert diag.shared_room_conflicts == 1  # Room 0 shared across multiple sections -> 1 conflict
     assert diag.unassigned_sections == 1
     assert diag.duplicate_room_assignments == 1
-    assert diag.infeasible_room_assignments == 1
+    assert diag.ineligible_room_assignments == 1
     assert diag.multi_campus_sections == 1
     assert diag.capacity_violations == 1
     assert diag.room_count_violations == 2
@@ -1198,7 +1206,7 @@ def test_diagnose_room_assignment_rejects_structural_input_errors():
         make_problem([make_exam(0, 15, ["R0"]), make_exam(1, 15, ["R0"])], [20]),
         [0, 0],
     )
-    assert not infeasible_assignment.found
+    assert not infeasible_assignment.is_found
 
     with pytest.raises(ValueError, match="Schedule length"):
         solvers.diagnose_room_assignment(problem, [], [[0]])
@@ -1255,13 +1263,13 @@ def test_room_assignment_telemetry_on_optimal_multi_slot_schedule():
     assert params.slot_time_limit == pytest.approx(15.0)
 
     assignment = solvers.assign_rooms(problem, [0, 2], params, base_seed=42)
-    assert assignment.found
+    assert assignment.is_found
     assert assignment.status == Status.OPTIMAL
     assert assignment.non_empty_slot_count == 2
     assert assignment.optimal_slot_count == 2
-    assert assignment.feasible_slot_count == 0
+    assert assignment.suboptimal_slot_count == 0
     assert (
-        assignment.optimal_slot_count + assignment.feasible_slot_count
+        assignment.optimal_slot_count + assignment.suboptimal_slot_count
         == assignment.non_empty_slot_count
     )
     assert assignment.max_slot_elapsed_seconds >= 0.0
@@ -1271,7 +1279,7 @@ def test_room_assignment_telemetry_on_optimal_multi_slot_schedule():
     payload = assignment.to_dict()
     assert payload["non_empty_slot_count"] == 2
     assert payload["optimal_slot_count"] == 2
-    assert payload["feasible_slot_count"] == 0
+    assert payload["suboptimal_slot_count"] == 0
     assert payload["max_slot_elapsed_seconds"] == pytest.approx(assignment.max_slot_elapsed_seconds)
     assert payload["total_objective_gap"] == 0.0
     assert payload["max_slot_relative_gap"] == 0.0
@@ -1328,11 +1336,11 @@ def test_room_assignment_telemetry_on_time_capped_feasible_solve():
             break
 
     assert feasible_assignment is not None, "Expected a time-capped FEASIBLE CP-SAT solve"
-    assert feasible_assignment.found
+    assert feasible_assignment.is_found
     assert feasible_assignment.non_empty_slot_count == 2
-    assert feasible_assignment.feasible_slot_count >= 1
+    assert feasible_assignment.suboptimal_slot_count >= 1
     assert (
-        feasible_assignment.optimal_slot_count + feasible_assignment.feasible_slot_count
+        feasible_assignment.optimal_slot_count + feasible_assignment.suboptimal_slot_count
         == feasible_assignment.non_empty_slot_count
     )
     assert feasible_assignment.max_slot_elapsed_seconds > 0.0
@@ -1343,7 +1351,7 @@ def test_room_assignment_telemetry_on_time_capped_feasible_solve():
     assert payload["status"] == "FEASIBLE"
     assert payload["non_empty_slot_count"] == 2
     assert payload["optimal_slot_count"] == feasible_assignment.optimal_slot_count
-    assert payload["feasible_slot_count"] == feasible_assignment.feasible_slot_count
+    assert payload["suboptimal_slot_count"] == feasible_assignment.suboptimal_slot_count
     assert payload["max_slot_elapsed_seconds"] == pytest.approx(
         feasible_assignment.max_slot_elapsed_seconds
     )

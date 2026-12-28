@@ -5,7 +5,7 @@
 
 namespace cetp::slots::late_acceptance {
 
-/** Hyperparameters controlling Late Acceptance Hill Climbing fitness history and sampling. */
+/** Hyperparameters controlling Late Acceptance Hill Climbing penalty history and sampling. */
 class Params : public IterationTrajectoryParams {
 public:
   Params() noexcept
@@ -22,7 +22,7 @@ public:
 
 private:
   static constexpr int DEFAULT_NUM_ITERATIONS = 10'000;  // Max LAHC iterations (nullopt = budget)
-  int history_length_ = 5'000;  // Circular fitness comparison buffer length
+  int history_length_ = 5'000;  // Circular penalty comparison buffer length
 };
 
 }  // namespace cetp::slots::late_acceptance

@@ -5,7 +5,7 @@
 
 #include "domain/problem_data.hpp"
 #include "slots/core/slot_state.hpp"
-#include "slots/trajectory/common/move_probabilities.hpp"
+#include "slots/trajectory/common/move_weights.hpp"
 #include "utils/vector.hpp"
 
 namespace cetp::slots {
@@ -23,10 +23,10 @@ public:
   NeighborhoodSampler(NeighborhoodSampler&&) noexcept = default;
   auto operator=(NeighborhoodSampler&&) noexcept -> NeighborhoodSampler& = default;
 
-  /** Samples one random feasible neighborhood move according to `probabilities`. */
+  /** Samples one random feasible neighborhood move according to `weights`. */
   [[nodiscard]] auto sample(
       const SlotState& state,
-      const MoveProbabilities& probabilities,
+      const MoveWeights& weights,
       std::mt19937& random_engine
   ) -> std::optional<NeighborhoodMove>;
 

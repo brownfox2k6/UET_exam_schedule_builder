@@ -56,11 +56,11 @@ def _make_record(
             "stage_1a_time_fraction": None,
         },
         stage_1={
-            "found": found,
+            "is_found": found,
             "penalty": penalty,
             "elapsed_seconds": 30.0,
             "iterations": 1000,
-            "stopped_early": True,
+            "is_stopped_early": True,
             "history": [],
         },
         stage_2=None,

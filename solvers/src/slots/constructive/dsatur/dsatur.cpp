@@ -42,7 +42,7 @@ struct ScoredSlot {
   for (SlotId slot : feasible_slots) {
     const double delta = state.delta_penalty(exam, slot);
     const double tolerance =
-        selector.has_value() ? improvement_tolerance(selector.anchor_score()) : 0.0;
+        selector.has_value() ? penalty_tolerance(selector.anchor_score()) : 0.0;
     if (selector.consider(delta, tolerance, random_engine)) {
       best = {.delta = delta, .slot = slot};
     }
@@ -69,9 +69,9 @@ struct ScoredSlot {
 
   // Shuffle first and sort strictly by `delta` so equal-cost ties vary uniformly across runs.
   std::ranges::shuffle(scored_slots, random_engine);
-  const int pool_size = std::min(candidate_list_size, scored_slots.size());
+  const int candidate_count = std::min(candidate_list_size, scored_slots.size());
   std::ranges::stable_sort(scored_slots, {}, &ScoredSlot::delta);
-  return scored_slots[random_int(random_engine, 0, pool_size)];
+  return scored_slots[random_int(random_engine, 0, candidate_count)];
 }
 
 [[nodiscard]] auto construct_single_attempt(
@@ -117,7 +117,7 @@ auto solve(
   const evaluation::SlotEvaluator evaluator(problem, evaluation_params);
   ConstructiveState state(evaluator);
   std::mt19937 random_engine = make_random_engine(base_seed);
-  SearchRun run(budget, callback);
+  SearchRun search_run(budget, callback);
 
   Vector<SlotId> feasible_slots;
   feasible_slots.reserve(problem.slots.count());
@@ -126,9 +126,9 @@ auto solve(
     scored_slots.reserve(problem.slots.count());
   }
 
-  const int64_t retry_limit = resolve_optional_limit(params.max_retries());
-  for (int64_t retry = 0; retry < retry_limit; ++retry) {
-    if (run.check_budget()) {
+  const int64_t max_retries = resolve_optional_limit(params.max_retries());
+  for (int64_t retry = 0; retry < max_retries; ++retry) {
+    if (search_run.is_budget_expired()) {
       break;
     }
     const bool constructed = construct_single_attempt(
@@ -137,15 +137,15 @@ auto solve(
     bool improved = false;
     if (constructed) {
       state.with_finalized_state([&](SlotState& final_state) -> void {
-        improved = run.record_candidate(final_state);
+        improved = search_run.try_update_incumbent(final_state);
       });
     }
-    if (!run.step_iteration(improved) || constructed) {
+    if (!search_run.step_iteration(improved) || constructed) {
       break;
     }
   }
 
-  return run.finalize();
+  return search_run.finalize();
 }
 
 }  // namespace cetp::slots::dsatur

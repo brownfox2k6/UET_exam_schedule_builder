@@ -91,7 +91,7 @@ def extract_seed_trace(record: BenchmarkRecord) -> tuple[TracePoint, ...]:
     """Extract a monotonic non-increasing Stage-1 incumbent trace from a feasible record."""
     stage_1 = record.stage_1
     final_penalty = finite_float(stage_1.get("penalty"))
-    if not bool(stage_1.get("found")) or final_penalty is None:
+    if not bool(stage_1.get("is_found")) or final_penalty is None:
         return ()
 
     points: list[TracePoint] = []
@@ -224,7 +224,7 @@ def _collect_group_traces_and_penalties(
                 observed_maximum_time = trace[-1].elapsed_seconds
 
         final_penalty = finite_float(record.stage_1.get("penalty"))
-        if bool(record.stage_1.get("found")) and final_penalty is not None:
+        if bool(record.stage_1.get("is_found")) and final_penalty is not None:
             feasible_penalties.append(final_penalty)
 
     return seed_traces, tuple(feasible_penalties), observed_maximum_time, group_time_limit

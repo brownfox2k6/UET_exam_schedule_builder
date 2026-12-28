@@ -13,7 +13,7 @@ struct BoundsConstraint {
   std::string_view owner_label;
   std::string_view lower_name;
   std::string_view upper_name;
-  bool strict_upper = false;
+  bool is_strict_upper = false;
 };
 
 namespace detail {
@@ -22,14 +22,14 @@ template <typename Value>
 inline void require_bounds_order(
     Value lower,
     Value upper,
-    bool lower_invalid,
+    bool is_domain_invalid,
     std::string_view lower_bound_text,
     std::string_view upper_bound_suffix,
     const BoundsConstraint& constraint
 ) {
-  const bool order_invalid = constraint.strict_upper ? (lower >= upper) : (lower > upper);
-  if (lower_invalid || order_invalid) {
-    const std::string_view comparator = constraint.strict_upper ? "<" : "<=";
+  const bool is_order_invalid = constraint.is_strict_upper ? (lower >= upper) : (lower > upper);
+  if (is_domain_invalid || is_order_invalid) {
+    const std::string_view comparator = constraint.is_strict_upper ? "<" : "<=";
     throw invalid_argument(
         "{} bounds must satisfy {} {} {} {}{} (got {}={}, {}={})",
         constraint.owner_label,
@@ -139,8 +139,8 @@ inline void require_positive_bounds(
     double upper,
     const BoundsConstraint& constraint
 ) {
-  const bool lower_invalid = !std::isfinite(lower) || !std::isfinite(upper) || lower <= 0.0;
-  detail::require_bounds_order(lower, upper, lower_invalid, "0 <", " < inf", constraint);
+  const bool is_domain_invalid = !std::isfinite(lower) || !std::isfinite(upper) || lower <= 0.0;
+  detail::require_bounds_order(lower, upper, is_domain_invalid, "0 <", " < inf", constraint);
 }
 
 inline void require_non_negative_bounds(int lower, int upper, const BoundsConstraint& constraint) {

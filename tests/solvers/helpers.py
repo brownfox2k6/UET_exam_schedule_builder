@@ -56,7 +56,7 @@ def assert_valid_schedule(problem, exams, schedule):
     rosters = [exam_students(exam) for exam in exams]
     for exam, slot in zip(exams, schedule):
         assert 0 <= slot < problem.slots.count
-        assert problem.slots.timestamps[slot] in exam.feasible_timestamps
+        assert problem.slots.timestamps[slot] in exam.eligible_timestamps
     for i in range(len(exams)):
         for j in range(i + 1, len(exams)):
             if rosters[i] & rosters[j]:
@@ -80,7 +80,7 @@ def compute_exact_penalty(problem, exams, schedule, decay_base):
 
 
 def assert_empty_assignment(assignment, status):
-    assert not assignment.found
+    assert not assignment.is_found
     assert assignment.status == status
     assert assignment.room_count == 0
     assert assignment.extra_campuses == 0
@@ -91,7 +91,7 @@ def assert_empty_assignment(assignment, status):
 
 
 def assert_allocation(assignment, schedule, exams, capacities, campuses=None, room_codes=None):
-    assert assignment.found
+    assert assignment.is_found
     codes = room_codes if room_codes is not None else [room_code(i) for i in range(len(capacities))]
     occupied = set()
     room_count = 0
@@ -104,7 +104,7 @@ def assert_allocation(assignment, schedule, exams, capacities, campuses=None, ro
             selected = assignment.rooms_for_section(section_id)
             assert selected
             assert len(selected) == len(set(selected))
-            assert {codes[room] for room in selected} <= set(section.feasible_rooms)
+            assert {codes[room] for room in selected} <= set(section.eligible_rooms)
             if campuses is not None:
                 section_campuses = {campuses[room] for room in selected}
                 assert len(section_campuses) == 1

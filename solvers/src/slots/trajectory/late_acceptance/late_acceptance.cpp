@@ -17,27 +17,27 @@ namespace {
 class LateAcceptancePolicy {
 public:
   LateAcceptancePolicy(int history_length, double initial_penalty)
-      : fitness_history_(history_length, initial_penalty) {}
+      : penalty_history_(history_length, initial_penalty) {}
 
   [[nodiscard]] auto accept(const AcceptanceStep& step) noexcept -> bool {
     current_history_index_ = next_history_index_;
-    if (++next_history_index_ == fitness_history_.size()) {
+    if (++next_history_index_ == penalty_history_.size()) {
       next_history_index_ = 0;
     }
 
-    const double threshold = fitness_history_[current_history_index_];
-    const double tolerance = improvement_tolerance(threshold);
+    const double threshold = penalty_history_[current_history_index_];
+    const double tolerance = penalty_tolerance(threshold);
     return step.delta <= 0.0 || (step.current_penalty + step.delta) <= threshold + tolerance;
   }
 
   // Updates the history slot selected by the immediately preceding `accept()` call.
   void after_sample(double current_penalty) noexcept {
-    fitness_history_[current_history_index_] =
-        std::min(fitness_history_[current_history_index_], current_penalty);
+    penalty_history_[current_history_index_] =
+        std::min(penalty_history_[current_history_index_], current_penalty);
   }
 
 private:
-  Vector<double> fitness_history_;
+  Vector<double> penalty_history_;
   int next_history_index_ = 0;
   int current_history_index_ = 0;
 };
@@ -52,7 +52,7 @@ void run(
     SearchRun& search_run
 ) {
   const SingleSampleOptions options{
-      .move_probabilities = params.move_probabilities(),
+      .move_weights = params.move_weights(),
       .num_iterations = params.num_iterations(),
   };
   run_single_sample_loop(

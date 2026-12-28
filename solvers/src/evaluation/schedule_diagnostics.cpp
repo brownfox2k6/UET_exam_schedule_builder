@@ -21,16 +21,16 @@ auto diagnose_schedule(const ProblemData& problem, ScheduleView schedule, const 
   return {
       .proximity_penalty = breakdown.proximity_penalty,
       .high_load_penalty = breakdown.high_load_penalty,
-      .student_conflicts = feasibility.student_conflicts,
-      .student_conflict_pairs = feasibility.student_conflict_pairs,
+      .weighted_student_conflicts = feasibility.weighted_student_conflicts,
+      .conflicting_exam_pairs = feasibility.conflicting_exam_pairs,
       .pool_violations = feasibility.pool_violations,
-      .infeasible_slot_assignments = feasibility.infeasible_slot_assignments,
+      .ineligible_slot_assignments = feasibility.ineligible_slot_assignments,
   };
 }
 
 auto evaluate_schedule(const ProblemData& problem, ScheduleView schedule, const Params& params)
     -> double {
-  const Matrix<SlotLoad> slot_loads = validate_schedule(problem, schedule);
+  const Matrix<SlotLoad> slot_loads = validate_and_build_slot_loads(problem, schedule);
   return SlotEvaluator(problem, params)
       .evaluate_schedule({.schedule = schedule, .slot_loads = &slot_loads});
 }

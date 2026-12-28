@@ -70,7 +70,7 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
         greedy = solvers.improve_slots(
             problem, initial_schedule, ls_params, evaluation_params, base_seed=42
         )
-        assert greedy.found
+        assert greedy.is_found
         assert greedy.schedule == local_minimum_schedule
         assert greedy.penalty == pytest.approx(16.25)
 
@@ -88,7 +88,7 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
         evaluation_params,
         base_seed=42,
     )
-    assert hill_climber.found
+    assert hill_climber.is_found
     assert hill_climber.iterations == 500
     assert hill_climber.schedule == local_minimum_schedule
     assert hill_climber.penalty == pytest.approx(16.25)
@@ -107,7 +107,7 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
         evaluation_params,
         base_seed=42,
     )
-    assert escaped.found
+    assert escaped.is_found
     assert escaped.iterations == 500
     assert escaped.schedule == [4, 1, 5, 0]
     assert escaped.penalty == pytest.approx(5.0)
@@ -130,7 +130,7 @@ def test_lahc_escapes_strict_local_minimum_while_history_length_one_gets_stuck()
         evaluation_params,
         base_seed=42,
     )
-    assert trapped_from_min.found
+    assert trapped_from_min.is_found
     assert trapped_from_min.schedule == local_minimum_schedule
     assert trapped_from_min.penalty == pytest.approx(16.25)
 
@@ -178,7 +178,7 @@ def test_lahc_history_length_one_accepts_neutral_plateau_moves():
         evaluation_params,
         base_seed=42,
     )
-    assert strict_downhill.found
+    assert strict_downhill.is_found
     assert strict_downhill.schedule == initial_schedule
     assert strict_downhill.penalty == pytest.approx(30.0)
 
@@ -195,7 +195,7 @@ def test_lahc_history_length_one_accepts_neutral_plateau_moves():
         evaluation_params,
         base_seed=42,
     )
-    assert non_increasing.found
+    assert non_increasing.is_found
     assert non_increasing.schedule == [2, 3, 0]
     assert non_increasing.penalty == pytest.approx(3.75)
     assert_valid_schedule(problem, exams, non_increasing.schedule)
@@ -212,9 +212,9 @@ def test_lahc_zero_iterations_returns_initial_schedule_without_searching():
         evaluation_params,
         base_seed=42,
     )
-    assert result.found
+    assert result.is_found
     assert result.iterations == 0
-    assert not result.stopped_early
+    assert not result.is_stopped_early
     assert result.schedule == [2, 3, 1, 0]
     assert result.penalty == pytest.approx(55.0)
     assert len(result.history) == 1
@@ -240,7 +240,7 @@ def test_late_acceptance_handles_zero_initial_penalty():
         solvers.EvaluationParams(),
         base_seed=42,
     )
-    assert result.found
+    assert result.is_found
     assert result.iterations == 50
     assert result.penalty == pytest.approx(0.0)
     assert_valid_schedule(problem, exams, result.schedule)
@@ -268,9 +268,9 @@ def test_lahc_fully_locked_problem_and_history_longer_than_iterations():
         evaluation_params,
         base_seed=42,
     )
-    assert result.found
+    assert result.is_found
     assert result.iterations == 5
-    assert not result.stopped_early
+    assert not result.is_stopped_early
     assert result.schedule == [0, 1]
     assert result.penalty == pytest.approx(
         solvers.evaluate_schedule(problem, [0, 1], evaluation_params)
@@ -296,8 +296,8 @@ def test_lahc_escapes_local_minimum_with_time_budget():
         budget=solvers.SearchBudget(time_limit=0.05),
         base_seed=42,
     )
-    assert result.found
-    assert result.stopped_early
+    assert result.is_found
+    assert result.is_stopped_early
     assert result.schedule == [4, 1, 5, 0]
     assert result.penalty == pytest.approx(5.0)
     assert_valid_schedule(problem, exams, result.schedule)
@@ -321,8 +321,8 @@ def test_lahc_escapes_local_minimum_in_callback_only_mode():
         base_seed=42,
         callback=lambda iteration, _elapsed, _penalty: iteration < 2500,
     )
-    assert result.found
-    assert result.stopped_early
+    assert result.is_found
+    assert result.is_stopped_early
     assert result.schedule == [4, 1, 5, 0]
     assert result.penalty == pytest.approx(5.0)
     assert_valid_schedule(problem, exams, result.schedule)

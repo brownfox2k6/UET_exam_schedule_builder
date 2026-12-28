@@ -74,18 +74,18 @@ auto sort_and_validate_sections(std::string_view exam_code, Vector<ExamSection>&
   return student_count;
 }
 
-void sort_and_validate_feasible_timestamps(
+void sort_and_validate_eligible_timestamps(
     std::string_view exam_code,
-    Vector<Timestamp>& feasible_timestamps
+    Vector<Timestamp>& eligible_timestamps
 ) {
-  if (feasible_timestamps.empty()) {
-    throw invalid_argument("Exam '{}': feasible_timestamps must not be empty", exam_code);
+  if (eligible_timestamps.empty()) {
+    throw invalid_argument("Exam '{}': eligible_timestamps must not be empty", exam_code);
   }
-  std::ranges::sort(feasible_timestamps);
-  if (const auto duplicate = std::ranges::adjacent_find(feasible_timestamps);
-      duplicate != feasible_timestamps.end()) {
+  std::ranges::sort(eligible_timestamps);
+  if (const auto duplicate = std::ranges::adjacent_find(eligible_timestamps);
+      duplicate != eligible_timestamps.end()) {
     throw invalid_argument(
-        "Exam '{}': feasible_timestamps must have unique values (duplicate: {})",
+        "Exam '{}': eligible_timestamps must have unique values (duplicate: {})",
         exam_code,
         *duplicate
     );
@@ -97,30 +97,30 @@ void sort_and_validate_feasible_timestamps(
 ExamSection::ExamSection(
     std::string code,
     Vector<std::string> students,
-    Vector<std::string> feasible_rooms,
-    bool single_room
+    Vector<std::string> eligible_rooms,
+    bool is_single_room
 )
     : code_(std::move(code)),
       students_(std::move(students)),
-      feasible_rooms_(std::move(feasible_rooms)),
-      single_room_(single_room) {
+      eligible_rooms_(std::move(eligible_rooms)),
+      is_single_room_(is_single_room) {
   if (code_.empty()) {
     throw invalid_argument("Section code must not be empty");
   }
   sort_and_validate_unique_strings(code_, students_, "students");
-  sort_and_validate_unique_strings(code_, feasible_rooms_, "feasible_rooms");
+  sort_and_validate_unique_strings(code_, eligible_rooms_, "eligible_rooms");
 }
 
 Exam::Exam(
     std::string code,
     int credits,
     Vector<ExamSection> sections,
-    Vector<Timestamp> feasible_timestamps
+    Vector<Timestamp> eligible_timestamps
 )
     : code_(std::move(code)),
       credits_(credits),
       sections_(std::move(sections)),
-      feasible_timestamps_(std::move(feasible_timestamps)) {
+      eligible_timestamps_(std::move(eligible_timestamps)) {
   if (code_.empty()) {
     throw invalid_argument("Exam code must not be empty");
   }
@@ -128,7 +128,7 @@ Exam::Exam(
     throw invalid_argument("Exam '{}': credits must be positive (got: {})", code_, credits_);
   }
   student_count_ = sort_and_validate_sections(code_, sections_);
-  sort_and_validate_feasible_timestamps(code_, feasible_timestamps_);
+  sort_and_validate_eligible_timestamps(code_, eligible_timestamps_);
 }
 
 }  // namespace cetp

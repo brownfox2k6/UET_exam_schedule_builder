@@ -17,22 +17,22 @@ public:
   ExamSection(
       std::string code,
       Vector<std::string> students,
-      Vector<std::string> feasible_rooms,
-      bool single_room = false
+      Vector<std::string> eligible_rooms,
+      bool is_single_room = false
   );
 
   [[nodiscard]] auto code() const noexcept -> const std::string& { return code_; }
   [[nodiscard]] auto students() const noexcept -> const Vector<std::string>& { return students_; }
-  [[nodiscard]] auto feasible_rooms() const noexcept -> const Vector<std::string>& {
-    return feasible_rooms_;
+  [[nodiscard]] auto eligible_rooms() const noexcept -> const Vector<std::string>& {
+    return eligible_rooms_;
   }
-  [[nodiscard]] auto single_room() const noexcept -> bool { return single_room_; }
+  [[nodiscard]] auto is_single_room() const noexcept -> bool { return is_single_room_; }
 
 private:
   std::string code_;
   Vector<std::string> students_;
-  Vector<std::string> feasible_rooms_;
-  bool single_room_ = false;
+  Vector<std::string> eligible_rooms_;
+  bool is_single_room_ = false;
 };  // class ExamSection
 
 /**
@@ -46,15 +46,15 @@ public:
       std::string code,
       int credits,
       Vector<ExamSection> sections,
-      Vector<Timestamp> feasible_timestamps
+      Vector<Timestamp> eligible_timestamps
   );
 
   [[nodiscard]] auto code() const noexcept -> const std::string& { return code_; }
   [[nodiscard]] auto credits() const noexcept -> int { return credits_; }
   [[nodiscard]] auto student_count() const noexcept -> int { return student_count_; }
   [[nodiscard]] auto sections() const noexcept -> const Vector<ExamSection>& { return sections_; }
-  [[nodiscard]] auto feasible_timestamps() const noexcept -> const Vector<Timestamp>& {
-    return feasible_timestamps_;
+  [[nodiscard]] auto eligible_timestamps() const noexcept -> const Vector<Timestamp>& {
+    return eligible_timestamps_;
   }
 
 private:
@@ -65,7 +65,7 @@ private:
 
   // --- Core Operational Constraints ---
   Vector<ExamSection> sections_;
-  Vector<Timestamp> feasible_timestamps_;
+  Vector<Timestamp> eligible_timestamps_;
 };  // class Exam
 
 }  // namespace cetp

@@ -7,7 +7,7 @@
 #include "domain/problem_data.hpp"
 #include "domain/types.hpp"
 #include "slots/core/slot_state.hpp"
-#include "slots/trajectory/common/move_probabilities.hpp"
+#include "slots/trajectory/common/move_weights.hpp"
 #include "utils/random.hpp"
 
 namespace cetp::slots {
@@ -24,9 +24,9 @@ NeighborhoodSampler::NeighborhoodSampler(const ProblemData& problem)
 
 auto NeighborhoodSampler::sample_single_move(const SlotState& state, std::mt19937& random_engine)
     -> std::optional<NeighborhoodMove> {
-  const int num_exams = state.problem().exams.count();
-  assert(num_exams > 0);
-  const ExamId exam = random_int(random_engine, 0, num_exams);
+  const int exam_count = state.problem().exams.count();
+  assert(exam_count > 0);
+  const ExamId exam = random_int(random_engine, 0, exam_count);
   if (state.conflict_free_count(exam) <= 1) {
     return std::nullopt;
   }
@@ -46,15 +46,15 @@ auto NeighborhoodSampler::sample_single_move(const SlotState& state, std::mt1993
 
 auto NeighborhoodSampler::sample_swap_move(const SlotState& state, std::mt19937& random_engine)
     -> std::optional<NeighborhoodMove> {
-  const int num_exams = state.problem().exams.count();
-  if (num_exams <= 1) {
+  const int exam_count = state.problem().exams.count();
+  if (exam_count <= 1) {
     return std::nullopt;
   }
-  const ExamId exam_1 = random_int(random_engine, 0, num_exams);
+  const ExamId exam_1 = random_int(random_engine, 0, exam_count);
   const SlotId slot_1 = state.assigned_slot(exam_1);
   ExamId exam_2 = INVALID_EXAM;
   for (int attempt = 0; attempt < MAX_SWAP_PARTNER_ATTEMPTS; ++attempt) {
-    ExamId candidate = random_int(random_engine, 0, num_exams - 1);
+    ExamId candidate = random_int(random_engine, 0, exam_count - 1);
     if (candidate >= exam_1) {
       ++candidate;
     }
@@ -85,10 +85,10 @@ auto NeighborhoodSampler::sample_kempe_move(const SlotState& state, std::mt19937
     return std::nullopt;
   }
   const ExamId seed_exam = random_int(random_engine, 0, problem.exams.count());
-  if (problem.exams.feasible_slots[seed_exam].size() <= 1) {
+  if (problem.exams.eligible_slots[seed_exam].size() <= 1) {
     return std::nullopt;
   }
-  const SlotId target_slot = state.sample_other_feasible_slot(seed_exam, random_engine);
+  const SlotId target_slot = state.sample_other_eligible_slot(seed_exam, random_engine);
   return state.evaluate_kempe_chain(seed_exam, target_slot, move_scratch_, transitions_)
       .transform([this](double delta) -> NeighborhoodMove {
         return {.transitions = transitions_, .delta = delta};
@@ -97,16 +97,15 @@ auto NeighborhoodSampler::sample_kempe_move(const SlotState& state, std::mt19937
 
 auto NeighborhoodSampler::sample(
     const SlotState& state,
-    const MoveProbabilities& probabilities,
+    const MoveWeights& weights,
     std::mt19937& random_engine
 ) -> std::optional<NeighborhoodMove> {
   const double draw = random_double(random_engine, 0.0, 1.0);
-  if (draw < probabilities.weight_1_move
-      || (probabilities.weight_kempe == 0.0 && probabilities.weight_2_swap == 0.0)) {
+  if (draw < weights.weight_1_move
+      || (weights.weight_kempe == 0.0 && weights.weight_2_swap == 0.0)) {
     return sample_single_move(state, random_engine);
   }
-  if (draw < probabilities.weight_1_move + probabilities.weight_kempe
-      || probabilities.weight_2_swap == 0.0) {
+  if (draw < weights.weight_1_move + weights.weight_kempe || weights.weight_2_swap == 0.0) {
     return sample_kempe_move(state, random_engine);
   }
   return sample_swap_move(state, random_engine);

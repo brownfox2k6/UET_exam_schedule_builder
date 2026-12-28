@@ -12,23 +12,23 @@ inline constexpr PoolId FIRST_RESTRICTED_POOL = 1;
 
 /** Aggregate minimum-seat and minimum-room demand or usage for one slot and room pool. */
 struct SlotLoad {
-  int students = 0;
+  int min_seats = 0;
   int min_rooms = 0;
 
   constexpr auto operator+=(SlotLoad other) noexcept -> SlotLoad& {
-    students += other.students;
+    min_seats += other.min_seats;
     min_rooms += other.min_rooms;
     return *this;
   }
 
   constexpr auto operator-=(SlotLoad other) noexcept -> SlotLoad& {
-    students -= other.students;
+    min_seats -= other.min_seats;
     min_rooms -= other.min_rooms;
     return *this;
   }
 
   [[nodiscard]] friend constexpr auto operator-(SlotLoad load) noexcept -> SlotLoad {
-    return {.students = -load.students, .min_rooms = -load.min_rooms};
+    return {.min_seats = -load.min_seats, .min_rooms = -load.min_rooms};
   }
 
   [[nodiscard]] friend constexpr auto operator+(SlotLoad left, SlotLoad right) noexcept
@@ -52,7 +52,7 @@ struct CapacityLimit {
   int rooms = 0;
 
   [[nodiscard]] constexpr auto accepts(SlotLoad load) const noexcept -> bool {
-    return int64_t(load.students) <= seats && load.min_rooms <= rooms;
+    return int64_t(load.min_seats) <= seats && load.min_rooms <= rooms;
   }
 };
 

@@ -56,7 +56,7 @@ private:
 
   Vector<uint8_t> in_chain_;
   Vector<ExamId> exams_;
-  Vector<SlotId> destination_slots_;
+  Vector<SlotId> new_slots_;
   Vector<int> pool_delta_index_;
   Vector<PoolLoadDelta> touched_pool_deltas_;
 };
@@ -91,28 +91,28 @@ public:
   [[nodiscard]] auto penalty() const noexcept -> double { return penalty_; }
 
   /**
-   * Evaluates the exact Stage-1 penalty breakdown via zero-allocation `SlotScheduleView`, updates
-   * internal penalty state, resets `mutation_count_` to 0, and returns the exact breakdown.
+   * Evaluates the exact Stage-1 penalty breakdown via zero-allocation `SlotScheduleStateView`,
+   * updates internal penalty state, resets `mutation_count_` to 0, and returns the exact breakdown.
    */
   auto recompute_exact_penalty_breakdown() noexcept -> evaluation::PenaltyBreakdown;
 
   /**
-   * Evaluates the exact Stage-1 penalty via zero-allocation `SlotScheduleView`, updates internal
-   * penalty state, resets `mutation_count_` to 0, and returns the exact total penalty.
+   * Evaluates the exact Stage-1 penalty via zero-allocation `SlotScheduleStateView`, updates
+   * internal penalty state, resets `mutation_count_` to 0, and returns the exact total penalty.
    */
   auto recompute_exact_penalty() noexcept -> double;
 
   [[nodiscard]] auto conflict_free_slots(ExamId exam) const noexcept -> Span<const SlotId> {
-    return available_slots_by_exam_[exam];
+    return conflict_free_slots_[exam];
   }
   [[nodiscard]] auto conflict_free_count(ExamId exam) const noexcept -> int {
-    return available_slots_by_exam_.get_available_count(exam);
+    return conflict_free_slots_.available_count(exam);
   }
   [[nodiscard]] auto is_conflict_free(ExamId exam, SlotId slot) const noexcept -> bool {
-    return available_slots_by_exam_.is_available(exam, slot);
+    return conflict_free_slots_.is_available(exam, slot);
   }
   [[nodiscard]] auto is_slot_tight(SlotId slot) const noexcept -> bool {
-    return slot_tight_pools_[slot] > 0;
+    return slot_tight_pool_counts_[slot] > 0;
   }
   [[nodiscard]] auto slot_load(SlotId slot, PoolId pool) const noexcept -> SlotLoad {
     return slot_loads_[slot, pool];
@@ -126,15 +126,15 @@ public:
   ) const noexcept -> SlotId {
     const SlotId current_slot = assigned_slots_[exam];
     assert(current_slot != UNASSIGNED_SLOT);
-    return available_slots_by_exam_.sample_available_excluding(exam, current_slot, random_engine);
+    return conflict_free_slots_.sample_available_excluding(exam, current_slot, random_engine);
   }
-  [[nodiscard]] auto sample_other_feasible_slot(
+  [[nodiscard]] auto sample_other_eligible_slot(
       ExamId exam,
       std::mt19937& random_engine
   ) const noexcept -> SlotId {
     const SlotId current_slot = assigned_slots_[exam];
     assert(current_slot != UNASSIGNED_SLOT);
-    return available_slots_by_exam_.sample_initial_excluding(exam, current_slot, random_engine);
+    return conflict_free_slots_.sample_initial_excluding(exam, current_slot, random_engine);
   }
 
   /** Total Stage-1 penalty change of assigning or moving `exam` to `new_slot`. */
@@ -173,7 +173,7 @@ public:
   void apply(const NeighborhoodMove& move) noexcept;
 
 private:
-  [[nodiscard]] auto fits_load_delta(SlotId slot, PoolId pool, SlotLoad delta) const noexcept
+  [[nodiscard]] auto can_fit_load_delta(SlotId slot, PoolId pool, SlotLoad delta) const noexcept
       -> bool {
     return problem_->room_pools.limits[pool].accepts(slot_loads_[slot, pool] + delta);
   }
@@ -186,7 +186,7 @@ private:
       MoveScratch& scratch
   ) const -> bool;
 
-  [[nodiscard]] auto schedule_view() const noexcept -> evaluation::SlotScheduleView {
+  [[nodiscard]] auto schedule_view() const noexcept -> evaluation::SlotScheduleStateView {
     return {.schedule = assigned_slots_, .slot_loads = &slot_loads_};
   }
 
@@ -205,13 +205,13 @@ private:
   const ProblemData* problem_ = nullptr;
   const evaluation::SlotEvaluator* evaluator_ = nullptr;
 
-  Matrix<int> conflicting_exams_count_;
+  Matrix<int> conflicting_exam_counts_;
   Schedule assigned_slots_;
-  AvailableSet available_slots_by_exam_;
+  AvailableSet conflict_free_slots_;
   Matrix<SlotLoad> slot_loads_;
   Vector<SlotLoad> pool_max_demands_;
-  Vector<int> slot_tight_pools_;
-  int base_tight_pools_ = 0;
+  Vector<int> slot_tight_pool_counts_;
+  int base_tight_pool_count_ = 0;
 
   static constexpr int RECOMPUTE_PENALTY_INTERVAL = 4096;
 

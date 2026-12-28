@@ -9,14 +9,14 @@
 
 #include "slots/core/search_run.hpp"
 #include "slots/core/slot_state.hpp"
-#include "slots/trajectory/common/move_probabilities.hpp"
+#include "slots/trajectory/common/move_weights.hpp"
 #include "slots/trajectory/common/neighborhood.hpp"
 
 namespace cetp::slots {
 
 /** Common configuration for single-sample acceptance trajectory improvers (SA, GD, LAHC). */
 struct SingleSampleOptions {
-  MoveProbabilities move_probabilities;
+  MoveWeights move_weights;
   std::optional<int> num_iterations;
 };
 
@@ -59,18 +59,18 @@ template <SingleSamplePolicy Policy>
     NeighborhoodSampler& sampler,
     const SingleSampleOptions& options,
     std::mt19937& random_engine,
-    SearchRun& run,
+    SearchRun& search_run,
     Policy& policy
 ) -> bool {
   const std::optional<NeighborhoodMove> move =
-      sampler.sample(state, options.move_probabilities, random_engine);
+      sampler.sample(state, options.move_weights, random_engine);
   if (!move.has_value()) {
     return false;
   }
   const AcceptanceStep step{
       .current_penalty = state.penalty(),
       .delta = move->delta,
-      .budget_progress = run.budget_progress(options.num_iterations),
+      .budget_progress = search_run.budget_progress(options.num_iterations),
   };
   bool accepted = false;
   if constexpr (requires { policy.accept(step, random_engine); }) {
@@ -81,7 +81,7 @@ template <SingleSamplePolicy Policy>
   bool improved = false;
   if (accepted) {
     state.apply(*move);
-    improved = run.record_candidate(state);
+    improved = search_run.try_update_incumbent(state);
   }
   if constexpr (requires { policy.after_sample(state.penalty()); }) {
     policy.after_sample(state.penalty());
@@ -105,30 +105,30 @@ void run_single_sample_loop(
     SlotState& state,
     NeighborhoodSampler& sampler,
     std::mt19937& random_engine,
-    SearchRun& run,
+    SearchRun& search_run,
     const SingleSampleOptions& options,
     PolicyFactory&& make_policy
 ) {
   const int64_t max_iterations = resolve_optional_limit(options.num_iterations);
-  if (max_iterations == 0 || run.check_budget(true)) {
+  if (max_iterations == 0 || search_run.is_budget_expired(true)) {
     return;
   }
 
-  const bool has_horizon = options.num_iterations.has_value() || run.has_time_limit();
+  const bool has_horizon = options.num_iterations.has_value() || search_run.has_time_limit();
   auto policy = std::forward<PolicyFactory>(make_policy)(
       SingleSampleInitialState{.initial_penalty = state.penalty(), .has_horizon = has_horizon}
   );
 
   for (int64_t iteration = 0; iteration < max_iterations; ++iteration) {
-    if (iteration > 0 && run.check_budget()) {
+    if (iteration > 0 && search_run.is_budget_expired()) {
       break;
     }
     const bool improved =
-        detail::try_single_sample_move(state, sampler, options, random_engine, run, policy);
+        detail::try_single_sample_move(state, sampler, options, random_engine, search_run, policy);
     if constexpr (requires { policy.after_iteration(); }) {
       policy.after_iteration();
     }
-    if (!run.step_iteration(improved)) {
+    if (!search_run.step_iteration(improved)) {
       break;
     }
   }

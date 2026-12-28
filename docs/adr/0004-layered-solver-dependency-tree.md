@@ -31,7 +31,7 @@ Three hard structural rules apply:
 ## Rationale
 
 - Keeping room-pool value types (`SlotLoad`, `CapacityLimit`, `PoolDemand`, `PoolLoadDelta`) in `domain/room_pool.hpp` keeps `domain/problem_data.hpp` focused on `ProblemData` and prevents hard Stage-1 feasibility checks (`SlotState`, `MoveScratch`) from pulling Room Pool delta types out of the soft objective module (`evaluation/`).
-- Isolating `single_sample_loop.hpp`, `iteration_trajectory_params.hpp`, `move_probabilities.hpp`, and `neighborhood.{hpp,cpp}` in `slots/trajectory/common/` breaks the directory cycle inside `slots/trajectory/` and keeps `slots/core/` free of trajectory-only machinery.
+- Isolating `single_sample_loop.hpp`, `iteration_trajectory_params.hpp`, `move_weights.hpp`, and `neighborhood.{hpp,cpp}` in `slots/trajectory/common/` breaks the directory cycle inside `slots/trajectory/` and keeps `slots/core/` free of trajectory-only machinery.
 - Elevating `slots/aco/` to Tier 5 reflects its role as a hybrid memetic orchestrator above both constructive search and trajectory improvement, eliminating horizontal coupling from `slots/constructive/` to `slots/trajectory/`.
 - Splitting `bindings/` into per-tier translation units respects `solvers/.clangd` (`MissingIncludes: Strict`, `UnusedIncludes: Strict`) without umbrella-header pragma hacks and reduces incremental rebuild cost.
 

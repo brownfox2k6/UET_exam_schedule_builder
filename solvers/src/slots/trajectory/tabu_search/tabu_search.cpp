@@ -44,21 +44,25 @@ public:
     return {.transitions = transitions_, .delta = delta_};
   }
 
-  void replace(const NeighborhoodMove& candidate) {
-    selector_.reset_to(candidate.delta);
-    assign(candidate);
+  void replace(const NeighborhoodMove& move_proposal) {
+    selector_.reset_to(move_proposal.delta);
+    assign(move_proposal);
   }
 
-  void consider(const NeighborhoodMove& candidate, double tolerance, std::mt19937& random_engine) {
-    if (selector_.consider(candidate.delta, tolerance, random_engine)) {
-      assign(candidate);
+  void consider(
+      const NeighborhoodMove& move_proposal,
+      double tolerance,
+      std::mt19937& random_engine
+  ) {
+    if (selector_.consider(move_proposal.delta, tolerance, random_engine)) {
+      assign(move_proposal);
     }
   }
 
 private:
-  void assign(const NeighborhoodMove& candidate) {
-    delta_ = candidate.delta;
-    transitions_.assign_range(candidate.transitions);
+  void assign(const NeighborhoodMove& move_proposal) {
+    delta_ = move_proposal.delta;
+    transitions_.assign_range(move_proposal.transitions);
   }
 
   ReservoirMinSelector selector_;
@@ -80,18 +84,18 @@ public:
   [[nodiscard]] auto move() const noexcept -> NeighborhoodMove { return candidate_.move(); }
 
   void consider(
-      const NeighborhoodMove& candidate,
+      const NeighborhoodMove& move_proposal,
       int64_t expiry,
       double tolerance,
       std::mt19937& random_engine
   ) {
     if (!candidate_.has_value() || expiry < expiry_) {
       expiry_ = expiry;
-      candidate_.replace(candidate);
+      candidate_.replace(move_proposal);
       return;
     }
     if (expiry == expiry_) {
-      candidate_.consider(candidate, tolerance, random_engine);
+      candidate_.consider(move_proposal, tolerance, random_engine);
     }
   }
 
@@ -107,13 +111,13 @@ public:
       NeighborhoodSampler& sampler,
       const Params& params,
       std::mt19937& random_engine,
-      SearchRun& run
+      SearchRun& search_run
   )
       : state_(&state),
         sampler_(&sampler),
         params_(&params),
         random_engine_(&random_engine),
-        run_(&run),
+        search_run_(&search_run),
         tabu_until_(state.problem().exams.count(), state.problem().slots.count(), 0),
         best_admissible_(state.problem().exams.count()),
         best_fallback_(state.problem().exams.count()) {}
@@ -121,15 +125,15 @@ public:
   void run() {
     const int64_t max_iterations = resolve_optional_limit(params_->num_iterations());
     for (int64_t iteration = 1; iteration <= max_iterations; ++iteration) {
-      if (run_->check_budget()) {
+      if (search_run_->is_budget_expired()) {
         break;
       }
       select_best_candidate(iteration);
-      if (run_->stopped_early()) {
+      if (search_run_->is_stopped_early()) {
         break;
       }
       const bool improved = commit_selection(iteration);
-      if (!run_->step_iteration(improved)) {
+      if (!search_run_->step_iteration(improved)) {
         break;
       }
     }
@@ -146,44 +150,43 @@ private:
 
   [[nodiscard]] auto meets_aspiration(
       const NeighborhoodMove& move,
-      double best_penalty
+      double incumbent_penalty
   ) const noexcept -> bool {
-    return (state_->penalty() + move.delta) < (best_penalty - improvement_tolerance(best_penalty));
+    return (state_->penalty() + move.delta)
+           < (incumbent_penalty - penalty_tolerance(incumbent_penalty));
   }
 
-  void evaluate_candidate(
-      const NeighborhoodMove& candidate,
-      int64_t iteration,
-      double best_penalty
-  ) {
-    const int64_t expiry = move_tabu_expiry(candidate);
-    const double tolerance = improvement_tolerance(state_->penalty());
-    if (expiry < iteration || meets_aspiration(candidate, best_penalty)) {
-      best_admissible_.consider(candidate, tolerance, *random_engine_);
+  void evaluate_move(const NeighborhoodMove& move, int64_t iteration, double incumbent_penalty) {
+    const int64_t expiry = move_tabu_expiry(move);
+    const double tolerance = penalty_tolerance(state_->penalty());
+    if (expiry < iteration || meets_aspiration(move, incumbent_penalty)) {
+      best_admissible_.consider(move, tolerance, *random_engine_);
       return;
     }
     if (best_admissible_.has_value()) {
       return;
     }
-    best_fallback_.consider(candidate, expiry, tolerance, *random_engine_);
+    best_fallback_.consider(move, expiry, tolerance, *random_engine_);
   }
 
   void select_best_candidate(int64_t iteration) {
     best_admissible_.reset();
     best_fallback_.reset();
-    const double best_penalty = run_->best_penalty();
+    const double incumbent_penalty = search_run_->incumbent_penalty();
     const int target_candidates = params_->candidate_list_size();
     const int max_attempts = saturating_multiply(target_candidates, MAX_SAMPLE_ATTEMPT_MULTIPLIER);
-    int feasible_found = 0;
-    for (int attempt = 0; attempt < max_attempts && feasible_found < target_candidates; ++attempt) {
-      if (attempt > 0 && (attempt & CANDIDATE_BUDGET_CHECK_MASK) == 0 && run_->check_budget(true)) {
+    int candidates_found = 0;
+    for (int attempt = 0; attempt < max_attempts && candidates_found < target_candidates;
+         ++attempt) {
+      if (attempt > 0 && (attempt & CANDIDATE_BUDGET_CHECK_MASK) == 0
+          && search_run_->is_budget_expired(true)) {
         return;
       }
-      const std::optional<NeighborhoodMove> candidate =
-          sampler_->sample(*state_, params_->move_probabilities(), *random_engine_);
-      if (candidate.has_value()) {
-        ++feasible_found;
-        evaluate_candidate(*candidate, iteration, best_penalty);
+      const std::optional<NeighborhoodMove> move =
+          sampler_->sample(*state_, params_->move_weights(), *random_engine_);
+      if (move.has_value()) {
+        ++candidates_found;
+        evaluate_move(*move, iteration, incumbent_penalty);
       }
     }
   }
@@ -202,14 +205,14 @@ private:
       slot_expiry = std::max(slot_expiry, tabu_expiry);
     }
     state_->apply(chosen);
-    return run_->record_candidate(*state_);
+    return search_run_->try_update_incumbent(*state_);
   }
 
   SlotState* state_ = nullptr;
   NeighborhoodSampler* sampler_ = nullptr;
   const Params* params_ = nullptr;
   std::mt19937* random_engine_ = nullptr;
-  SearchRun* run_ = nullptr;
+  SearchRun* search_run_ = nullptr;
 
   Matrix<int64_t> tabu_until_;
   StoredCandidate best_admissible_;

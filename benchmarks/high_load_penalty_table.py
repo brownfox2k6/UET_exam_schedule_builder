@@ -85,7 +85,7 @@ def _summarize_high_load_bucket(
     for record in bucket_records:
         stage_1 = record.stage_1
         total_value = finite_float(stage_1.get("penalty"))
-        if bool(stage_1.get("found")) and total_value is not None:
+        if bool(stage_1.get("is_found")) and total_value is not None:
             total_penalties.append(total_value)
             proximity_value = finite_float(stage_1.get("proximity_penalty"))
             high_load_value = finite_float(stage_1.get("high_load_penalty"))
@@ -100,7 +100,7 @@ def _summarize_high_load_bucket(
 
         if record.stage_2 is not None or bool(record.budget.get("run_stage_2", False)):
             stage_2_enabled = True
-        if record.stage_2 is not None and bool(record.stage_2.get("found")):
+        if record.stage_2 is not None and bool(record.stage_2.get("is_found")):
             stage_2_feasible_runs += 1
 
     total_mean, total_standard_deviation = mean_and_standard_deviation(total_penalties)
@@ -203,7 +203,7 @@ def build_high_load_penalty_sensitivity_table(
             continue
         baseline_values: list[float] = []
         for record in bucket:
-            if not bool(record.stage_1.get("found")):
+            if not bool(record.stage_1.get("is_found")):
                 continue
             proximity_value = finite_float(record.stage_1.get("proximity_penalty"))
             if proximity_value is None:

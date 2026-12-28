@@ -30,7 +30,7 @@ namespace cetp::bindings {
 
 namespace nb = nanobind;
 
-[[nodiscard]] inline auto format_double(double value, bool json_safe) -> nb::object {
+[[nodiscard]] inline auto to_python_double(double value, bool json_safe) -> nb::object {
   if (json_safe && !std::isfinite(value)) {
     return nb::none();
   }

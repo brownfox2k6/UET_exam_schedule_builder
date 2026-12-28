@@ -26,7 +26,7 @@ from .cetp_solvers import (
     assign_rooms,
     construct_slots,
     improve_slots,
-    validate_stopping_condition,
+    validate_stopping,
 )
 
 DEFAULT_BASE_SEED = 42
@@ -97,15 +97,15 @@ class TimetableResult:
 
 
 def _mark_stopped_early(result: SlotResult) -> SlotResult:
-    """Return a SlotResult preserving Stage-1a output with stopped_early=True."""
-    if result.stopped_early:
+    """Return a SlotResult preserving Stage-1a output with is_stopped_early=True."""
+    if result.is_stopped_early:
         return result
     return SlotResult(
         schedule=result.schedule,
         penalty=result.penalty,
         elapsed_seconds=result.elapsed_seconds,
         iterations=result.iterations,
-        stopped_early=True,
+        is_stopped_early=True,
         history=result.history,
         proximity_penalty=result.proximity_penalty,
         high_load_penalty=result.high_load_penalty,
@@ -133,7 +133,7 @@ def _merge_slot_results(primary: SlotResult, improved: SlotResult) -> SlotResult
         penalty=improved.penalty,
         elapsed_seconds=base_elapsed + improved.elapsed_seconds,
         iterations=primary.iterations + improved.iterations,
-        stopped_early=primary.stopped_early or improved.stopped_early,
+        is_stopped_early=primary.is_stopped_early or improved.is_stopped_early,
         history=merged_history,
         proximity_penalty=improved.proximity_penalty,
         high_load_penalty=improved.high_load_penalty,
@@ -194,12 +194,12 @@ class TimetablePlan:
         return copy.copy(self._stage_1a_budget)
 
     def _validate_stopping(self, has_callback: bool) -> None:
-        validate_stopping_condition(self._constructor, self._stage_1a_budget, has_callback)
+        validate_stopping(self._constructor, self._stage_1a_budget, has_callback)
         if self._improver is not None:
             stage_1b_budget = (
                 self._improver_budget if self._improver_budget is not None else self._budget
             )
-            validate_stopping_condition(self._improver, stage_1b_budget, has_callback)
+            validate_stopping(self._improver, stage_1b_budget, has_callback)
 
     def run_slots(
         self,
@@ -222,12 +222,12 @@ class TimetablePlan:
             if user_callback is None:
                 return None
 
-            def forward(iteration: int, elapsed_seconds: float, best_penalty: float) -> bool:
+            def forward(iteration: int, elapsed_seconds: float, incumbent_penalty: float) -> bool:
                 nonlocal cancelled
                 keep_going = user_callback(
                     iteration_offset + iteration,
                     time_offset + elapsed_seconds,
-                    best_penalty,
+                    incumbent_penalty,
                 )
                 if keep_going is not None and not keep_going:
                     cancelled = True
@@ -246,7 +246,7 @@ class TimetablePlan:
             callback=stage_1a_callback,
         )
 
-        if slot_result.found and self._improver is not None and not cancelled:
+        if slot_result.is_found and self._improver is not None and not cancelled:
             if self._improver_budget is not None:
                 stage_improver_budget = self._improver_budget
             elif self._budget.time_limit is not None:
@@ -284,7 +284,7 @@ class TimetablePlan:
         slot_result = self.run_slots(problem, base_seed=base_seed, callback=callback)
         rooms = (
             assign_rooms(problem, slot_result.schedule, self._room_params, base_seed=base_seed)
-            if slot_result.found and self._room_params is not None
+            if slot_result.is_found and self._room_params is not None
             else None
         )
         return TimetableResult(slots=slot_result, rooms=rooms)

@@ -101,7 +101,7 @@ private:
       .owner_label = "ACO",
       .lower_name = "tau_min",
       .upper_name = "tau_max",
-      .strict_upper = true,
+      .is_strict_upper = true,
   };
 
   std::optional<int> num_iterations_ = 100;  // Number of iterations (nullopt = budget-only)

@@ -96,7 +96,7 @@ auto improve_slots(
     const SlotProgressCallback& callback
 ) -> SlotResult {
   validate_stopping(params, budget, bool(callback));
-  validate_schedule(problem, schedule);
+  validate_and_build_slot_loads(problem, schedule);
 
   const evaluation::SlotEvaluator evaluator(problem, evaluation_params);
   SlotState state(evaluator);
@@ -126,7 +126,7 @@ auto TrajectoryIntensifier::intensify(
       no_callback,
       [&state](SearchRun& search_run) -> bool {
         search_run.restore_incumbent(state);
-        return search_run.stopped_early();
+        return search_run.is_stopped_early();
       }
   );
 }

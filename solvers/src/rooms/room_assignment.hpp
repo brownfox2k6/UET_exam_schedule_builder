@@ -29,20 +29,20 @@ struct RoomAssignment {
   double elapsed_seconds = 0.0;
   int non_empty_slot_count = 0;
   int optimal_slot_count = 0;
-  int feasible_slot_count = 0;
+  int suboptimal_slot_count = 0;
   double max_slot_elapsed_seconds = 0.0;
   double total_objective_gap = 0.0;
   double max_slot_relative_gap = 0.0;
 
-  [[nodiscard]] auto found() const noexcept -> bool { return is_found(status); }
+  [[nodiscard]] auto is_found() const noexcept -> bool { return rooms::is_found(status); }
 
   [[nodiscard]] auto room_count() const noexcept -> int { return rooms_by_section.num_elements(); }
 
-  [[nodiscard]] auto rooms_for_section(SectionId section) const -> Span<const RoomId> {
-    if (section < 0 || section >= rooms_by_section.num_rows()) {
+  [[nodiscard]] auto rooms_for_section(SectionId section_id) const -> Span<const RoomId> {
+    if (section_id < 0 || section_id >= rooms_by_section.num_rows()) {
       throw std::out_of_range("Section index out of range");
     }
-    return rooms_by_section[section];
+    return rooms_by_section[section_id];
   }
 
   friend auto operator==(const RoomAssignment&, const RoomAssignment&) -> bool = default;

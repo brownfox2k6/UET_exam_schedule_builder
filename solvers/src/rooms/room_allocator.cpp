@@ -61,7 +61,7 @@ struct SlotSolveMetrics {
 };
 
 struct SlotSolution {
-  bool solved = false;
+  bool attempted = false;
   RoomAssignmentStatus status = RoomAssignmentStatus::OPTIMAL;
   SlotSolveMetrics metrics{};
   int64_t extra_campuses = 0;
@@ -118,7 +118,7 @@ public:
     SlotSolveMetrics metrics{.elapsed_seconds = std::max(0.0, response.wall_time())};
     if (!is_found(status)) {
       return {
-          .solved = true,
+          .attempted = true,
           .status = status,
           .metrics = metrics,
       };
@@ -147,7 +147,7 @@ private:
     const int section_count = int(exam_sections.size());
     const bool multi_section = section_count > 1;
     if (multi_section) {
-      exam_campus_indicators_.clear();
+      section_campus_indicators_.clear();
     }
     for (SectionId section : exam_sections) {
       add_section_constraints(section, multi_section);
@@ -165,7 +165,7 @@ private:
     sat::LinearExpr section_rooms;
 
     // Create one 0/1 decision variable per eligible room: `choice == 1` iff this section uses it.
-    for (RoomId room : problem_->sections.feasible_rooms[section]) {
+    for (RoomId room : problem_->sections.eligible_rooms[section]) {
       const sat::BoolVar choice = model_.NewBoolVar();
       room_choices_.push_back(choice);
       room_uses_.push_back({.room = room, .choice = choice});
@@ -173,7 +173,7 @@ private:
       const int seats = problem_->rooms.capacities[room];
       section_capacity += seats * choice;
       section_rooms += choice;
-      total_capacity_ += seats * choice;
+      opened_capacity_ += seats * choice;
       room_count_ += choice;
 
       // Lazily create one 0/1 variable per campus reachable by this section.
@@ -185,7 +185,7 @@ private:
         const sat::BoolVar campus_variable = model_.NewBoolVar();
         section_campus_variables_.push_back(campus_variable);
         if (track_exam_campuses) {
-          exam_campus_indicators_.push_back({.campus = campus, .indicator = campus_variable});
+          section_campus_indicators_.push_back({.campus = campus, .indicator = campus_variable});
         }
       }
       model_.AddImplication(choice, section_campus_variables_[campus_index]);
@@ -194,7 +194,7 @@ private:
     // Hard section constraints:
     // - AddExactlyOne: sum(campus flags) == 1, keeping all rooms of this section on one campus.
     // - Single-room (e.g. oral) sections occupy exactly 1 room regardless of student count.
-    //   `total_capacity_` still includes their chosen room so CP-SAT prefers smaller rooms for
+    //   `opened_capacity_` still includes their chosen room so CP-SAT prefers smaller rooms for
     //   single-room sections; reported `unused_capacity` excludes them to match room diagnostics.
     // - Seated sections enforce `section_rooms >= min_rooms` and `section_capacity >= students`.
     model_.AddExactlyOne(section_campus_variables_.std_vector());
@@ -207,20 +207,20 @@ private:
   }
 
   // Penalizes distinct campuses spanned by a multi-section exam.
-  // For each campus shared by 2+ sections, creates `exam_campus` with
-  // `indicator => exam_campus` (no reverse implication is needed because minimizing
-  // `used_campuses_` drives unused flags to 0). Since each exam uses >= 1 campus, minimizing
-  // `used_campuses_` equals minimizing `extra_campuses` (= distinct_campuses - 1 per exam).
+  // For each campus shared by 2+ sections, creates `exam_campus_indicator` with
+  // `indicator => exam_campus_indicator` (no reverse implication is needed because minimizing
+  // `exam_campus_spans_` drives unused flags to 0). Since each exam uses >= 1 campus, minimizing
+  // `exam_campus_spans_` equals minimizing `extra_campuses` (= distinct_campuses - 1 per exam).
   void add_exam_campus_penalty(int section_count) {
-    assert(!exam_campus_indicators_.empty());
-    std::ranges::stable_sort(exam_campus_indicators_, {}, &CampusIndicator::campus);
-    if (exam_campus_indicators_.front().campus == exam_campus_indicators_.back().campus) {
+    assert(!section_campus_indicators_.empty());
+    std::ranges::stable_sort(section_campus_indicators_, {}, &CampusIndicator::campus);
+    if (section_campus_indicators_.front().campus == section_campus_indicators_.back().campus) {
       return;
     }
 
     int eligible_campuses = 0;
     for (const auto campus_indicators :
-         exam_campus_indicators_
+         section_campus_indicators_
              | std::views::chunk_by(
                  [](const CampusIndicator& left, const CampusIndicator& right) -> bool {
                    return left.campus == right.campus;
@@ -228,13 +228,13 @@ private:
              )) {
       if (campus_indicators.size() == 1) {
         // Only one section can use this campus, so its section flag directly serves as exam flag.
-        used_campuses_ += campus_indicators.front().indicator;
+        exam_campus_spans_ += campus_indicators.front().indicator;
       } else {
-        const sat::BoolVar exam_campus = model_.NewBoolVar();
+        const sat::BoolVar exam_campus_indicator = model_.NewBoolVar();
         for (const CampusIndicator& entry : campus_indicators) {
-          model_.AddImplication(entry.indicator, exam_campus);
+          model_.AddImplication(entry.indicator, exam_campus_indicator);
         }
-        used_campuses_ += exam_campus;
+        exam_campus_spans_ += exam_campus_indicator;
       }
       ++eligible_campuses;
     }
@@ -268,11 +268,13 @@ private:
   // - `campus_weight = max_slot_capacity + 1`: saving 1 campus split beats any seat-waste delta.
   // - `room_weight = campus_weight * (max_extra_campuses_ + 1)`: saving 1 room beats the worst
   //   combined penalty of campus splits and seat capacity.
-  // Minimizing `total_capacity_` is equivalent to minimizing `unused_capacity` (demand is fixed).
+  // Minimizing `opened_capacity_` is equivalent to minimizing `unused_capacity` (demand is fixed).
   void set_weighted_objective(int64_t max_slot_capacity) {
     const int64_t campus_weight = max_slot_capacity + 1;
     const int64_t room_weight = campus_weight * (max_extra_campuses_ + 1);
-    model_.Minimize(room_count_ * room_weight + used_campuses_ * campus_weight + total_capacity_);
+    model_.Minimize(
+        room_count_ * room_weight + exam_campus_spans_ * campus_weight + opened_capacity_
+    );
   }
 
   // Appends chosen rooms for `section` to `solution`, updates `unused_capacity`, and returns the
@@ -285,17 +287,17 @@ private:
       Vector<ExamId>& exam_campus_stamp,
       SlotSolution& solution
   ) const -> int {
-    const bool single_room = problem_->sections.is_single_room[section] != 0;
-    if (!single_room) {
+    const bool is_single_room = problem_->sections.is_single_room[section] != 0;
+    if (!is_single_room) {
       solution.unused_capacity -= int64_t(problem_->sections.student_counts[section]);
     }
     int new_campuses = 0;
-    for (RoomId room : problem_->sections.feasible_rooms[section]) {
+    for (RoomId room : problem_->sections.eligible_rooms[section]) {
       if (!sat::SolutionBooleanValue(response, room_choices_[choice_index++])) {
         continue;
       }
       solution.rooms_by_section.append(room);
-      if (!single_room) {
+      if (!is_single_room) {
         solution.unused_capacity += int64_t(problem_->rooms.capacities[room]);
       }
       if (const CampusId campus = problem_->rooms.campus_ids[room];
@@ -310,7 +312,7 @@ private:
   }
 
   // Reads chosen rooms from `response` in the exact order `room_choices_` was populated
-  // (slot_exams_ -> exams.sections_of -> sections.feasible_rooms), recording explicit global
+  // (slot_exams_ -> exams.sections_of -> sections.eligible_rooms), recording explicit global
   // section IDs alongside each row and computing exact Stage-2 metrics in one pass.
   [[nodiscard]] auto extract_solution(
       const sat::CpSolverResponse& response,
@@ -318,7 +320,7 @@ private:
       SlotSolveMetrics metrics
   ) const -> SlotSolution {
     SlotSolution solution;
-    solution.solved = true;
+    solution.attempted = true;
     solution.status = status;
     solution.metrics = metrics;
     // Each room can be opened at most once per slot, bounding total assigned room entries.
@@ -352,14 +354,14 @@ private:
 
   // Linear expressions combined into the weighted lexicographic objective.
   sat::LinearExpr room_count_;
-  sat::LinearExpr total_capacity_;
-  sat::LinearExpr used_campuses_;
+  sat::LinearExpr opened_capacity_;
+  sat::LinearExpr exam_campus_spans_;
   int64_t max_extra_campuses_ = 0;
 
   // Reusable per-section / per-exam scratch buffers to avoid repeated allocations.
   Vector<int> section_campus_indices_;
   Vector<sat::BoolVar> section_campus_variables_;
-  Vector<CampusIndicator> exam_campus_indicators_;
+  Vector<CampusIndicator> section_campus_indicators_;
 };
 
 // Groups exams by assigned time slot via counting sort into a flat JaggedArray (one row per slot).
@@ -383,7 +385,7 @@ private:
   auto overall_status = RoomAssignmentStatus::OPTIMAL;
   int non_empty_slot_count = 0;
   int optimal_slot_count = 0;
-  int feasible_slot_count = 0;
+  int suboptimal_slot_count = 0;
   double max_slot_elapsed_seconds = 0.0;
   double total_objective_gap = 0.0;
   double max_slot_relative_gap = 0.0;
@@ -393,7 +395,7 @@ private:
       ++non_empty_slot_count;
     }
     const SlotSolution& solution = slot_solutions[slot];
-    if (!solution.solved) {
+    if (!solution.attempted) {
       continue;
     }
     overall_status = std::max(overall_status, solution.status);
@@ -401,7 +403,7 @@ private:
     if (solution.status == RoomAssignmentStatus::OPTIMAL) {
       ++optimal_slot_count;
     } else if (solution.status == RoomAssignmentStatus::FEASIBLE) {
-      ++feasible_slot_count;
+      ++suboptimal_slot_count;
       total_objective_gap += solution.metrics.objective_gap;
       max_slot_relative_gap = std::max(max_slot_relative_gap, solution.metrics.relative_gap);
     }
@@ -411,28 +413,28 @@ private:
         .status = overall_status,
         .non_empty_slot_count = non_empty_slot_count,
         .optimal_slot_count = optimal_slot_count,
-        .feasible_slot_count = feasible_slot_count,
+        .suboptimal_slot_count = suboptimal_slot_count,
         .max_slot_elapsed_seconds = max_slot_elapsed_seconds,
         .total_objective_gap = total_objective_gap,
         .max_slot_relative_gap = max_slot_relative_gap,
     };
   }
 
-  assert(optimal_slot_count + feasible_slot_count == non_empty_slot_count);
+  assert(optimal_slot_count + suboptimal_slot_count == non_empty_slot_count);
   assert(
       overall_status != RoomAssignmentStatus::OPTIMAL
-      || (feasible_slot_count == 0 && total_objective_gap == 0.0)
+      || (suboptimal_slot_count == 0 && total_objective_gap == 0.0)
   );
 
   Vector<Span<const RoomId>> rooms_by_section_spans(problem.sections.count());
-  int total_rooms = 0;
+  int room_count = 0;
   int64_t extra_campuses = 0;
   int64_t unused_capacity = 0;
 
   for (SlotId slot : problem.slots.ids()) {
     const SlotSolution& solution = slot_solutions[slot];
     assert(solution.section_ids.size() == solution.rooms_by_section.num_rows());
-    total_rooms += solution.rooms_by_section.num_elements();
+    room_count += solution.rooms_by_section.num_elements();
     extra_campuses += solution.extra_campuses;
     unused_capacity += solution.unused_capacity;
     for (const auto [index, section] : enumerate(solution.section_ids)) {
@@ -442,7 +444,7 @@ private:
 
   JaggedArray<RoomId> rooms_by_section;
   rooms_by_section.reserve_num_rows(problem.sections.count());
-  rooms_by_section.reserve_num_elements(total_rooms);
+  rooms_by_section.reserve_num_elements(room_count);
   for (SectionId section : problem.sections.ids()) {
     rooms_by_section.append_row(rooms_by_section_spans[section]);
   }
@@ -450,7 +452,7 @@ private:
 #ifndef NDEBUG
   const RoomAssignmentDiagnostics diagnostics =
       diagnose_room_assignment(problem, schedule, rooms_by_section);
-  assert(diagnostics.stage_2_feasible());
+  assert(diagnostics.is_stage_2_feasible());
   assert(diagnostics.room_count == rooms_by_section.num_elements());
   assert(diagnostics.extra_campuses == extra_campuses);
   assert(diagnostics.unused_capacity == unused_capacity);
@@ -463,7 +465,7 @@ private:
       .unused_capacity = unused_capacity,
       .non_empty_slot_count = non_empty_slot_count,
       .optimal_slot_count = optimal_slot_count,
-      .feasible_slot_count = feasible_slot_count,
+      .suboptimal_slot_count = suboptimal_slot_count,
       .max_slot_elapsed_seconds = max_slot_elapsed_seconds,
       .total_objective_gap = total_objective_gap,
       .max_slot_relative_gap = max_slot_relative_gap,
@@ -478,7 +480,7 @@ auto assign_rooms(
     Params params,
     uint64_t base_seed
 ) -> RoomAssignment {
-  validate_slot_conflicts(problem, schedule);
+  validate_slot_and_conflict_rules(problem, schedule);
   const auto start_time = std::chrono::steady_clock::now();
 
   // Exams in different time slots never share rooms, so each non-empty slot is solved separately.

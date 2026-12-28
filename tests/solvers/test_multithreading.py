@@ -69,7 +69,7 @@ def test_aco_executes_across_multiple_cpu_threads(shared_problem_and_schedule):
         lambda: solvers.construct_slots(problem, aco_params, evaluation_params, base_seed=42)
     )
 
-    assert result.found
+    assert result.is_found
     assert wall > 0.0
     assert cpu / wall > 1.2, (
         f"Expected multi-core OpenMP execution for ACO (cpu={cpu:.3f}s, wall={wall:.3f}s, "
@@ -93,7 +93,7 @@ def test_assign_rooms_executes_across_multiple_cpu_threads():
     seq_params = solvers.RoomAssignmentParams()
     seq_params.num_workers = 1
     seq_result = solvers.assign_rooms(problem, schedule, seq_params)
-    assert seq_result.found
+    assert seq_result.is_found
 
     par_params = solvers.RoomAssignmentParams()
     par_params.num_workers = min(4, _CPU_COUNT)
@@ -101,7 +101,7 @@ def test_assign_rooms_executes_across_multiple_cpu_threads():
         lambda: solvers.assign_rooms(problem, schedule, par_params)
     )
 
-    assert par_result.found
+    assert par_result.is_found
     assert par_result.status == seq_result.status
     assert par_result.room_count == seq_result.room_count
     assert par_result.extra_campuses == seq_result.extra_campuses
@@ -128,7 +128,7 @@ def _gil_construct_slots_dsatur(_problem, _schedule):
         budget=solvers.SearchBudget(time_limit=0.1),
         base_seed=42,
     )
-    assert not result.found
+    assert not result.is_found
 
 
 def _gil_construct_slots_ant_colony(problem, _schedule):
@@ -139,7 +139,7 @@ def _gil_construct_slots_ant_colony(problem, _schedule):
         budget=solvers.SearchBudget(time_limit=0.1),
         base_seed=42,
     )
-    assert result.found
+    assert result.is_found
 
 
 def _gil_construct_slots_memetic_ant_colony(problem, _schedule):
@@ -155,12 +155,12 @@ def _gil_construct_slots_memetic_ant_colony(problem, _schedule):
         budget=solvers.SearchBudget(time_limit=0.1),
         base_seed=42,
     )
-    assert result.found
+    assert result.is_found
 
 
 def _gil_assign_rooms(problem, schedule):
     result = solvers.assign_rooms(problem, schedule, solvers.RoomAssignmentParams(num_workers=1))
-    assert result.found
+    assert result.is_found
 
 
 def _gil_evaluate_schedule(problem, schedule):
@@ -186,7 +186,7 @@ def _gil_solve_slots(problem, _schedule):
         improver_budget=solvers.SearchBudget(time_limit=0.05),
         base_seed=42,
     )
-    assert result.found
+    assert result.is_found
 
 
 def _gil_solve_timetable(problem, _schedule):
@@ -200,9 +200,9 @@ def _gil_solve_timetable(problem, _schedule):
         improver_budget=solvers.SearchBudget(time_limit=0.05),
         base_seed=42,
     )
-    assert timetable.slots.found
+    assert timetable.slots.is_found
     assert timetable.rooms is not None
-    assert timetable.rooms.found
+    assert timetable.rooms.is_found
 
 
 @pytest.mark.parametrize(
@@ -362,7 +362,7 @@ def test_concurrent_solve_timetable_pipelines_are_deterministic(
             base_seed=seed,
             callback=lambda iteration, _elapsed, best: events.append((iteration, best)),
         )
-        assert timetable.slots.found
+        assert timetable.slots.is_found
         assert timetable.rooms is not None
         return (
             timetable.slots.schedule,
@@ -402,8 +402,8 @@ def test_aco_num_workers_is_deterministic_across_thread_counts(
     first = solvers.construct_slots(problem, single_worker, evaluation_params, base_seed=77)
     second = solvers.construct_slots(problem, multi_worker, evaluation_params, base_seed=77)
 
-    assert first.found
-    assert second.found
+    assert first.is_found
+    assert second.is_found
     assert first.schedule == second.schedule
     assert first.penalty == second.penalty
     assert first.iterations == second.iterations

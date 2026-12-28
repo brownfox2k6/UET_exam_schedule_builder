@@ -372,7 +372,7 @@ def _summarize_group(
             stage_1_times.append(stage_1_time)
 
         stage_1_penalty = finite_float(stage_1.get("penalty"))
-        if bool(stage_1.get("found")) and stage_1_penalty is not None:
+        if bool(stage_1.get("is_found")) and stage_1_penalty is not None:
             feasible_penalties.append(stage_1_penalty)
             proximity_value = finite_float(stage_1.get("proximity_penalty"))
             high_load_value = finite_float(stage_1.get("high_load_penalty"))
@@ -393,7 +393,7 @@ def _summarize_group(
             stage_2_time = finite_float(stage_2.get("elapsed_seconds"))
             if stage_2_time is not None:
                 stage_2_times.append(stage_2_time)
-            if bool(stage_2.get("found")):
+            if bool(stage_2.get("is_found")):
                 stage_2_feasible_runs += 1
                 if stage_2.get("status") == "OPTIMAL":
                     stage_2_optimal_runs += 1
@@ -408,7 +408,7 @@ def _summarize_group(
                     unused_capacities.append(unused_seat_count)
                 non_empty_slots = finite_float(stage_2.get("non_empty_slot_count"))
                 optimal_slots = finite_float(stage_2.get("optimal_slot_count"))
-                feasible_slots = finite_float(stage_2.get("feasible_slot_count"))
+                feasible_slots = finite_float(stage_2.get("suboptimal_slot_count"))
                 if (
                     non_empty_slots is not None
                     and optimal_slots is not None

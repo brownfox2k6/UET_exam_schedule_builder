@@ -62,7 +62,7 @@ def test_slot_search_reports_not_found_and_progress_without_a_schedule(
         result = solvers.construct_slots(problem, params.aco, params.eval, callback=callback)
 
     assert progress == [(1, inf), (2, inf)]
-    assert not result.found
+    assert not result.is_found
     assert result.schedule == []
     assert result.penalty == inf
 
@@ -83,7 +83,7 @@ def test_pipeline_callback_exception_propagates_and_problem_stays_reusable(
         _run_aco_pipeline(problem, params, base_seed=42, callback=failing_callback)
 
     recovered = _run_aco_pipeline(problem, params, base_seed=42)
-    assert recovered.slots.found
+    assert recovered.slots.is_found
     assert recovered.slots.schedule == [0]
     assert recovered.rooms is not None
     assert recovered.rooms.status == Status.OPTIMAL
@@ -106,11 +106,11 @@ def test_pipeline_cancellation_skips_local_search_and_returns_partial_best(
 
     timetable = _run_aco_pipeline(problem, params, base_seed=42, callback=cancel_after_one)
     assert seen_iterations == [1]
-    assert timetable.slots.found
-    assert timetable.slots.stopped_early
+    assert timetable.slots.is_found
+    assert timetable.slots.is_stopped_early
     assert timetable.slots.iterations == 1
     assert timetable.rooms is not None
-    assert timetable.rooms.found
+    assert timetable.rooms.is_found
 
 
 def test_pipeline_zero_callback_result_cancels_like_native_callback():
@@ -125,7 +125,7 @@ def test_pipeline_zero_callback_result_cancels_like_native_callback():
         callback=cast(solvers.ProgressCallback, lambda *_: 0),
     )
 
-    assert timetable.slots.stopped_early
+    assert timetable.slots.is_stopped_early
     assert timetable.slots.iterations == 1
 
 
@@ -151,8 +151,8 @@ def test_pipeline_cancellation_during_local_search_stops_early_and_assigns_rooms
     assert len(seen_iterations) == 3
     assert seen_iterations[:2] == [1, 2]
     assert seen_iterations[2] > 2
-    assert timetable.slots.found
-    assert timetable.slots.stopped_early
+    assert timetable.slots.is_found
+    assert timetable.slots.is_stopped_early
     assert timetable.slots.iterations > 2
     assert_valid_schedule(problem, exams, timetable.slots.schedule)
     assert timetable.slots.penalty == pytest.approx(
@@ -164,7 +164,7 @@ def test_pipeline_cancellation_during_local_search_stops_early_and_assigns_rooms
         )
     )
     assert timetable.rooms is not None
-    assert timetable.rooms.found
+    assert timetable.rooms.is_found
 
 
 @pytest.mark.parametrize(
@@ -201,12 +201,12 @@ def test_pipeline_respects_separate_improver_budget(
         improver_budget=solvers.SearchBudget(time_limit=1e-4),
         base_seed=42,
     )
-    assert timetable.slots.found
-    assert timetable.slots.stopped_early
+    assert timetable.slots.is_found
+    assert timetable.slots.is_stopped_early
     assert timetable.slots.iterations < slot_limit + improver_iterations
     assert_valid_schedule(problem, exams, timetable.slots.schedule)
     assert timetable.rooms is not None
-    assert timetable.rooms.found
+    assert timetable.rooms.is_found
 
 
 def test_pipeline_determinism_with_same_seed(large_problem_data):
@@ -220,8 +220,8 @@ def test_pipeline_determinism_with_same_seed(large_problem_data):
     first = _run_aco_pipeline(problem, hp, base_seed=321)
     second = _run_aco_pipeline(problem, hp, base_seed=321)
 
-    assert first.slots.found
-    assert second.slots.found
+    assert first.slots.is_found
+    assert second.slots.is_found
     assert first.slots.schedule == second.slots.schedule
     assert first.slots.penalty == second.slots.penalty
     assert first.rooms.status == second.rooms.status
@@ -240,9 +240,9 @@ def test_standalone_slot_algorithms_match_full_pipeline(default_solver_params):
     problem = make_problem(exams, capacities)
 
     slots = solvers.construct_slots(problem, params.aco, params.eval)
-    assert slots.found
+    assert slots.is_found
     improved = solvers.improve_slots(problem, slots.schedule, params.ls, params.eval)
-    assert improved.found
+    assert improved.is_found
 
     for result in (slots, improved):
         assignment = solvers.assign_rooms(problem, result.schedule, params.room_assignment)
@@ -271,7 +271,7 @@ def test_pipeline_uses_an_immutable_problem_and_returns_independent_results(
     slots, assignment = timetable.slots, timetable.rooms
     del timetable, problem, exams, rooms
 
-    assert slots.found
+    assert slots.is_found
     schedule = slots.schedule
     assert len(schedule) == 2
     schedule.clear()
@@ -374,7 +374,7 @@ def test_multi_section_exam_conflicts_and_sorted_section_room_mapping(
     params.aco.num_iterations = 2
     timetable = _run_aco_pipeline(problem, params, base_seed=7)
 
-    assert timetable.slots.found
+    assert timetable.slots.is_found
     assert_valid_schedule(problem, [e0, e1], timetable.slots.schedule)
     assert timetable.slots.penalty == pytest.approx(
         compute_exact_penalty(
@@ -402,7 +402,7 @@ def test_sparse_and_negative_timestamps_solve_optimally_through_pipeline(
     params.ls.patience = 100
     timetable = _run_aco_pipeline(problem, params, base_seed=19)
 
-    assert timetable.slots.found
+    assert timetable.slots.is_found
     assert_valid_schedule(problem, [e0, e1], timetable.slots.schedule)
     assert timetable.slots.penalty == pytest.approx(
         compute_exact_penalty(
@@ -438,7 +438,7 @@ def test_pipeline_merges_primary_and_local_search_telemetry(large_problem_data):
         callback=track,
     )
 
-    assert merged.slots.found
+    assert merged.slots.is_found
     assert merged.slots.schedule == ls_only.schedule
     assert merged.slots.penalty == ls_only.penalty
     assert merged.slots.iterations == aco_only.iterations + ls_only.iterations
@@ -481,7 +481,7 @@ def test_pipeline_snapshots_slot_params_inside_callback():
         solvers.EvaluationParams(),
         callback=mutate_slot_params,
     )
-    assert not result.slots.found
+    assert not result.slots.is_found
     assert result.rooms is None
     assert seen_iterations == [1]
 
@@ -495,7 +495,7 @@ def test_validate_schedule_accepts_valid_and_rejects_invalid_schedules():
 
     with pytest.raises(ValueError, match="Schedule length"):
         solvers.validate_schedule(problem, [1])
-    with pytest.raises(ValueError, match="infeasible slot"):
+    with pytest.raises(ValueError, match="ineligible slot"):
         solvers.validate_schedule(problem, [0, 1])
     with pytest.raises(ValueError, match="conflict"):
         solvers.validate_schedule(problem, [0, 0])
@@ -510,12 +510,12 @@ def test_pipeline_handles_not_found_slots_and_room_failures(default_solver_param
     params.aco.num_iterations = 1
 
     unfound_timetable = _run_aco_pipeline(infeasible_problem, params)
-    assert not unfound_timetable.slots.found
+    assert not unfound_timetable.slots.is_found
     assert unfound_timetable.rooms is None
 
     feasible_problem = solvers.ProblemData([e0], [solvers.Room("R0", 10)])
     found_timetable = _run_aco_pipeline(feasible_problem, params, base_seed=77)
-    assert found_timetable.slots.found
+    assert found_timetable.slots.is_found
     assert found_timetable.slots.schedule == [0]
     assert found_timetable.rooms is not None
     assert found_timetable.rooms.status == Status.OPTIMAL
@@ -551,10 +551,10 @@ def test_solve_timetable_propagates_unified_base_seed_to_room_assignment(
         problem, improved.schedule, hp.room_assignment, base_seed=seed
     )
 
-    assert full.slots.found
+    assert full.slots.is_found
     assert full.slots.schedule == improved.schedule
     assert full.rooms is not None
-    assert rooms_only.found
+    assert rooms_only.is_found
     assert full.rooms.status == rooms_only.status
     assert [full.rooms.rooms_for_section(i) for i in range(problem.sections.count)] == [
         rooms_only.rooms_for_section(i) for i in range(problem.sections.count)
@@ -584,7 +584,7 @@ def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(
         room_params=params.room_assignment,
         base_seed=42,
     )
-    assert infeasible_timetable.slots.found
+    assert infeasible_timetable.slots.is_found
     assert infeasible_timetable.slots.schedule == [0, 0, 0]
     assert infeasible_timetable.rooms is not None
     assert_empty_assignment(infeasible_timetable.rooms, Status.INFEASIBLE)
@@ -601,7 +601,7 @@ def test_pipeline_preserves_found_slots_when_rooms_fail_or_time_out(
         room_params=tiny_rooms,
         base_seed=42,
     )
-    assert timeout_timetable.slots.found
+    assert timeout_timetable.slots.is_found
     assert timeout_timetable.slots.schedule == [0]
     assert timeout_timetable.rooms is not None
     assert_empty_assignment(timeout_timetable.rooms, Status.UNKNOWN)
@@ -636,8 +636,8 @@ def test_solve_timetable_is_deterministic_at_64bit_seed_boundaries(
     first = _run_aco_pipeline(problem, hp, base_seed=base_seed)
     second = _run_aco_pipeline(problem, hp, base_seed=base_seed)
 
-    assert first.slots.found
-    assert second.slots.found
+    assert first.slots.is_found
+    assert second.slots.is_found
     assert first.slots.schedule == second.slots.schedule
     assert first.slots.penalty == second.slots.penalty
     assert_valid_schedule(problem, exams, first.slots.schedule)
@@ -667,7 +667,7 @@ def test_construct_then_tabu_improve_and_assign_rooms_pipeline(large_problem_dat
         helper_params.eval,
         base_seed=42,
     )
-    assert constructed.found
+    assert constructed.is_found
 
     tabu_params = solvers.TabuSearch(num_iterations=15, candidate_list_size=24)
     improved = solvers.improve_slots(
@@ -677,7 +677,7 @@ def test_construct_then_tabu_improve_and_assign_rooms_pipeline(large_problem_dat
         helper_params.eval,
         base_seed=42,
     )
-    assert improved.found
+    assert improved.is_found
     assert improved.iterations == 15
     assert improved.penalty <= constructed.penalty
     assert_valid_schedule(problem, exams, improved.schedule)
@@ -688,7 +688,7 @@ def test_construct_then_tabu_improve_and_assign_rooms_pipeline(large_problem_dat
         helper_params.room_assignment,
         base_seed=42,
     )
-    assert room_assignment.found
+    assert room_assignment.is_found
     assert_allocation(
         room_assignment,
         improved.schedule,
@@ -710,7 +710,7 @@ def test_constructor_bindings_and_pipeline_accept_default_parameters():
     constructed_explicit = solvers.construct_slots(
         problem, solvers.DsaturConstruction(), solvers.EvaluationParams()
     )
-    assert constructed_default.found
+    assert constructed_default.is_found
     assert constructed_default.schedule == constructed_explicit.schedule
     assert constructed_default.penalty == constructed_explicit.penalty
 
@@ -718,24 +718,24 @@ def test_constructor_bindings_and_pipeline_accept_default_parameters():
     aco_explicit = solvers.construct_slots(
         problem, solvers.AntColonyOptimization(), solvers.EvaluationParams()
     )
-    assert aco_default.found
+    assert aco_default.is_found
     assert aco_default.schedule == aco_explicit.schedule
     assert aco_default.penalty == aco_explicit.penalty
 
     ls_default = solvers.improve_slots(problem, constructed_default.schedule)
-    assert ls_default.found
+    assert ls_default.is_found
     tabu_default = solvers.improve_slots(
         problem, constructed_default.schedule, solvers.TabuSearch()
     )
-    assert tabu_default.found
+    assert tabu_default.is_found
 
     slots_default = solvers.solve_slots(problem)
-    assert slots_default.found
+    assert slots_default.is_found
     assert slots_default.schedule == constructed_default.schedule
     assert slots_default.penalty == constructed_default.penalty
 
     timetable_default = solvers.solve_timetable(problem, improver=solvers.TabuSearch())
-    assert timetable_default.slots.found
+    assert timetable_default.slots.is_found
     assert timetable_default.rooms is not None
     assert timetable_default.rooms.status == Status.OPTIMAL
 
@@ -771,7 +771,7 @@ def test_solve_slots_skips_room_assignment_and_dispatches_configs(monkeypatch, l
         base_seed=77,
     )
     assert isinstance(result, solvers.SlotResult)
-    assert result.found
+    assert result.is_found
     assert result.schedule == stage_1b.schedule
     assert result.penalty == stage_1b.penalty
     assert result.iterations == stage_1a.iterations + stage_1b.iterations
@@ -825,7 +825,7 @@ def test_solve_timetable_composes_all_constructors_and_improvers(
     seed = 77
 
     stage_1a = solvers.construct_slots(problem, constructor, helper_params.eval, base_seed=seed)
-    assert stage_1a.found
+    assert stage_1a.is_found
     stage_1b = solvers.improve_slots(
         problem,
         stage_1a.schedule,
@@ -833,7 +833,7 @@ def test_solve_timetable_composes_all_constructors_and_improvers(
         helper_params.eval,
         base_seed=seed,
     )
-    assert stage_1b.found
+    assert stage_1b.is_found
     standalone_rooms = solvers.assign_rooms(
         problem, stage_1b.schedule, helper_params.room_assignment, base_seed=seed
     )
@@ -849,7 +849,7 @@ def test_solve_timetable_composes_all_constructors_and_improvers(
         callback=lambda iteration, elapsed, penalty: events.append((iteration, elapsed, penalty)),
     )
 
-    assert timetable.slots.found
+    assert timetable.slots.is_found
     assert_valid_schedule(problem, exams, timetable.slots.schedule)
     assert timetable.slots.schedule == stage_1b.schedule
     assert timetable.slots.penalty == pytest.approx(
@@ -883,7 +883,7 @@ def test_solve_timetable_composes_all_constructors_and_improvers(
     assert callback_penalties == tuple(sorted(callback_penalties, reverse=True))
 
     assert timetable.rooms is not None
-    assert timetable.rooms.found
+    assert timetable.rooms.is_found
     assert timetable.rooms.status == standalone_rooms.status
     assert [
         timetable.rooms.rooms_for_section(section_index)
@@ -937,12 +937,12 @@ def test_pipeline_stage_1a_cancellation_skips_improver_and_assigns_rooms(
     )
 
     assert seen_iterations == [1]
-    assert timetable.slots.found
-    assert timetable.slots.stopped_early
+    assert timetable.slots.is_found
+    assert timetable.slots.is_stopped_early
     assert timetable.slots.iterations == 1
     assert_valid_schedule(problem, exams, timetable.slots.schedule)
     assert timetable.rooms is not None
-    assert timetable.rooms.found
+    assert timetable.rooms.is_found
 
 
 def test_pipeline_cancellation_during_tabu_improver_assigns_rooms(large_problem_data):
@@ -967,12 +967,12 @@ def test_pipeline_cancellation_during_tabu_improver_assigns_rooms(large_problem_
 
     assert seen_iterations[0] == 1
     assert seen_iterations[-1] > 1
-    assert timetable.slots.found
-    assert timetable.slots.stopped_early
+    assert timetable.slots.is_found
+    assert timetable.slots.is_stopped_early
     assert timetable.slots.iterations == seen_iterations[-1]
     assert_valid_schedule(problem, exams, timetable.slots.schedule)
     assert timetable.rooms is not None
-    assert timetable.rooms.found
+    assert timetable.rooms.is_found
     assert timetable.rooms.elapsed_seconds >= 0.0
 
 
@@ -995,7 +995,7 @@ def test_pipeline_snapshots_improver_params_before_stage_1b(large_problem_data):
         callback=mutate_improver_params,
     )
 
-    assert timetable.slots.found
+    assert timetable.slots.is_found
     assert timetable.slots.iterations == 1 + 5
 
 
@@ -1031,7 +1031,7 @@ def test_solve_slots_respects_independent_stage_budgets(monkeypatch, large_probl
         helper_params.eval,
         base_seed=42,
     )
-    assert initial.found
+    assert initial.is_found
 
     # Stage-1a exhausts its 50ms budget deterministically while generous improver_budget
     # still lets Stage-1b run all 5 iterations independently.
@@ -1040,7 +1040,7 @@ def test_solve_slots_respects_independent_stage_budgets(monkeypatch, large_probl
         penalty=initial.penalty,
         elapsed_seconds=0.08,
         iterations=1,
-        stopped_early=True,
+        is_stopped_early=True,
         history=initial.history,
     )
     with monkeypatch.context() as scoped_monkeypatch:
@@ -1056,8 +1056,8 @@ def test_solve_slots_respects_independent_stage_budgets(monkeypatch, large_probl
             improver_budget=solvers.SearchBudget(time_limit=5.0),
             base_seed=42,
         )
-    assert stage_1a_capped.found
-    assert stage_1a_capped.stopped_early
+    assert stage_1a_capped.is_found
+    assert stage_1a_capped.is_stopped_early
     assert stage_1a_capped.iterations == 1 + 5
     assert_valid_schedule(problem, exams, stage_1a_capped.schedule)
 
@@ -1071,8 +1071,8 @@ def test_solve_slots_respects_independent_stage_budgets(monkeypatch, large_probl
         improver_budget=solvers.SearchBudget(time_limit=1e-4),
         base_seed=42,
     )
-    assert stage_1b_capped.found
-    assert stage_1b_capped.stopped_early
+    assert stage_1b_capped.is_found
+    assert stage_1b_capped.is_stopped_early
     assert 2 <= stage_1b_capped.iterations < 2 + 100_000
     assert_valid_schedule(problem, exams, stage_1b_capped.schedule)
 
@@ -1123,7 +1123,7 @@ def test_solve_slots_deducts_shared_stage1_budget_for_stage_1b(monkeypatch, larg
         callback=mutate_budget,
     )
 
-    assert result.found
+    assert result.is_found
     assert result.iterations == 2 + 5
     assert_valid_schedule(problem, exams, result.schedule)
     stage_1b_budget = captured["stage_1b_budget"]
@@ -1142,7 +1142,7 @@ def test_solve_slots_deducts_shared_stage1_budget_for_stage_1b(monkeypatch, larg
         budget=solvers.SearchBudget(time_limit=None),
         base_seed=42,
     )
-    assert unbounded_result.found
+    assert unbounded_result.is_found
     assert captured["stage_1b_budget"].time_limit is None
 
     # Tight shared budget caps Stage-1b when improver_budget is omitted.
@@ -1154,8 +1154,8 @@ def test_solve_slots_deducts_shared_stage1_budget_for_stage_1b(monkeypatch, larg
         budget=solvers.SearchBudget(time_limit=0.05),
         base_seed=42,
     )
-    assert tight_result.found
-    assert tight_result.stopped_early
+    assert tight_result.is_found
+    assert tight_result.is_stopped_early
     assert tight_result.iterations < 1 + 100_000
     assert_valid_schedule(problem, exams, tight_result.schedule)
 
@@ -1177,7 +1177,7 @@ def test_solve_slots_skips_stage_1b_when_shared_budget_is_exhausted(
         penalty=3.5,
         elapsed_seconds=stage_1a_elapsed,
         iterations=1,
-        stopped_early=stage_1a_stopped_early,
+        is_stopped_early=stage_1a_stopped_early,
         history=[point],
     )
     monkeypatch.setattr(pipeline, "construct_slots", lambda *_args, **_kwargs: stage_1a)
@@ -1189,8 +1189,8 @@ def test_solve_slots_skips_stage_1b_when_shared_budget_is_exhausted(
         improver=solvers.TabuSearch(num_iterations=10),
         budget=solvers.SearchBudget(time_limit=0.05),
     )
-    assert result.found
-    assert result.stopped_early
+    assert result.is_found
+    assert result.is_stopped_early
     assert result.schedule == [0]
     assert result.penalty == 3.5
     assert result.elapsed_seconds == stage_1a_elapsed
@@ -1207,7 +1207,7 @@ def test_solve_slots_skips_stage_1b_when_stage_1a_is_infeasible_with_shared_budg
         penalty=inf,
         elapsed_seconds=0.08,
         iterations=2,
-        stopped_early=True,
+        is_stopped_early=True,
         history=[],
     )
     monkeypatch.setattr(pipeline, "construct_slots", lambda *_args, **_kwargs: infeasible)
@@ -1219,8 +1219,8 @@ def test_solve_slots_skips_stage_1b_when_stage_1a_is_infeasible_with_shared_budg
         improver=solvers.TabuSearch(num_iterations=10),
         budget=solvers.SearchBudget(time_limit=0.05),
     )
-    assert not result.found
-    assert result.stopped_early
+    assert not result.is_found
+    assert result.is_stopped_early
     assert result.schedule == []
 
 
@@ -1240,9 +1240,9 @@ def test_solve_timetable_shares_stage1_budget_and_runs_rooms_when_stage_1b_skipp
         budget=solvers.SearchBudget(time_limit=1.0),
         base_seed=42,
     )
-    assert shared_timetable.slots.found
+    assert shared_timetable.slots.is_found
     assert shared_timetable.rooms is not None
-    assert shared_timetable.rooms.found
+    assert shared_timetable.rooms.is_found
     assert captured["stage_1b_budget"].time_limit == pytest.approx(
         1.0 - captured["stage_1a_elapsed"]
     )
@@ -1254,7 +1254,7 @@ def test_solve_timetable_shares_stage1_budget_and_runs_rooms_when_stage_1b_skipp
         penalty=shared_timetable.slots.penalty,
         elapsed_seconds=0.08,
         iterations=1,
-        stopped_early=False,
+        is_stopped_early=False,
         history=shared_timetable.slots.history,
     )
     monkeypatch.setattr(pipeline, "construct_slots", lambda *_args, **_kwargs: stage_1a_exhausted)
@@ -1269,12 +1269,12 @@ def test_solve_timetable_shares_stage1_budget_and_runs_rooms_when_stage_1b_skipp
         budget=solvers.SearchBudget(time_limit=0.05),
         base_seed=42,
     )
-    assert skipped_timetable.slots.found
-    assert skipped_timetable.slots.stopped_early
+    assert skipped_timetable.slots.is_found
+    assert skipped_timetable.slots.is_stopped_early
     assert skipped_timetable.slots.iterations == 1
     assert_valid_schedule(problem, exams, skipped_timetable.slots.schedule)
     assert skipped_timetable.rooms is not None
-    assert skipped_timetable.rooms.found
+    assert skipped_timetable.rooms.is_found
     assert_allocation(
         skipped_timetable.rooms,
         skipped_timetable.slots.schedule,
@@ -1298,19 +1298,19 @@ def test_timetable_result_to_dict_serializes_found_and_infeasible_results(
         [solvers.Room("R0", 10)],
     )
     found = _run_aco_pipeline(feasible_problem, params, base_seed=42)
-    assert found.slots.found
+    assert found.slots.is_found
     assert found.rooms is not None
-    assert found.rooms.found
+    assert found.rooms.is_found
     found_dict = found.to_dict()
     assert found_dict == {
         "slots": found.slots.to_dict(),
         "rooms": found.rooms.to_dict(),
     }
-    assert found_dict["slots"]["found"] is True
-    assert found_dict["rooms"]["found"] is True
+    assert found_dict["slots"]["is_found"] is True
+    assert found_dict["rooms"]["is_found"] is True
     assert json.loads(json.dumps(found_dict, allow_nan=False)) == found_dict
 
-    # Stage-1 infeasible: slots.found is False, rooms is None.
+    # Stage-1 infeasible: slots.is_found is False, rooms is None.
     infeasible_slots_problem = solvers.ProblemData(
         [
             solvers.Exam("E0", 3, [solvers.ExamSection("S0", ["shared"], ["R0"])], [0]),
@@ -1319,19 +1319,19 @@ def test_timetable_result_to_dict_serializes_found_and_infeasible_results(
         [solvers.Room("R0", 10)],
     )
     infeasible_slots = _run_aco_pipeline(infeasible_slots_problem, params, base_seed=42)
-    assert not infeasible_slots.slots.found
+    assert not infeasible_slots.slots.is_found
     assert infeasible_slots.rooms is None
     infeasible_slots_dict = infeasible_slots.to_dict()
     assert infeasible_slots_dict == {
         "slots": infeasible_slots.slots.to_dict(),
         "rooms": None,
     }
-    assert infeasible_slots_dict["slots"]["found"] is False
+    assert infeasible_slots_dict["slots"]["is_found"] is False
     assert infeasible_slots_dict["slots"]["penalty"] is None
     assert infeasible_slots_dict["rooms"] is None
     assert json.loads(json.dumps(infeasible_slots_dict, allow_nan=False)) == infeasible_slots_dict
 
-    # Stage-1 feasible, Stage-2 infeasible RoomAssignment.
+    # Stage-1 feasible, Stage-2 infeasible RoomAssignmentParams.
     infeasible_rooms_problem = solvers.ProblemData(
         [
             make_exam(0, 5, ["R0", "R1", "R2"], [0]),
@@ -1347,16 +1347,16 @@ def test_timetable_result_to_dict_serializes_found_and_infeasible_results(
         room_params=params.room_assignment,
         base_seed=42,
     )
-    assert infeasible_rooms.slots.found
+    assert infeasible_rooms.slots.is_found
     assert infeasible_rooms.rooms is not None
-    assert not infeasible_rooms.rooms.found
+    assert not infeasible_rooms.rooms.is_found
     infeasible_rooms_dict = infeasible_rooms.to_dict()
     assert infeasible_rooms_dict == {
         "slots": infeasible_rooms.slots.to_dict(),
         "rooms": infeasible_rooms.rooms.to_dict(),
     }
-    assert infeasible_rooms_dict["slots"]["found"] is True
-    assert infeasible_rooms_dict["rooms"]["found"] is False
+    assert infeasible_rooms_dict["slots"]["is_found"] is True
+    assert infeasible_rooms_dict["rooms"]["is_found"] is False
     assert infeasible_rooms_dict["rooms"]["status"] == "INFEASIBLE"
     assert json.loads(json.dumps(infeasible_rooms_dict, allow_nan=False)) == infeasible_rooms_dict
 
@@ -1444,7 +1444,7 @@ def test_solve_slots_split_stage_1a_time_fraction_rolls_over_unused_time(monkeyp
             penalty=10.0,
             elapsed_seconds=1.5,
             iterations=10,
-            stopped_early=False,
+            is_stopped_early=False,
             history=[solvers.ProgressPoint(elapsed_seconds=1.0, penalty=10.0)],
         )
 
@@ -1465,7 +1465,7 @@ def test_solve_slots_split_stage_1a_time_fraction_rolls_over_unused_time(monkeyp
             penalty=8.0,
             elapsed_seconds=0.5,
             iterations=20,
-            stopped_early=False,
+            is_stopped_early=False,
             history=[solvers.ProgressPoint(elapsed_seconds=0.2, penalty=8.0)],
         )
 
@@ -1511,7 +1511,7 @@ def test_solve_timetable_forwards_stage_1a_time_fraction_and_handles_overrun(mon
             penalty=10.0,
             elapsed_seconds=10.2,
             iterations=3,
-            stopped_early=False,
+            is_stopped_early=False,
             history=[solvers.ProgressPoint(elapsed_seconds=1.0, penalty=10.0)],
         )
 
@@ -1528,11 +1528,11 @@ def test_solve_timetable_forwards_stage_1a_time_fraction_and_handles_overrun(mon
     )
 
     assert observed_stage_1a_limit == [pytest.approx(4.0)]
-    assert timetable.slots.found
-    assert timetable.slots.stopped_early
+    assert timetable.slots.is_found
+    assert timetable.slots.is_stopped_early
     assert timetable.slots.iterations == 3
     assert timetable.rooms is not None
-    assert timetable.rooms.found
+    assert timetable.rooms.is_found
 
 
 @pytest.mark.parametrize(
@@ -1541,7 +1541,7 @@ def test_solve_timetable_forwards_stage_1a_time_fraction_and_handles_overrun(mon
         (
             solvers.DsaturConstruction(max_retries=None),
             None,
-            "Construction.max_retries=None",
+            "DSATUR.max_retries=None",
         ),
         (
             solvers.AntColonyOptimization(num_iterations=None),
@@ -1660,9 +1660,9 @@ def test_prepare_timetable_plan_snapshots_configs_and_permits_zero_improvement_l
     exam = make_exam(0, 4, ["R0"], [0])
     problem = make_problem([exam], [10])
     timetable = plan.run_timetable(problem, base_seed=42)
-    assert timetable.slots.found
+    assert timetable.slots.is_found
     assert timetable.rooms is not None
-    assert timetable.rooms.found
+    assert timetable.rooms.is_found
 
 
 @pytest.mark.parametrize(
@@ -1775,7 +1775,7 @@ def test_prepare_timetable_plan_defaults_stage_2_and_disables_room_params_when_f
     exam = make_exam(0, 4, ["R0"], [0])
     problem = make_problem([exam], [10])
     timetable = stage_1_only_plan.run_timetable(problem, base_seed=42)
-    assert timetable.slots.found
+    assert timetable.slots.is_found
     assert timetable.rooms is None
 
 
@@ -1873,7 +1873,7 @@ def test_solve_slots_forwards_custom_evaluation_params_to_both_stages(monkeypatc
             penalty=0.0,
             elapsed_seconds=0.1,
             iterations=1,
-            stopped_early=False,
+            is_stopped_early=False,
             history=[],
         )
 
@@ -1912,7 +1912,7 @@ def test_solve_slots_forwards_custom_evaluation_params_to_both_stages(monkeypatc
         improver=solvers.LocalSearch(),
     )
 
-    assert result.found
+    assert result.is_found
     expected_tuple = (3.5, 4.0, 125.0, 0.65)
     assert captured_evaluations == {
         "stage_1a": expected_tuple,
@@ -1941,8 +1941,8 @@ def test_solve_slots_allows_unbounded_params_when_callback_cancels():
     )
 
     assert seen_iterations == [1]
-    assert result.found
-    assert result.stopped_early
+    assert result.is_found
+    assert result.is_stopped_early
     assert result.iterations == 1
 
     with pytest.raises(ValueError, match="ACO.num_iterations=None"):
@@ -1970,11 +1970,11 @@ def test_solve_timetable_allows_unbounded_params_when_callback_cancels():
     )
 
     assert seen_iterations == [1]
-    assert timetable.slots.found
-    assert timetable.slots.stopped_early
+    assert timetable.slots.is_found
+    assert timetable.slots.is_stopped_early
     assert timetable.slots.iterations == 1
     assert timetable.rooms is not None
-    assert timetable.rooms.found
+    assert timetable.rooms.is_found
 
     with pytest.raises(ValueError, match="ACO.num_iterations=None"):
         solvers.solve_timetable(problem, constructor, budget=budget, callback=None)
@@ -2032,7 +2032,7 @@ def test_solve_slots_merges_history_when_primary_history_is_empty_or_lags_final_
             penalty=10.0,
             elapsed_seconds=1.0,
             iterations=2,
-            stopped_early=False,
+            is_stopped_early=False,
             history=primary_history,
         )
 
@@ -2052,7 +2052,7 @@ def test_solve_slots_merges_history_when_primary_history_is_empty_or_lags_final_
             penalty=expected_penalties[-1],
             elapsed_seconds=0.5,
             iterations=3,
-            stopped_early=False,
+            is_stopped_early=False,
             history=improved_history,
         )
 

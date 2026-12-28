@@ -37,7 +37,7 @@ private:
       .owner_label = "Tabu",
       .lower_name = "min_tenure",
       .upper_name = "max_tenure",
-      .strict_upper = false,
+      .is_strict_upper = false,
   };
 
   static constexpr int DEFAULT_NUM_ITERATIONS =

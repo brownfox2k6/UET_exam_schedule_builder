@@ -161,7 +161,7 @@ def test_toronto_penalty_agrees_with_cpp_evaluator_on_real_tre92_schedule():
         params,
         base_seed=42,
     )
-    assert slot_result.found
+    assert slot_result.is_found
     solvers.validate_schedule(dataset.problem, slot_result.schedule)
 
     canonical = evaluate_toronto_penalty(dataset, slot_result.schedule)

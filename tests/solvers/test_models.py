@@ -16,12 +16,12 @@ def test_exam_and_section_initialization_and_sorting():
 
     assert section1.code == "CS101_1"
     assert section1.students == ["24000001", "24000002"]
-    assert section1.feasible_rooms == ["R001", "R002"]
-    assert section1.single_room is False
+    assert section1.eligible_rooms == ["R001", "R002"]
+    assert section1.is_single_room is False
     assert section2.students == ["24000003"]
-    assert section2.feasible_rooms == ["R002"]
-    oral_section = solvers.ExamSection("CS101_V", ["24000004"], ["R001"], single_room=True)
-    assert oral_section.single_room is True
+    assert section2.eligible_rooms == ["R002"]
+    oral_section = solvers.ExamSection("CS101_V", ["24000004"], ["R001"], is_single_room=True)
+    assert oral_section.is_single_room is True
 
     exam = solvers.Exam("CS101", 3, [section2, section1], [1716642000, 1716613200])
 
@@ -29,7 +29,7 @@ def test_exam_and_section_initialization_and_sorting():
     assert exam.credits == 3
     assert exam.student_count == 3
     assert [section.code for section in exam.sections] == ["CS101_1", "CS101_2"]
-    assert exam.feasible_timestamps == [1716613200, 1716642000]
+    assert exam.eligible_timestamps == [1716613200, 1716642000]
 
 
 def test_room_initialization_and_properties():
@@ -47,7 +47,7 @@ def test_room_initialization_and_properties():
 
 def test_solver_param_defaults_and_public_exports():
     evaluation_params = solvers.EvaluationParams()
-    construction_params = solvers.DsaturConstruction()
+    constructor_params = solvers.DsaturConstruction()
     aco_params = solvers.AntColonyOptimization()
     local_search_params = solvers.LocalSearch()
     room_params = solvers.RoomAssignmentParams()
@@ -58,8 +58,8 @@ def test_solver_param_defaults_and_public_exports():
     assert evaluation_params.high_load_penalty_weight == 0.0
     assert evaluation_params.high_load_threshold == 0.8
     assert (
-        construction_params.candidate_list_size,
-        construction_params.max_retries,
+        constructor_params.candidate_list_size,
+        constructor_params.max_retries,
     ) == (1, 100)
     assert (
         aco_params.num_iterations,
@@ -223,9 +223,9 @@ def test_sa_params_defaults_kwargs_and_copying():
     sa_params = solvers.SimulatedAnnealing()
     assert (
         sa_params.num_iterations,
-        sa_params.initial_temp,
+        sa_params.initial_temperature,
         sa_params.cooling_rate,
-        sa_params.min_temp,
+        sa_params.min_temperature,
         sa_params.weight_1_move,
         sa_params.weight_kempe,
         sa_params.weight_2_swap,
@@ -233,19 +233,19 @@ def test_sa_params_defaults_kwargs_and_copying():
     assert {"SimulatedAnnealing", "improve_slots"}.issubset(solvers.__all__)
     assert not hasattr(solvers, "improve_slots_sa")
 
-    # Order-independent temperature kwargs and boundary initial_temp == min_temp.
-    low_temp = solvers.SimulatedAnnealing(initial_temp=0.0005, min_temp=0.0001)
-    assert (low_temp.initial_temp, low_temp.min_temp) == (0.0005, 0.0001)
-    high_temp = solvers.SimulatedAnnealing(initial_temp=500.0, min_temp=200.0)
-    assert (high_temp.initial_temp, high_temp.min_temp) == (500.0, 200.0)
-    equal_temp = solvers.SimulatedAnnealing(initial_temp=10.0, min_temp=10.0)
-    assert (equal_temp.initial_temp, equal_temp.min_temp) == (10.0, 10.0)
+    # Order-independent temperature kwargs and boundary initial_temperature == min_temperature.
+    low_temp = solvers.SimulatedAnnealing(initial_temperature=0.0005, min_temperature=0.0001)
+    assert (low_temp.initial_temperature, low_temp.min_temperature) == (0.0005, 0.0001)
+    high_temp = solvers.SimulatedAnnealing(initial_temperature=500.0, min_temperature=200.0)
+    assert (high_temp.initial_temperature, high_temp.min_temperature) == (500.0, 200.0)
+    equal_temp = solvers.SimulatedAnnealing(initial_temperature=10.0, min_temperature=10.0)
+    assert (equal_temp.initial_temperature, equal_temp.min_temperature) == (10.0, 10.0)
 
     sa_custom = solvers.SimulatedAnnealing(
         num_iterations=250,
-        initial_temp=25.0,
+        initial_temperature=25.0,
         cooling_rate=0.95,
-        min_temp=0.05,
+        min_temperature=0.05,
         weight_1_move=0.6,
         weight_kempe=0.2,
         weight_2_swap=0.2,
@@ -253,14 +253,14 @@ def test_sa_params_defaults_kwargs_and_copying():
     sa_copy = copy.copy(sa_custom)
     sa_deep_copy = copy.deepcopy(sa_custom)
     sa_custom.num_iterations = 999
-    sa_custom.set_temp_bounds(1.0, 50.0)
+    sa_custom.set_temperature_bounds(1.0, 50.0)
     sa_custom.set_move_weights(0.1, 0.8, 0.1)
     for copied in (sa_copy, sa_deep_copy):
         assert (
             copied.num_iterations,
-            copied.initial_temp,
+            copied.initial_temperature,
             copied.cooling_rate,
-            copied.min_temp,
+            copied.min_temperature,
             copied.weight_1_move,
             copied.weight_kempe,
             copied.weight_2_swap,
@@ -341,15 +341,15 @@ def test_gd_params_defaults_kwargs_and_copying():
 def test_returned_collections_are_defensive_copies():
     section = solvers.ExamSection("S0", ["a", "b"], ["R0", "R1"])
     section.students.clear()
-    section.feasible_rooms.clear()
+    section.eligible_rooms.clear()
     assert section.students == ["a", "b"]
-    assert section.feasible_rooms == ["R0", "R1"]
+    assert section.eligible_rooms == ["R0", "R1"]
 
     exam = solvers.Exam("E0", 3, [section], [0, DAY])
     exam.sections.clear()
-    exam.feasible_timestamps.clear()
+    exam.eligible_timestamps.clear()
     assert len(exam.sections) == 1
-    assert exam.feasible_timestamps == [0, DAY]
+    assert exam.eligible_timestamps == [0, DAY]
 
     problem = solvers.ProblemData([exam], [solvers.Room("R0", 10), solvers.Room("R1", 10)])
     problem.exams.codes.clear()
@@ -549,7 +549,11 @@ def test_config_classes_support_repr_eq_and_json_to_dict():
         ),
         (
             solvers.SimulatedAnnealing(),
-            solvers.SimulatedAnnealing(initial_temp=50.0, min_temp=0.1, cooling_rate=None),
+            solvers.SimulatedAnnealing(
+                initial_temperature=50.0,
+                min_temperature=0.1,
+                cooling_rate=None,
+            ),
             "SimulatedAnnealing",
         ),
         (
@@ -606,7 +610,7 @@ def test_result_types_support_repr_eq_and_json_to_dict():
 
     empty_result = solvers.SlotResult()
     assert empty_result == solvers.SlotResult()
-    assert empty_result.to_dict()["found"] is False
+    assert empty_result.to_dict()["is_found"] is False
     assert empty_result.to_dict()["penalty"] is None
     assert empty_result.to_dict()["proximity_penalty"] is None
     assert empty_result.to_dict()["high_load_penalty"] is None
@@ -619,7 +623,7 @@ def test_result_types_support_repr_eq_and_json_to_dict():
         penalty=4.5,
         elapsed_seconds=0.1,
         iterations=10,
-        stopped_early=True,
+        is_stopped_early=True,
         history=[point],
     )
     assert found_result != empty_result
@@ -628,20 +632,20 @@ def test_result_types_support_repr_eq_and_json_to_dict():
         penalty=4.5,
         elapsed_seconds=0.1,
         iterations=10,
-        stopped_early=True,
+        is_stopped_early=True,
         history=[same_point],
     )
     assert repr(found_result).startswith("SlotResult(")
     found_dict = found_result.to_dict()
     assert found_dict == {
-        "found": True,
+        "is_found": True,
         "schedule": [0, 1],
         "penalty": 4.5,
         "proximity_penalty": 4.5,
         "high_load_penalty": 0.0,
         "elapsed_seconds": 0.1,
         "iterations": 10,
-        "stopped_early": True,
+        "is_stopped_early": True,
         "history": [{"elapsed_seconds": 0.25, "penalty": 12.5}],
     }
     assert json.loads(json.dumps(found_dict, allow_nan=False)) == found_dict
@@ -665,14 +669,14 @@ def test_result_types_support_repr_eq_and_json_to_dict():
     assert assignment != found_result
     assert repr(assignment).startswith("RoomAssignment(")
     assignment_dict = assignment.to_dict()
-    assert assignment_dict["found"] is True
+    assert assignment_dict["is_found"] is True
     assert assignment_dict["status"] in ("OPTIMAL", "FEASIBLE")
     assert assignment_dict["room_count"] == 1
     assert assignment_dict["rooms_by_section"] == [[0]]
     assert json.loads(json.dumps(assignment_dict, allow_nan=False)) == assignment_dict
 
     infeasible_dict = infeasible_assignment.to_dict()
-    assert infeasible_dict["found"] is False
+    assert infeasible_dict["is_found"] is False
     assert infeasible_dict["status"] == "INFEASIBLE"
     assert json.loads(json.dumps(infeasible_dict, allow_nan=False)) == infeasible_dict
 
@@ -720,7 +724,7 @@ def test_slot_result_decomposes_proximity_and_high_load_penalty() -> None:
         penalty=12.5,
         elapsed_seconds=0.2,
         iterations=5,
-        stopped_early=False,
+        is_stopped_early=False,
         history=[],
         proximity_penalty=10.0,
         high_load_penalty=2.5,
@@ -769,7 +773,7 @@ def test_slot_result_decomposes_proximity_and_high_load_penalty() -> None:
                 improver=improver,
                 base_seed=42,
             )
-            assert result.found is True
+            assert result.is_found is True
             diagnostics = solvers.diagnose_schedule(problem, result.schedule, evaluation_params)
             assert (
                 abs((result.proximity_penalty + result.high_load_penalty) - result.penalty) <= 1e-9
@@ -792,7 +796,7 @@ def test_slot_result_decomposes_proximity_and_high_load_penalty() -> None:
     [
         solvers.LocalSearch(max_improvements=5, patience=20),
         solvers.TabuSearch(num_iterations=10, candidate_list_size=8),
-        solvers.SimulatedAnnealing(num_iterations=25, initial_temp=10.0),
+        solvers.SimulatedAnnealing(num_iterations=25, initial_temperature=10.0),
         solvers.LateAcceptance(num_iterations=25, history_length=10),
         solvers.GreatDeluge(num_iterations=25, initial_level_factor=1.1),
     ],

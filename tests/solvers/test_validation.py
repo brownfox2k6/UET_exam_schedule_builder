@@ -175,9 +175,9 @@ def test_tabu_set_tenure_bounds_rejects_invalid_ranges_without_mutating(bounds):
 @pytest.mark.parametrize(
     ("field", "value"),
     [("num_iterations", -1)]
-    + [("initial_temp", value) for value in (0.0, -1.0, 1e-4, float("nan"), float("inf"))]
+    + [("initial_temperature", value) for value in (0.0, -1.0, 1e-4, float("nan"), float("inf"))]
     + [("cooling_rate", value) for value in (0.0, -0.1, 1.0, 1.1, float("nan"), float("inf"))]
-    + [("min_temp", value) for value in (0.0, -1.0, 200.0, float("nan"), float("inf"))]
+    + [("min_temperature", value) for value in (0.0, -1.0, 200.0, float("nan"), float("inf"))]
     + [("weight_1_move", value) for value in (-0.1, float("nan"), float("inf"))]
     + [("weight_kempe", value) for value in (-0.1, float("nan"), float("inf"))]
     + [("weight_2_swap", value) for value in (-0.1, float("nan"), float("inf"))],
@@ -202,10 +202,10 @@ def test_sa_params_rejects_invalid_values_without_mutating(field, value):
 )
 def test_sa_set_temp_bounds_rejects_invalid_ranges_without_mutating(bounds):
     params = solvers.SimulatedAnnealing()
-    params.set_temp_bounds(0.5, 50.0)
+    params.set_temperature_bounds(0.5, 50.0)
     with pytest.raises(ValueError, match="temp"):
-        params.set_temp_bounds(*bounds)
-    assert (params.min_temp, params.initial_temp) == (0.5, 50.0)
+        params.set_temperature_bounds(*bounds)
+    assert (params.min_temperature, params.initial_temperature) == (0.5, 50.0)
 
 
 @pytest.mark.parametrize(
@@ -394,25 +394,25 @@ def test_room_properties_are_read_only(field, value):
 
 
 @pytest.mark.parametrize(
-    ("code", "students", "feasible_rooms", "match"),
+    ("code", "students", "eligible_rooms", "match"),
     [
         ("", ["a"], ["R0"], "Section code"),
         ("S", [], ["R0"], "students"),
         ("S", [""], ["R0"], "students"),
         ("S", ["a", "a"], ["R0"], "students"),
-        ("S", ["a"], [], "feasible_rooms"),
-        ("S", ["a"], [""], "feasible_rooms"),
-        ("S", ["a"], ["R0", "R0"], "feasible_rooms"),
+        ("S", ["a"], [], "eligible_rooms"),
+        ("S", ["a"], [""], "eligible_rooms"),
+        ("S", ["a"], ["R0", "R0"], "eligible_rooms"),
     ],
 )
-def test_exam_section_rejects_invalid_constructor_arguments(code, students, feasible_rooms, match):
+def test_exam_section_rejects_invalid_constructor_arguments(code, students, eligible_rooms, match):
     with pytest.raises(ValueError, match=match):
-        solvers.ExamSection(code, students, feasible_rooms)
+        solvers.ExamSection(code, students, eligible_rooms)
 
 
 @pytest.mark.parametrize(
     ("field", "value"),
-    [("code", "S2"), ("students", ["b"]), ("feasible_rooms", ["R1"])],
+    [("code", "S2"), ("students", ["b"]), ("eligible_rooms", ["R1"])],
 )
 def test_exam_section_properties_are_read_only(field, value):
     section = solvers.ExamSection("S1", ["a"], ["R0"])
@@ -421,20 +421,20 @@ def test_exam_section_properties_are_read_only(field, value):
 
 
 @pytest.mark.parametrize(
-    ("code", "credits", "feasible_timestamps", "match"),
+    ("code", "credits", "eligible_timestamps", "match"),
     [
         ("", 3, [0], "Exam code"),
         ("E", 0, [0], "credits"),
         ("E", -1, [0], "credits"),
-        ("E", 3, [], "feasible_timestamps"),
-        ("E", 3, [100, 100], "feasible_timestamps"),
-        ("E", 3, [200, 100, 200], "feasible_timestamps"),
+        ("E", 3, [], "eligible_timestamps"),
+        ("E", 3, [100, 100], "eligible_timestamps"),
+        ("E", 3, [200, 100, 200], "eligible_timestamps"),
     ],
 )
-def test_exam_rejects_invalid_constructor_arguments(code, credits, feasible_timestamps, match):
+def test_exam_rejects_invalid_constructor_arguments(code, credits, eligible_timestamps, match):
     section = solvers.ExamSection("S", ["student"], ["R0"])
     with pytest.raises(ValueError, match=match):
-        solvers.Exam(code, credits, [section], feasible_timestamps)
+        solvers.Exam(code, credits, [section], eligible_timestamps)
 
 
 @pytest.mark.parametrize(
@@ -467,7 +467,7 @@ def test_exam_rejects_invalid_sections(case, match):
         ("code", "E2"),
         ("credits", 4),
         ("sections", [solvers.ExamSection("S2", ["b"], ["R0"])]),
-        ("feasible_timestamps", [100]),
+        ("eligible_timestamps", [100]),
     ],
 )
 def test_exam_properties_are_read_only(field, value):
@@ -520,7 +520,7 @@ def test_problem_rejects_unknown_feasible_room_code_without_crashing():
         import solvers
 
         exam = solvers.Exam("E", 3, [solvers.ExamSection("S", ["student"], ["MISSING"])], [0])
-        with pytest.raises(ValueError, match="unknown feasible room code"):
+        with pytest.raises(ValueError, match="unknown eligible room code"):
             solvers.ProblemData([exam], [solvers.Room("R0", 10)])
         """)
 
@@ -725,7 +725,7 @@ def test_assign_rooms_rejects_an_ineligible_slot():
         make_exam(0, 5, ["R0"], [TIMESTAMPS[0]]),
         make_exam(1, 5, ["R0"], [TIMESTAMPS[1]]),
     ]
-    with pytest.raises(ValueError, match="infeasible slot"):
+    with pytest.raises(ValueError, match="ineligible slot"):
         assign_rooms_for(exams, [10], [1, 1])
 
 
@@ -747,7 +747,7 @@ def test_evaluate_schedule_rejects_invalid_schedules():
 
     with pytest.raises(ValueError, match="Schedule length"):
         solvers.evaluate_schedule(problem, [0])
-    with pytest.raises(ValueError, match="infeasible slot"):
+    with pytest.raises(ValueError, match="ineligible slot"):
         solvers.evaluate_schedule(problem, [0, 1])
     with pytest.raises(ValueError, match="conflict"):
         solvers.evaluate_schedule(problem, [0, 0])
@@ -803,11 +803,11 @@ def test_diagnose_schedule_reports_violations_and_high_load_without_throwing():
     # Slot 1 has E1+E2 (4/4 seats, 2 min_rooms > 1 room -> pool violation).
     overloaded_schedule = [0, 1, 1]
     overloaded = solvers.diagnose_schedule(problem, overloaded_schedule, high_load_params)
-    assert overloaded.stage_1_feasible is False
-    assert overloaded.student_conflicts == 0
-    assert overloaded.student_conflict_pairs == 0
+    assert overloaded.is_stage_1_feasible is False
+    assert overloaded.weighted_student_conflicts == 0
+    assert overloaded.conflicting_exam_pairs == 0
     assert overloaded.pool_violations == 1
-    assert overloaded.infeasible_slot_assignments == 0
+    assert overloaded.ineligible_slot_assignments == 0
     assert overloaded.high_load_penalty > 0.0
     assert overloaded.total_penalty == pytest.approx(
         overloaded.proximity_penalty + overloaded.high_load_penalty
@@ -816,14 +816,14 @@ def test_diagnose_schedule_reports_violations_and_high_load_without_throwing():
     # Conflicting + infeasible-slot schedule stays finite and reports exact counts.
     infeasible_schedule = [0, 0, 0]
     diagnosed = solvers.diagnose_schedule(problem, infeasible_schedule, high_load_params)
-    assert diagnosed.stage_1_feasible is False
-    assert diagnosed.student_conflicts == 2
-    assert diagnosed.student_conflict_pairs == 2
-    assert diagnosed.infeasible_slot_assignments == 1
+    assert diagnosed.is_stage_1_feasible is False
+    assert diagnosed.weighted_student_conflicts == 2
+    assert diagnosed.conflicting_exam_pairs == 2
+    assert diagnosed.ineligible_slot_assignments == 1
     assert diagnosed.pool_violations == 1
     assert diagnosed.proximity_penalty == 0.0
     assert diagnosed.high_load_penalty > 0.0
-    assert diagnosed.to_dict()["stage_1_feasible"] is False
+    assert diagnosed.to_dict()["is_stage_1_feasible"] is False
 
     # Feasible two-room problem with strictly positive high-load penalty matches evaluate_schedule.
     two_room_problem = solvers.ProblemData(
@@ -844,7 +844,7 @@ def test_diagnose_schedule_reports_violations_and_high_load_without_throwing():
     )
     feasible_diagnostics = solvers.diagnose_schedule(two_room_problem, [0, 1], low_threshold_params)
     expected_total = solvers.evaluate_schedule(two_room_problem, [0, 1], low_threshold_params)
-    assert feasible_diagnostics.stage_1_feasible is True
+    assert feasible_diagnostics.is_stage_1_feasible is True
     assert feasible_diagnostics.high_load_penalty > 0.0
     assert feasible_diagnostics.total_penalty == pytest.approx(expected_total, rel=1e-12, abs=1e-12)
 
@@ -900,23 +900,23 @@ def test_stage_1_feasibility_validation_and_diagnostics_agree_across_all_categor
     ):
         evaluated_penalty = solvers.evaluate_schedule(problem, valid_schedule, evaluation_params)
         diagnostics = solvers.diagnose_schedule(problem, valid_schedule, evaluation_params)
-        assert diagnostics.stage_1_feasible is True
-        assert diagnostics.infeasible_slot_assignments == 0
-        assert diagnostics.student_conflicts == 0
-        assert diagnostics.student_conflict_pairs == 0
+        assert diagnostics.is_stage_1_feasible is True
+        assert diagnostics.ineligible_slot_assignments == 0
+        assert diagnostics.weighted_student_conflicts == 0
+        assert diagnostics.conflicting_exam_pairs == 0
         assert diagnostics.pool_violations == 0
         assert diagnostics.total_penalty == pytest.approx(evaluated_penalty)
 
     # 2. Ineligible time slot (E2 only permits slot 0).
     ineligible_schedule = [0, 1, 1]
-    with pytest.raises(ValueError, match="infeasible slot"):
+    with pytest.raises(ValueError, match="ineligible slot"):
         solvers.validate_schedule(problem, ineligible_schedule)
-    with pytest.raises(ValueError, match="infeasible slot"):
+    with pytest.raises(ValueError, match="ineligible slot"):
         solvers.evaluate_schedule(problem, ineligible_schedule)
     ineligible_diagnostics = solvers.diagnose_schedule(problem, ineligible_schedule)
-    assert ineligible_diagnostics.stage_1_feasible is False
-    assert ineligible_diagnostics.infeasible_slot_assignments == 1
-    assert ineligible_diagnostics.student_conflicts == 0
+    assert ineligible_diagnostics.is_stage_1_feasible is False
+    assert ineligible_diagnostics.ineligible_slot_assignments == 1
+    assert ineligible_diagnostics.weighted_student_conflicts == 0
     assert ineligible_diagnostics.pool_violations == 0
 
     # 3. Student conflict (E0 and E1 share "shared" in slot 0 with ample room capacity).
@@ -937,10 +937,10 @@ def test_stage_1_feasibility_validation_and_diagnostics_agree_across_all_categor
     with pytest.raises(ValueError, match="conflict in slot"):
         solvers.evaluate_schedule(room_pair_problem, conflict_schedule)
     conflict_diagnostics = solvers.diagnose_schedule(room_pair_problem, conflict_schedule)
-    assert conflict_diagnostics.stage_1_feasible is False
-    assert conflict_diagnostics.student_conflicts == 1
-    assert conflict_diagnostics.student_conflict_pairs == 1
-    assert conflict_diagnostics.infeasible_slot_assignments == 0
+    assert conflict_diagnostics.is_stage_1_feasible is False
+    assert conflict_diagnostics.weighted_student_conflicts == 1
+    assert conflict_diagnostics.conflicting_exam_pairs == 1
+    assert conflict_diagnostics.ineligible_slot_assignments == 0
     assert conflict_diagnostics.pool_violations == 0
 
     # 4. Restricted room pool overload (seat overload and room-count-only overload).
@@ -956,10 +956,10 @@ def test_stage_1_feasibility_validation_and_diagnostics_agree_across_all_categor
     with pytest.raises(ValueError, match="exceeds room pool"):
         solvers.evaluate_schedule(seat_overload_problem, [0, 0])
     seat_overload_diagnostics = solvers.diagnose_schedule(seat_overload_problem, [0, 0])
-    assert seat_overload_diagnostics.stage_1_feasible is False
+    assert seat_overload_diagnostics.is_stage_1_feasible is False
     assert seat_overload_diagnostics.pool_violations >= 1
-    assert seat_overload_diagnostics.student_conflicts == 0
-    assert seat_overload_diagnostics.infeasible_slot_assignments == 0
+    assert seat_overload_diagnostics.weighted_student_conflicts == 0
+    assert seat_overload_diagnostics.ineligible_slot_assignments == 0
 
     # Room-count-only overload: 3 * 5 = 15 <= 25 seats in {R0, R1}, but 3 min_rooms > 2 rooms.
     room_overload_problem = solvers.ProblemData(
@@ -975,10 +975,10 @@ def test_stage_1_feasibility_validation_and_diagnostics_agree_across_all_categor
     with pytest.raises(ValueError, match="exceeds room pool .* room count"):
         solvers.evaluate_schedule(room_overload_problem, [0, 0, 0])
     room_overload_diagnostics = solvers.diagnose_schedule(room_overload_problem, [0, 0, 0])
-    assert room_overload_diagnostics.stage_1_feasible is False
+    assert room_overload_diagnostics.is_stage_1_feasible is False
     assert room_overload_diagnostics.pool_violations == 1
-    assert room_overload_diagnostics.student_conflicts == 0
-    assert room_overload_diagnostics.infeasible_slot_assignments == 0
+    assert room_overload_diagnostics.weighted_student_conflicts == 0
+    assert room_overload_diagnostics.ineligible_slot_assignments == 0
 
     # 5. Structural errors (length mismatch and out-of-range slots).
     for bad_schedule, expected_pattern in (
@@ -1070,19 +1070,19 @@ def test_asymmetric_two_campus_tight_bounds_reject_overloaded_slot():
     with pytest.raises(ValueError, match="exceeds total room capacity"):
         solvers.evaluate_schedule(problem, [0, 0, 0])
     overloaded_diagnostics = solvers.diagnose_schedule(problem, [0, 0, 0])
-    assert overloaded_diagnostics.stage_1_feasible is False
+    assert overloaded_diagnostics.is_stage_1_feasible is False
     assert overloaded_diagnostics.pool_violations >= 1
 
     # Splitting E2 into slot 1 leaves 6 <= 6 rooms and 160 <= 170 seats in slot 0.
     solvers.validate_schedule(problem, [0, 0, 1])
     feasible_diagnostics = solvers.diagnose_schedule(problem, [0, 0, 1])
-    assert feasible_diagnostics.stage_1_feasible is True
+    assert feasible_diagnostics.is_stage_1_feasible is True
 
     # Constructive Stage-1 search must respect the tightened per-campus bounds.
     constructed = solvers.construct_slots(
         problem, solvers.DsaturConstruction(), solvers.EvaluationParams(), base_seed=42
     )
-    assert constructed.found is True
+    assert constructed.is_found is True
     assert len(set(constructed.schedule)) >= 2
 
 
@@ -1119,7 +1119,7 @@ def test_infeasible_campus_rooms_are_pruned_before_building_room_pools():
     with pytest.raises(ValueError, match="exceeds room pool"):
         solvers.evaluate_schedule(problem, [0, 0])
     diagnostics = solvers.diagnose_schedule(problem, [0, 0])
-    assert diagnostics.stage_1_feasible is False
+    assert diagnostics.is_stage_1_feasible is False
     assert diagnostics.pool_violations >= 1
     solvers.validate_schedule(problem, [0, 1])
 
@@ -1143,8 +1143,8 @@ def test_infeasible_campus_rooms_are_pruned_before_building_room_pools():
 
 
 def test_single_room_section_checks_per_campus_room_existence_regardless_of_student_count():
-    # Oral exam sections (`single_room=True`) occupy exactly 1 room regardless of student count,
-    # so any campus with at least one eligible room is feasible even when students > room capacity.
+    # Oral exam sections (`is_single_room=True`) occupy exactly 1 room regardless of student count,
+    # so any campus with at least one eligible room is feasible even when min seats > room capacity.
     rooms = [
         solvers.Room("XT1", 20, "Xuan Thuy"),
         solvers.Room("HL1", 30, "Hoa Lac"),
@@ -1159,7 +1159,7 @@ def test_single_room_section_checks_per_campus_room_existence_regardless_of_stud
                     f"S_ORAL_{exam_index}",
                     [f"o_{exam_index}_{student}" for student in range(60)],
                     ["XT1", "HL1"],
-                    single_room=True,
+                    is_single_room=True,
                 )
             ],
             timestamps,
@@ -1177,5 +1177,5 @@ def test_single_room_section_checks_per_campus_room_existence_regardless_of_stud
         solvers.validate_schedule(problem, [0, 0, 0])
 
     # A single_room section with no eligible room on any campus is rejected immediately.
-    with pytest.raises(ValueError, match="feasible_rooms must not be empty"):
-        solvers.ExamSection("S_ORAL_EMPTY", ["o_0"], [], single_room=True)
+    with pytest.raises(ValueError, match="eligible_rooms must not be empty"):
+        solvers.ExamSection("S_ORAL_EMPTY", ["o_0"], [], is_single_room=True)

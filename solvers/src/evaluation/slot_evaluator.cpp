@@ -52,8 +52,8 @@ auto build_conflict_weights(const ProblemData& problem) -> JaggedArray<double> {
     const auto exam_credits = double(problem.exams.credits[exam]);
     const Span<const ExamId> conflict_exams = problem.conflicts.neighbors(exam);
     const Span<const int> shared_counts = problem.conflicts.shared_students(exam);
-    for (const auto [neighbor_index, neighbor] : enumerate(conflict_exams)) {
-      const auto neighbor_credits = double(problem.exams.credits[neighbor]);
+    for (const auto [neighbor_index, neighbor_exam] : enumerate(conflict_exams)) {
+      const auto neighbor_credits = double(problem.exams.credits[neighbor_exam]);
       weights.append(double(shared_counts[neighbor_index]) * (exam_credits + neighbor_credits));
     }
     weights.finish_row();
@@ -101,22 +101,22 @@ void SlotEvaluator::accumulate_proximity_deltas(
     ExamId exam,
     SlotId assigned_slot,
     ScheduleView schedule,
-    Matrix<double>& proximity_delta
+    Matrix<double>& proximity_deltas
 ) const noexcept {
   assert(schedule.size() == problem_->exams.count());
-  assert(proximity_delta.num_rows() == problem_->exams.count());
-  assert(proximity_delta.num_cols() == problem_->slots.count());
+  assert(proximity_deltas.num_rows() == problem_->exams.count());
+  assert(proximity_deltas.num_cols() == problem_->slots.count());
 
   const Span<const double> decay_row = proximity_penalties_.row(assigned_slot);
   const Span<const ExamId> conflict_exams = problem_->conflicts.neighbors(exam);
   const Span<const double> weights = conflict_weights_[exam];
 
-  for (const auto [neighbor_index, neighbor] : enumerate(conflict_exams)) {
-    if (schedule[neighbor] != UNASSIGNED_SLOT) {
+  for (const auto [neighbor_index, neighbor_exam] : enumerate(conflict_exams)) {
+    if (schedule[neighbor_exam] != UNASSIGNED_SLOT) {
       continue;
     }
     const double weight = weights[neighbor_index];
-    Span<double> destination = proximity_delta.row(neighbor);
+    Span<double> destination = proximity_deltas.row(neighbor_exam);
 
     // `decay_row[assigned_slot]` is `INF`; save and restore it to keep one vectorizable loop.
     const double saved = destination[assigned_slot];
@@ -142,11 +142,11 @@ auto SlotEvaluator::pool_load_penalty(PoolId pool, SlotLoad load) const noexcept
   const double room_excess =
       squared_excess(double(load.min_rooms), curve.room_threshold, curve.room_scale);
   const double seat_excess =
-      squared_excess(double(load.students), curve.seat_threshold, curve.seat_scale);
+      squared_excess(double(load.min_seats), curve.seat_threshold, curve.seat_scale);
   return high_load_penalty_weight_ * (room_excess + seat_excess);
 }
 
-auto SlotEvaluator::pool_load_delta(
+auto SlotEvaluator::pool_load_penalty_delta(
     const Matrix<SlotLoad>& slot_loads,
     SlotId slot,
     PoolId pool,
@@ -166,11 +166,11 @@ auto SlotEvaluator::evaluate_proximity_penalty(ScheduleView schedule) const noex
     }
     const Span<const ExamId> conflict_exams = problem_->conflicts.neighbors(exam);
     const Span<const double> weights = conflict_weights_[exam];
-    for (const auto [neighbor_index, neighbor] : enumerate(conflict_exams)) {
-      if (neighbor <= exam) {
+    for (const auto [neighbor_index, neighbor_exam] : enumerate(conflict_exams)) {
+      if (neighbor_exam <= exam) {
         continue;
       }
-      const SlotId neighbor_slot = schedule[neighbor];
+      const SlotId neighbor_slot = schedule[neighbor_exam];
       if (neighbor_slot == UNASSIGNED_SLOT || neighbor_slot == slot) {
         continue;
       }
@@ -191,7 +191,7 @@ auto SlotEvaluator::evaluate_high_load_penalty(const Matrix<SlotLoad>& slot_load
   return total;
 }
 
-auto SlotEvaluator::evaluate_schedule_breakdown(SlotScheduleView state) const noexcept
+auto SlotEvaluator::evaluate_schedule_breakdown(SlotScheduleStateView state) const noexcept
     -> PenaltyBreakdown {
   assert(state.slot_loads != nullptr);
   PenaltyBreakdown breakdown;
@@ -202,12 +202,14 @@ auto SlotEvaluator::evaluate_schedule_breakdown(SlotScheduleView state) const no
   return breakdown;
 }
 
-auto SlotEvaluator::evaluate_schedule(SlotScheduleView state) const noexcept -> double {
+auto SlotEvaluator::evaluate_schedule(SlotScheduleStateView state) const noexcept -> double {
   return evaluate_schedule_breakdown(state).total();
 }
 
-auto SlotEvaluator::delta_single(ScheduleView schedule, SingleMoveQuery query) const noexcept
-    -> double {
+auto SlotEvaluator::delta_proximity_move(
+    ScheduleView schedule,
+    SingleMoveQuery query
+) const noexcept -> double {
   const SlotId current_slot = schedule[query.exam];
   if (query.new_slot == current_slot) {
     return 0.0;
@@ -221,19 +223,19 @@ auto SlotEvaluator::delta_single(ScheduleView schedule, SingleMoveQuery query) c
                                          : Span<const double>{};
   double delta = 0.0;
 
-  for (const auto [neighbor_index, conflict_exam] : enumerate(conflict_exams)) {
-    if (conflict_exam == query.ignore_exam) {
+  for (const auto [neighbor_index, neighbor_exam] : enumerate(conflict_exams)) {
+    if (neighbor_exam == query.ignore_exam) {
       continue;
     }
-    const SlotId conflict_slot = schedule[conflict_exam];
-    if (conflict_slot == UNASSIGNED_SLOT) {
+    const SlotId neighbor_slot = schedule[neighbor_exam];
+    if (neighbor_slot == UNASSIGNED_SLOT) {
       continue;
     }
-    assert(conflict_slot != query.new_slot);
-    double penalty_difference = new_row[conflict_slot];
+    assert(neighbor_slot != query.new_slot);
+    double penalty_difference = new_row[neighbor_slot];
     if (current_slot != UNASSIGNED_SLOT) {
-      assert(conflict_slot != current_slot);
-      penalty_difference -= old_row[conflict_slot];
+      assert(neighbor_slot != current_slot);
+      penalty_difference -= old_row[neighbor_slot];
     }
     delta += weights[neighbor_index] * penalty_difference;
   }
@@ -241,7 +243,7 @@ auto SlotEvaluator::delta_single(ScheduleView schedule, SingleMoveQuery query) c
 }
 
 auto SlotEvaluator::delta_high_load_move(
-    SlotScheduleView state,
+    SlotScheduleStateView state,
     ExamId exam,
     SlotId new_slot
 ) const noexcept -> double {
@@ -255,21 +257,24 @@ auto SlotEvaluator::delta_high_load_move(
   }
   double delta = 0.0;
   for (const PoolDemand& demand : problem_->exams.pool_demands[exam]) {
-    delta += pool_load_delta(*state.slot_loads, new_slot, demand.pool, demand.load);
+    delta += pool_load_penalty_delta(*state.slot_loads, new_slot, demand.pool, demand.load);
     if (current_slot != UNASSIGNED_SLOT) {
-      delta += pool_load_delta(*state.slot_loads, current_slot, demand.pool, -demand.load);
+      delta += pool_load_penalty_delta(*state.slot_loads, current_slot, demand.pool, -demand.load);
     }
   }
   return delta;
 }
 
-auto SlotEvaluator::delta_move(SlotScheduleView state, ExamId exam, SlotId new_slot) const noexcept
-    -> double {
+auto SlotEvaluator::delta_move(
+    SlotScheduleStateView state,
+    ExamId exam,
+    SlotId new_slot
+) const noexcept -> double {
   assert(state.slot_loads != nullptr);
   if (new_slot == state.schedule[exam]) {
     return 0.0;
   }
-  return delta_single(
+  return delta_proximity_move(
              state.schedule, {.exam = exam, .new_slot = new_slot, .ignore_exam = INVALID_EXAM}
          )
          + delta_high_load_move(state, exam, new_slot);
@@ -286,14 +291,14 @@ auto SlotEvaluator::delta_two_slot_high_load(
   }
   double delta = 0.0;
   for (const PoolLoadDelta& entry : pool_deltas) {
-    delta += pool_load_delta(slot_loads, positive_slot, entry.pool, entry.delta);
-    delta += pool_load_delta(slot_loads, negative_slot, entry.pool, -entry.delta);
+    delta += pool_load_penalty_delta(slot_loads, positive_slot, entry.pool, entry.delta);
+    delta += pool_load_penalty_delta(slot_loads, negative_slot, entry.pool, -entry.delta);
   }
   return delta;
 }
 
 auto SlotEvaluator::delta_swap(
-    SlotScheduleView state,
+    SlotScheduleStateView state,
     ExamId exam_1,
     ExamId exam_2,
     Span<const PoolLoadDelta> pool_deltas
@@ -308,13 +313,17 @@ auto SlotEvaluator::delta_swap(
 
   // Ignore the partner exam on both sides: their mutual time distance is symmetric and unchanged.
   const double delta =
-      delta_single(state.schedule, {.exam = exam_1, .new_slot = slot_2, .ignore_exam = exam_2})
-      + delta_single(state.schedule, {.exam = exam_2, .new_slot = slot_1, .ignore_exam = exam_1});
+      delta_proximity_move(
+          state.schedule, {.exam = exam_1, .new_slot = slot_2, .ignore_exam = exam_2}
+      )
+      + delta_proximity_move(
+          state.schedule, {.exam = exam_2, .new_slot = slot_1, .ignore_exam = exam_1}
+      );
   return delta + delta_two_slot_high_load(*state.slot_loads, slot_1, slot_2, pool_deltas);
 }
 
-auto SlotEvaluator::delta_symmetric_reassignments(
-    SlotScheduleView state,
+auto SlotEvaluator::delta_symmetric_reassignment(
+    SlotScheduleStateView state,
     SymmetricReassignment reassignment
 ) const noexcept -> double {
   assert(state.slot_loads != nullptr);
@@ -335,17 +344,17 @@ auto SlotEvaluator::delta_symmetric_reassignments(
         (old_slot == reassignment.source_slot && new_slot == reassignment.target_slot)
         || (old_slot == reassignment.target_slot && new_slot == reassignment.source_slot)
     );
-    const bool moving_to_target = old_slot == reassignment.source_slot;
-    const Span<const double> old_row = moving_to_target ? source_row : target_row;
-    const Span<const double> new_row = moving_to_target ? target_row : source_row;
+    const bool is_moving_to_target = old_slot == reassignment.source_slot;
+    const Span<const double> old_row = is_moving_to_target ? source_row : target_row;
+    const Span<const double> new_row = is_moving_to_target ? target_row : source_row;
     const Span<const ExamId> conflict_exams = problem_->conflicts.neighbors(exam);
     const Span<const double> weights = conflict_weights_[exam];
 
-    for (const auto [neighbor_index, neighbor] : enumerate(conflict_exams)) {
-      if (reassignment.in_subset[neighbor] != 0) {
+    for (const auto [neighbor_index, neighbor_exam] : enumerate(conflict_exams)) {
+      if (reassignment.is_in_subset[neighbor_exam] != 0) {
         continue;
       }
-      const SlotId neighbor_slot = state.schedule[neighbor];
+      const SlotId neighbor_slot = state.schedule[neighbor_exam];
       if (neighbor_slot == UNASSIGNED_SLOT) {
         continue;
       }

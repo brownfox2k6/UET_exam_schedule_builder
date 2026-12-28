@@ -32,7 +32,7 @@ public:
     Vector<std::string> codes;
     Vector<int> credits;
     Vector<int> student_counts;
-    JaggedArray<SlotId> feasible_slots;
+    JaggedArray<SlotId> eligible_slots;
     JaggedArray<PoolDemand> pool_demands;
 
     [[nodiscard]] auto count() const noexcept -> int { return codes.size(); }
@@ -58,7 +58,7 @@ public:
     Vector<int> student_counts;
     Vector<uint8_t> is_single_room;
     Vector<int> min_rooms;
-    JaggedArray<RoomId> feasible_rooms;
+    JaggedArray<RoomId> eligible_rooms;
 
     [[nodiscard]] auto count() const noexcept -> int { return codes.size(); }
     [[nodiscard]] auto ids() const noexcept -> std::ranges::iota_view<SectionId, SectionId> {

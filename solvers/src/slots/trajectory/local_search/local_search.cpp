@@ -25,17 +25,17 @@ void run(
   int64_t consecutive_failures = 0;
 
   while (improvements < max_improvements && consecutive_failures < patience) {
-    if (search_run.check_budget()) {
+    if (search_run.is_budget_expired()) {
       break;
     }
     const std::optional<NeighborhoodMove> move =
-        sampler.sample(state, params.move_probabilities(), random_engine);
-    const double tolerance = improvement_tolerance(state.penalty());
-    const bool candidate_applied = move.has_value() && move->delta < -tolerance;
+        sampler.sample(state, params.move_weights(), random_engine);
+    const double tolerance = penalty_tolerance(state.penalty());
+    const bool is_improving_move = move.has_value() && move->delta < -tolerance;
     bool improved = false;
-    if (candidate_applied) {
+    if (is_improving_move) {
       state.apply(*move);
-      improved = search_run.record_candidate(state);
+      improved = search_run.try_update_incumbent(state);
       if (!improved) {
         // Exact penalty verification rejected the drift-affected move; roll back to incumbent.
         search_run.restore_incumbent(state);
@@ -54,7 +54,8 @@ void run(
     }
     // Applying and verifying a move is much heavier than a rejected sample, so force a wall-clock
     // check here instead of waiting for the next throttled check interval.
-    if (candidate_applied && improvements < max_improvements && search_run.check_budget(true)) {
+    if (is_improving_move && improvements < max_improvements
+        && search_run.is_budget_expired(true)) {
       break;
     }
   }

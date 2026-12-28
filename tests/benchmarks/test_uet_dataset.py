@@ -125,7 +125,7 @@ def test_load_uet_242_1_deterministic_ordering_and_metadata():
     assert first.problem.sections.count == 61
     assert first.problem.rooms.count == 35
     assert first.problem.slots.count == 21
-    # Oral sections are marked single_room=True; seated sections default to False.
+    # Oral sections are marked is_single_room=True; seated sections default to False.
     oral_flags = [
         section.single_room
         for group in first.exam_sections
@@ -168,7 +168,7 @@ def test_load_uet_242_2_grouping_room_pools_and_capacity_override():
     assert by_section.metadata.room_capacity == 40
     assert {room.capacity for room in by_section.rooms} == {40}
     assert all(
-        len(section.feasible_rooms) == 45 for exam in by_section.exams for section in exam.sections
+        len(section.eligible_rooms) == 45 for exam in by_section.exams for section in exam.sections
     )
 
 

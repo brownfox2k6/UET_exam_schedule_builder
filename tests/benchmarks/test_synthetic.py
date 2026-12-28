@@ -28,13 +28,13 @@ def _snapshot_instance(instance: SyntheticInstance) -> dict[str, Any]:
             (
                 exam.code,
                 exam.credits,
-                list(exam.feasible_timestamps),
+                list(exam.eligible_timestamps),
                 [
                     (
                         section.code,
                         list(section.students),
-                        list(section.feasible_rooms),
-                        section.single_room,
+                        list(section.eligible_rooms),
+                        section.is_single_room,
                     )
                     for section in exam.sections
                 ],
@@ -115,12 +115,12 @@ def test_named_tiers_structural_properties_and_stage1_feasibility(tier: Syntheti
     assert config.oral_section_ratio == pytest.approx(0.20)
     assert instance.metadata.num_restricted_sections >= 1
     assert any(
-        len(section.feasible_rooms) < instance.problem.rooms.count
+        len(section.eligible_rooms) < instance.problem.rooms.count
         for exam in instance.exams
         for section in exam.sections
     )
     oral_section_count = sum(
-        1 for exam in instance.exams for section in exam.sections if section.single_room
+        1 for exam in instance.exams for section in exam.sections if section.is_single_room
     )
     assert instance.metadata.num_oral_sections == oral_section_count
     assert instance.metadata.num_oral_sections >= 1
@@ -154,7 +154,7 @@ def _assert_stage2_planted_feasibility(instance: SyntheticInstance) -> None:
         list(instance.planted_schedule),
         solvers.RoomAssignmentParams(slot_time_limit=5.0, num_workers=1),
     )
-    assert room_result.found is True
+    assert room_result.is_found is True
 
     rooms_by_index = list(instance.rooms)
     section_index = 0
@@ -166,13 +166,13 @@ def _assert_stage2_planted_feasibility(instance: SyntheticInstance) -> None:
             assigned_indices = list(room_result.rooms_for_section(section_index))
             section_index += 1
             assert len(assigned_indices) >= 1
-            eligible_codes = set(section.feasible_rooms)
+            eligible_codes = set(section.eligible_rooms)
             assigned_rooms = [rooms_by_index[index] for index in assigned_indices]
             assert all(room.code in eligible_codes for room in assigned_rooms)
             assert len({room.campus for room in assigned_rooms}) == 1
             assert slot_rooms.isdisjoint(assigned_indices)
             slot_rooms.update(assigned_indices)
-            if section.single_room:
+            if section.is_single_room:
                 assert len(assigned_indices) == 1
             else:
                 assert sum(room.capacity for room in assigned_rooms) >= len(section.students)
@@ -202,7 +202,7 @@ def test_tight_capacity_and_oral_sections_remain_stage1_feasible():
     )
     instance = generate_synthetic_instance(config, seed=7)
 
-    assert any(section.single_room for exam in instance.exams for section in exam.sections)
+    assert any(section.is_single_room for exam in instance.exams for section in exam.sections)
     solvers.validate_schedule(instance.problem, list(instance.planted_schedule))
     _assert_stage2_planted_feasibility(instance)
 
@@ -243,7 +243,9 @@ def test_boundary_configs_remain_stage1_feasible():
     sparse_instance = generate_synthetic_instance(sparse_config, seed=11)
     assert sparse_instance.metadata.realized_conflict_density == 1.0
     assert sparse_instance.metadata.num_restricted_sections == sparse_instance.metadata.num_sections
-    assert all(section.single_room for exam in sparse_instance.exams for section in exam.sections)
+    assert all(
+        section.is_single_room for exam in sparse_instance.exams for section in exam.sections
+    )
     solvers.validate_schedule(sparse_instance.problem, list(sparse_instance.planted_schedule))
 
     # conflict_density=1.0 with num_exams > num_slots clamps to the cross-slot maximum.

@@ -28,14 +28,14 @@ struct PenaltyBreakdown {
 };
 
 /** Read-only view of an active Stage-1 schedule paired with its precomputed slot loads. */
-struct SlotScheduleView {
+struct SlotScheduleStateView {
   ScheduleView schedule;
   const Matrix<SlotLoad>* slot_loads = nullptr;
 };
 
 /**
  * Input subset, destination slots, and pre-aggregated room-pool deltas for
- * `SlotEvaluator::delta_symmetric_reassignments`.
+ * `SlotEvaluator::delta_symmetric_reassignment`.
  *
  * `pool_deltas` represents net load changes added to `target_slot` (and subtracted from
  * `source_slot`).
@@ -45,7 +45,7 @@ struct SymmetricReassignment {
   SlotId target_slot = UNASSIGNED_SLOT;
   Span<const ExamId> exams;
   Span<const SlotId> new_slots;
-  Span<const uint8_t> in_subset;
+  Span<const uint8_t> is_in_subset;
   Span<const PoolLoadDelta> pool_deltas;
 };
 
@@ -71,35 +71,38 @@ public:
 
   /**
    * Adds incremental proximity-penalty contributions of assigning `exam` to `assigned_slot` into
-   * `proximity_delta` for every unassigned conflicting neighbor across all other slots.
+   * `proximity_deltas` for every unassigned conflicting neighbor across all other slots.
    */
   void accumulate_proximity_deltas(
       ExamId exam,
       SlotId assigned_slot,
       ScheduleView schedule,
-      Matrix<double>& proximity_delta
+      Matrix<double>& proximity_deltas
   ) const noexcept;
 
   /**
    * Computes the exact decomposed Stage-1 penalty reusing precomputed per-slot room-pool loads
    * (zero heap allocations).
    */
-  [[nodiscard]] auto evaluate_schedule_breakdown(SlotScheduleView state) const noexcept
+  [[nodiscard]] auto evaluate_schedule_breakdown(SlotScheduleStateView state) const noexcept
       -> PenaltyBreakdown;
 
   /**
    * Computes the exact total Stage-1 penalty reusing precomputed per-slot room-pool loads
    * (zero heap allocations).
    */
-  [[nodiscard]] auto evaluate_schedule(SlotScheduleView state) const noexcept -> double;
+  [[nodiscard]] auto evaluate_schedule(SlotScheduleStateView state) const noexcept -> double;
 
   /** Computes the total Stage-1 penalty change of assigning or moving `exam` to `new_slot`. */
-  [[nodiscard]] auto delta_move(SlotScheduleView state, ExamId exam, SlotId new_slot) const noexcept
-      -> double;
+  [[nodiscard]] auto delta_move(
+      SlotScheduleStateView state,
+      ExamId exam,
+      SlotId new_slot
+  ) const noexcept -> double;
 
   /** Computes the soft high-load penalty change of assigning or moving `exam` to `new_slot`. */
   [[nodiscard]] auto delta_high_load_move(
-      SlotScheduleView state,
+      SlotScheduleStateView state,
       ExamId exam,
       SlotId new_slot
   ) const noexcept -> double;
@@ -116,7 +119,7 @@ public:
    * from `exam_2`'s slot); may be empty when `has_high_load_penalty()` is false.
    */
   [[nodiscard]] auto delta_swap(
-      SlotScheduleView state,
+      SlotScheduleStateView state,
       ExamId exam_1,
       ExamId exam_2,
       Span<const PoolLoadDelta> pool_deltas
@@ -126,8 +129,8 @@ public:
    * Computes the total Stage-1 penalty change of a two-slot symmetric reassignment (such as a
    * Kempe chain) whose internal edges preserve pairwise time distance.
    */
-  [[nodiscard]] auto delta_symmetric_reassignments(
-      SlotScheduleView state,
+  [[nodiscard]] auto delta_symmetric_reassignment(
+      SlotScheduleStateView state,
       SymmetricReassignment reassignment
   ) const noexcept -> double;
 
@@ -140,7 +143,7 @@ private:
 
   [[nodiscard]] auto pool_load_penalty(PoolId pool, SlotLoad load) const noexcept -> double;
 
-  [[nodiscard]] auto pool_load_delta(
+  [[nodiscard]] auto pool_load_penalty_delta(
       const Matrix<SlotLoad>& slot_loads,
       SlotId slot,
       PoolId pool,
@@ -152,8 +155,10 @@ private:
   [[nodiscard]] auto evaluate_high_load_penalty(const Matrix<SlotLoad>& slot_loads) const noexcept
       -> double;
 
-  [[nodiscard]] auto delta_single(ScheduleView schedule, SingleMoveQuery query) const noexcept
-      -> double;
+  [[nodiscard]] auto delta_proximity_move(
+      ScheduleView schedule,
+      SingleMoveQuery query
+  ) const noexcept -> double;
 
   [[nodiscard]] auto delta_two_slot_high_load(
       const Matrix<SlotLoad>& slot_loads,

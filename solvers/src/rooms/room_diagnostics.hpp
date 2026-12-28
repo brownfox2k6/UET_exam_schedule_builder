@@ -16,14 +16,14 @@ struct RoomAssignmentDiagnostics {
   int shared_room_conflicts = 0;
   int unassigned_sections = 0;
   int duplicate_room_assignments = 0;
-  int infeasible_room_assignments = 0;
+  int ineligible_room_assignments = 0;
   int multi_campus_sections = 0;
   int capacity_violations = 0;
   int room_count_violations = 0;
 
-  [[nodiscard]] constexpr auto stage_2_feasible() const noexcept -> bool {
+  [[nodiscard]] constexpr auto is_stage_2_feasible() const noexcept -> bool {
     return shared_room_conflicts == 0 && unassigned_sections == 0 && duplicate_room_assignments == 0
-           && infeasible_room_assignments == 0 && multi_campus_sections == 0
+           && ineligible_room_assignments == 0 && multi_campus_sections == 0
            && capacity_violations == 0 && room_count_violations == 0;
   }
 

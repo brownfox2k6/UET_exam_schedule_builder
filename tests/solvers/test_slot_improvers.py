@@ -76,27 +76,27 @@ SLOT_IMPROVERS = [
         SlotImproverSpec(
             fast_params=lambda: solvers.SimulatedAnnealing(
                 num_iterations=1500,
-                initial_temp=50.0,
+                initial_temperature=50.0,
                 cooling_rate=0.995,
-                min_temp=0.01,
+                min_temperature=0.01,
             ),
             stochastic_params=lambda: solvers.SimulatedAnnealing(
                 num_iterations=1500,
-                initial_temp=50.0,
+                initial_temperature=50.0,
                 cooling_rate=0.995,
-                min_temp=0.01,
+                min_temperature=0.01,
             ),
             long_params=lambda: solvers.SimulatedAnnealing(
                 num_iterations=10_000_000,
-                initial_temp=50.0,
+                initial_temperature=50.0,
                 cooling_rate=0.9999,
-                min_temp=0.01,
+                min_temperature=0.01,
             ),
             unbounded_params=lambda: solvers.SimulatedAnnealing(
                 num_iterations=None,
-                initial_temp=50.0,
+                initial_temperature=50.0,
                 cooling_rate=0.9995,
-                min_temp=0.01,
+                min_temperature=0.01,
             ),
             expected_fast_iterations=1500,
             expected_long_max_iterations=10_000_000,
@@ -146,7 +146,7 @@ def _build_initial_schedule(exams, rooms, evaluation_params, seed: int = 55):
         evaluation_params,
         base_seed=seed,
     )
-    assert initial.found
+    assert initial.is_found
     return problem, initial
 
 
@@ -167,7 +167,7 @@ def test_slot_improver_rejects_invalid_schedules(spec):
         ([0], "Schedule length"),
         ([-1, 0], "out-of-range slot"),
         ([0, 5], "out-of-range slot"),
-        ([0, 1], "infeasible slot"),
+        ([0, 1], "ineligible slot"),
         ([0, 0], "conflict"),
     ):
         with pytest.raises(ValueError, match=match):
@@ -203,10 +203,10 @@ def test_slot_improver_valid_schedule_and_exact_penalty(spec, large_problem_data
     result = solvers.improve_slots(
         problem, initial.schedule, spec.fast_params(), helper_params.eval, base_seed=777
     )
-    assert result.found
+    assert result.is_found
     assert result.iterations >= 1
     assert result.elapsed_seconds >= 0.0
-    assert not result.stopped_early
+    assert not result.is_stopped_early
     if spec.expected_fast_iterations is not None:
         assert result.iterations == spec.expected_fast_iterations
     assert result.penalty <= initial.penalty + 1e-12
@@ -226,7 +226,7 @@ def test_slot_improver_accepts_default_parameters(spec):
     problem = solvers.ProblemData(exams, [solvers.Room("R0", 10), solvers.Room("R1", 10)])
 
     result = solvers.improve_slots(problem, [0, 1], type(spec.fast_params())())
-    assert result.found
+    assert result.is_found
     assert result.elapsed_seconds >= 0.0
     assert_valid_schedule(problem, exams, result.schedule)
     expected_penalty = compute_exact_penalty(
@@ -248,8 +248,8 @@ def test_slot_improver_determinism_without_time_limit(spec, large_problem_data):
         problem, initial.schedule, params, helper_params.eval, base_seed=12345
     )
 
-    assert first.found
-    assert second.found
+    assert first.is_found
+    assert second.is_found
     assert first.schedule == second.schedule
     assert first.penalty == second.penalty
     assert first.iterations == second.iterations
@@ -269,8 +269,8 @@ def test_slot_improver_stochasticity_with_different_seeds(spec, large_problem_da
         problem, initial.schedule, params, helper_params.eval, base_seed=222
     )
 
-    assert first.found
-    assert second.found
+    assert first.is_found
+    assert second.is_found
     assert (first.penalty, first.schedule) != (second.penalty, second.schedule)
 
 
@@ -292,7 +292,7 @@ def test_slot_improver_history_is_monotone_and_matches_result(spec, large_proble
         callback=record_progress,
     )
 
-    assert result.found
+    assert result.is_found
     assert result.history
     history_times = [point.elapsed_seconds for point in result.history]
     history_penalties = [point.penalty for point in result.history]
@@ -341,7 +341,7 @@ def test_slot_improver_callback_continuation_cancellation_and_exception(spec, la
     )
     assert seen_continue
     assert all(1 <= step <= with_none_return.iterations for step in seen_continue)
-    assert not with_none_return.stopped_early
+    assert not with_none_return.is_stopped_early
     assert with_none_return.schedule == baseline.schedule
     assert with_none_return.penalty == baseline.penalty
     assert with_none_return.iterations == baseline.iterations
@@ -360,10 +360,10 @@ def test_slot_improver_callback_continuation_cancellation_and_exception(spec, la
         base_seed=7,
         callback=cancel_immediately,
     )
-    assert cancelled.stopped_early
+    assert cancelled.is_stopped_early
     assert len(seen_cancel) == 1
     assert cancelled.iterations == seen_cancel[0]
-    assert cancelled.found
+    assert cancelled.is_found
     assert_valid_schedule(problem, exams, cancelled.schedule)
     assert cancelled.penalty == pytest.approx(
         compute_exact_penalty(
@@ -387,7 +387,7 @@ def test_slot_improver_callback_continuation_cancellation_and_exception(spec, la
     recovered = solvers.improve_slots(
         problem, initial.schedule, spec.fast_params(), helper_params.eval, base_seed=7
     )
-    assert recovered.found
+    assert recovered.is_found
     assert recovered.schedule == baseline.schedule
 
 
@@ -404,8 +404,8 @@ def test_slot_improver_respects_time_budget_and_unbounded_guard(spec, large_prob
         budget=solvers.SearchBudget(time_limit=1e-4),
         base_seed=42,
     )
-    assert bounded_long.found
-    assert bounded_long.stopped_early
+    assert bounded_long.is_found
+    assert bounded_long.is_stopped_early
     assert bounded_long.iterations < spec.expected_long_max_iterations
     assert_valid_schedule(problem, exams, bounded_long.schedule)
     assert bounded_long.penalty == pytest.approx(
@@ -422,8 +422,8 @@ def test_slot_improver_respects_time_budget_and_unbounded_guard(spec, large_prob
         budget=solvers.SearchBudget(time_limit=0.015),
         base_seed=42,
     )
-    assert bounded_unbounded.found
-    assert bounded_unbounded.stopped_early
+    assert bounded_unbounded.is_found
+    assert bounded_unbounded.is_stopped_early
     assert_valid_schedule(problem, exams, bounded_unbounded.schedule)
     assert bounded_unbounded.penalty == pytest.approx(
         compute_exact_penalty(
@@ -464,7 +464,7 @@ def test_slot_improver_handles_64bit_boundary_seeds(spec, base_seed):
     second = solvers.improve_slots(
         problem, [0, 1, 2], spec.fast_params(), evaluation_params, base_seed=base_seed
     )
-    assert first.found
+    assert first.is_found
     assert first.schedule == second.schedule
     assert first.penalty == second.penalty
     assert_valid_schedule(problem, exams, first.schedule)
@@ -505,7 +505,7 @@ def test_slot_improver_composes_with_solve_timetable(spec, make_constructor, lar
         room_params=helper_params.room_assignment,
         base_seed=42,
     )
-    assert timetable.slots.found
+    assert timetable.slots.is_found
     assert timetable.slots.schedule == stage_1b.schedule
     assert timetable.slots.penalty == stage_1b.penalty
     assert timetable.slots.iterations == stage_1a.iterations + stage_1b.iterations
@@ -525,7 +525,7 @@ def test_slot_improver_composes_with_solve_timetable(spec, make_constructor, lar
     assert history_times == sorted(history_times)
     assert all(earlier > later for earlier, later in zip(history_penalties, history_penalties[1:]))
     assert timetable.rooms is not None
-    assert timetable.rooms.found
+    assert timetable.rooms.is_found
     assert timetable.rooms.elapsed_seconds >= 0.0
     assert_allocation(
         timetable.rooms,
@@ -560,11 +560,11 @@ def test_slot_improver_solve_timetable_cancels_in_stage_1a(
         callback=cancel_stage_1a,
     )
     assert stage_1a_cancelled_iterations == [1]
-    assert cancelled_stage_1a.slots.found
-    assert cancelled_stage_1a.slots.stopped_early
+    assert cancelled_stage_1a.slots.is_found
+    assert cancelled_stage_1a.slots.is_stopped_early
     assert cancelled_stage_1a.slots.iterations == 1
     assert cancelled_stage_1a.rooms is not None
-    assert cancelled_stage_1a.rooms.found
+    assert cancelled_stage_1a.rooms.is_found
 
 
 @pytest.mark.parametrize("spec", SLOT_IMPROVERS)
@@ -592,11 +592,11 @@ def test_slot_improver_solve_timetable_cancels_in_stage_1b(
         callback=cancel_stage_1b,
     )
     assert stage_1b_seen_iterations[-1] > stage_1a.iterations
-    assert cancelled_stage_1b.slots.found
-    assert cancelled_stage_1b.slots.stopped_early
+    assert cancelled_stage_1b.slots.is_found
+    assert cancelled_stage_1b.slots.is_stopped_early
     assert cancelled_stage_1b.slots.iterations == stage_1b_seen_iterations[-1]
     assert cancelled_stage_1b.rooms is not None
-    assert cancelled_stage_1b.rooms.found
+    assert cancelled_stage_1b.rooms.is_found
 
 
 @pytest.mark.parametrize("spec", SLOT_IMPROVERS)
@@ -616,10 +616,10 @@ def test_slot_improver_solve_timetable_respects_improver_budget(
         improver_budget=solvers.SearchBudget(time_limit=1e-4),
         base_seed=42,
     )
-    assert budget_limited.slots.found
-    assert budget_limited.slots.stopped_early
+    assert budget_limited.slots.is_found
+    assert budget_limited.slots.is_stopped_early
     assert budget_limited.rooms is not None
-    assert budget_limited.rooms.found
+    assert budget_limited.rooms.is_found
 
 
 @pytest.mark.parametrize("spec", SLOT_IMPROVERS)
@@ -638,8 +638,8 @@ def test_slot_improver_releases_gil(spec, large_problem_data):
             base_seed=42,
         )
     )
-    assert result.found
-    assert result.stopped_early
+    assert result.is_found
+    assert result.is_stopped_early
     assert ticks >= 100
 
 
@@ -740,6 +740,6 @@ def test_local_search_accepts_unified_default_and_no_kempe_weight_overrides():
             evaluation_params,
             base_seed=42,
         )
-        assert result.found
+        assert result.is_found
         assert_valid_schedule(problem, exams, result.schedule)
         assert result.penalty <= initial_penalty + 1e-9

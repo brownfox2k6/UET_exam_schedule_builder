@@ -4,7 +4,7 @@
 #include <string_view>
 
 #include "slots/core/search_budget.hpp"
-#include "slots/trajectory/common/move_probabilities.hpp"
+#include "slots/trajectory/common/move_weights.hpp"
 #include "utils/param_validation.hpp"
 
 namespace cetp::slots::local_search {

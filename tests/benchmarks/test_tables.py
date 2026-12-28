@@ -48,7 +48,7 @@ def _make_record(
     stage_2_time: float = 0.2,
     non_empty_slot_count: int | None = None,
     optimal_slot_count: int | None = None,
-    feasible_slot_count: int | None = None,
+    suboptimal_slot_count: int | None = None,
     max_slot_elapsed_seconds: float | None = None,
     total_objective_gap: float | None = None,
     max_slot_relative_gap: float | None = None,
@@ -60,7 +60,7 @@ def _make_record(
         stage_2_payload = None
     elif stage_2_found:
         stage_2_payload = {
-            "found": True,
+            "is_found": True,
             "status": stage_2_status,
             "room_count": room_count,
             "extra_campuses": extra_campuses,
@@ -71,7 +71,7 @@ def _make_record(
         optional_telemetry: dict[str, int | float | None] = {
             "non_empty_slot_count": non_empty_slot_count,
             "optimal_slot_count": optimal_slot_count,
-            "feasible_slot_count": feasible_slot_count,
+            "suboptimal_slot_count": suboptimal_slot_count,
             "max_slot_elapsed_seconds": max_slot_elapsed_seconds,
             "total_objective_gap": total_objective_gap,
             "max_slot_relative_gap": max_slot_relative_gap,
@@ -81,7 +81,7 @@ def _make_record(
         )
     else:
         stage_2_payload = {
-            "found": False,
+            "is_found": False,
             "status": stage_2_status,
             "room_count": 0,
             "extra_campuses": 0,
@@ -120,12 +120,12 @@ def _make_record(
             "enforce_single_thread": True,
         },
         stage_1={
-            "found": stage_1_found,
+            "is_found": stage_1_found,
             "schedule": [0] if stage_1_found else [],
             "penalty": stage_1_penalty,
             "elapsed_seconds": stage_1_time,
             "iterations": 10,
-            "stopped_early": False,
+            "is_stopped_early": False,
             "history": [],
         },
         stage_2=stage_2_payload,
@@ -943,7 +943,7 @@ def test_stage_2_slot_telemetry_aggregation_and_legacy_fallback():
             unused_capacity=120,
             non_empty_slot_count=40,
             optimal_slot_count=40,
-            feasible_slot_count=0,
+            suboptimal_slot_count=0,
             max_slot_elapsed_seconds=1.2,
             total_objective_gap=0.0,
             max_slot_relative_gap=0.0,
@@ -961,7 +961,7 @@ def test_stage_2_slot_telemetry_aggregation_and_legacy_fallback():
             unused_capacity=130,
             non_empty_slot_count=40,
             optimal_slot_count=36,
-            feasible_slot_count=4,
+            suboptimal_slot_count=4,
             max_slot_elapsed_seconds=15.0,
             total_objective_gap=24.0,
             max_slot_relative_gap=0.025,
@@ -1058,7 +1058,7 @@ def test_toronto_table_aggregates_raw_and_normalized_penalties_and_exports_all_f
                 "enforce_single_thread": True,
             },
             stage_1={
-                "found": True,
+                "is_found": True,
                 "penalty": 2000.0,
                 "proximity_penalty": 2000.0,
                 "high_load_penalty": 0.0,
@@ -1088,7 +1088,7 @@ def test_toronto_table_aggregates_raw_and_normalized_penalties_and_exports_all_f
                 "enforce_single_thread": True,
             },
             stage_1={
-                "found": True,
+                "is_found": True,
                 "penalty": 1000.0,
                 "proximity_penalty": 1000.0,
                 "high_load_penalty": 0.0,
@@ -1118,7 +1118,7 @@ def test_toronto_table_aggregates_raw_and_normalized_penalties_and_exports_all_f
                 "enforce_single_thread": True,
             },
             stage_1={
-                "found": True,
+                "is_found": True,
                 "penalty": 1200.0,
                 "proximity_penalty": 1200.0,
                 "high_load_penalty": 0.0,

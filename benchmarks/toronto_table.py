@@ -105,7 +105,7 @@ def _validate_toronto_evaluation_params(record: BenchmarkRecord) -> None:
 
 
 def _extract_raw_proximity_penalty(record: BenchmarkRecord) -> float | None:
-    if not bool(record.stage_1.get("found")):
+    if not bool(record.stage_1.get("is_found")):
         return None
     proximity = finite_float(record.stage_1.get("proximity_penalty"))
     if proximity is not None:

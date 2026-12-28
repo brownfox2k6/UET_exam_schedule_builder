@@ -119,7 +119,7 @@ def wilcoxon_signed_rank_test(
 
 
 def _extract_feasible_penalty(record: BenchmarkRecord) -> float | None:
-    if not record.stage_1.get("found"):
+    if not record.stage_1.get("is_found"):
         return None
     raw_penalty = record.stage_1.get("penalty")
     if raw_penalty is None or isinstance(raw_penalty, bool):

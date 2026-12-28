@@ -529,7 +529,7 @@ def test_format_run_completion_handles_infeasible_stage1_and_stage2():
         room_params=None,
         base_seed=42,
         budget={},
-        stage_1={"found": False, "penalty": None, "elapsed_seconds": 0.12},
+        stage_1={"is_found": False, "penalty": None, "elapsed_seconds": 0.12},
         stage_2=None,
     )
     assert _format_run_completion(infeasible_record) == "infeasible | stage1=0.12s"
@@ -545,9 +545,9 @@ def test_format_run_completion_handles_infeasible_stage1_and_stage2():
         room_params={},
         base_seed=42,
         budget={},
-        stage_1={"found": True, "penalty": 100.5, "elapsed_seconds": 0.25},
+        stage_1={"is_found": True, "penalty": 100.5, "elapsed_seconds": 0.25},
         stage_2={
-            "found": False,
+            "is_found": False,
             "status": "INFEASIBLE",
             "room_count": None,
             "elapsed_seconds": 0.5,

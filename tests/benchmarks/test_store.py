@@ -50,7 +50,7 @@ def _make_record(
                 "enforce_single_thread": True,
             }
         ),
-        stage_1={"found": True, "penalty": 12.5, "elapsed_seconds": 0.1},
+        stage_1={"is_found": True, "penalty": 12.5, "elapsed_seconds": 0.1},
         stage_2=None,
     )
 
