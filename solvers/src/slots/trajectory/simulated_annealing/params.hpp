@@ -40,7 +40,7 @@ public:
     initial_temperature_ = initial_temperature;
   }
 
-  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
+  auto operator==(const Params&) const noexcept -> bool = default;
 
 private:
   static constexpr BoundsConstraint TEMPERATURE_BOUNDS{

@@ -29,7 +29,7 @@ public:
     );
   }
 
-  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
+  auto operator==(const Params&) const noexcept -> bool = default;
 
 private:
   int candidate_list_size_ = 1;

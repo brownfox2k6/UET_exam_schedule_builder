@@ -176,7 +176,6 @@ public:
   auto operator=(const ProblemData&) -> ProblemData& = delete;
   ProblemData(ProblemData&&) noexcept = default;
   auto operator=(ProblemData&&) noexcept -> ProblemData& = default;
-
-};  // class ProblemData
+};
 
 }  // namespace cetp

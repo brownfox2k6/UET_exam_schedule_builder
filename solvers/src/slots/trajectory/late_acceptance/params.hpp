@@ -18,7 +18,7 @@ public:
     history_length_ = history_length;
   }
 
-  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
+  auto operator==(const Params&) const noexcept -> bool = default;
 
 private:
   static constexpr int DEFAULT_NUM_ITERATIONS = 10'000;  // Max LAHC iterations (nullopt = budget)

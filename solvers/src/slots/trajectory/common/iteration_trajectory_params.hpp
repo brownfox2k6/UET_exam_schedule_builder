@@ -35,10 +35,7 @@ public:
     );
   }
 
-  friend auto operator==(
-      const IterationTrajectoryParams&,
-      const IterationTrajectoryParams&
-  ) noexcept -> bool = default;
+  auto operator==(const IterationTrajectoryParams&) const noexcept -> bool = default;
 
 protected:
   constexpr IterationTrajectoryParams(

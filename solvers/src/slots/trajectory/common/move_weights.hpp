@@ -42,7 +42,7 @@ struct MoveWeights {
     weight_kempe = candidate.weight_kempe / total;
   }
 
-  friend auto operator==(const MoveWeights&, const MoveWeights&) noexcept -> bool = default;
+  auto operator==(const MoveWeights&) const noexcept -> bool = default;
 };
 
 /** Non-polymorphic mixin for validated, normalized `MoveWeights` accessors. */
@@ -89,8 +89,7 @@ public:
   }
   void set_move_weights(MoveWeights weights) { move_weights_.set(weights, owner_label_); }
 
-  friend auto operator==(const TrajectoryMoveParams&, const TrajectoryMoveParams&) noexcept
-      -> bool = default;
+  auto operator==(const TrajectoryMoveParams&) const noexcept -> bool = default;
 
 protected:
   explicit constexpr TrajectoryMoveParams(

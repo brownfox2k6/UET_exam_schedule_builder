@@ -27,11 +27,8 @@ struct RoomAssignmentDiagnostics {
            && capacity_violations == 0 && room_count_violations == 0;
   }
 
-  friend auto operator==(
-      const RoomAssignmentDiagnostics&,
-      const RoomAssignmentDiagnostics&
-  ) noexcept -> bool = default;
-};  // struct RoomAssignmentDiagnostics
+  auto operator==(const RoomAssignmentDiagnostics&) const noexcept -> bool = default;
+};
 
 /**
  * Diagnoses a room assignment for `schedule` against Stage-2 rules without throwing on

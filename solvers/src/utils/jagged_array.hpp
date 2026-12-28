@@ -95,7 +95,7 @@ public:
     return Span<const T>{values_}.subspan(start, end - start);
   }
 
-  friend auto operator==(const JaggedArray&, const JaggedArray&) -> bool = default;
+  auto operator==(const JaggedArray&) const -> bool = default;
 
 private:
   Vector<T> values_;

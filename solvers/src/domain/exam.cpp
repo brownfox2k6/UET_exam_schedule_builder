@@ -16,7 +16,7 @@ namespace {
 struct StudentSection {
   std::string_view student;
   std::string_view section;
-  friend auto operator<=>(const StudentSection&, const StudentSection&) = default;
+  auto operator<=>(const StudentSection&) const = default;
 };
 
 void sort_and_validate_unique_strings(

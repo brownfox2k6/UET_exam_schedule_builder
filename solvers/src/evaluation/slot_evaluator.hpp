@@ -23,8 +23,7 @@ struct PenaltyBreakdown {
     return proximity_penalty + high_load_penalty;
   }
 
-  friend auto operator==(const PenaltyBreakdown&, const PenaltyBreakdown&) noexcept
-      -> bool = default;
+  auto operator==(const PenaltyBreakdown&) const noexcept -> bool = default;
 };
 
 /** Read-only view of an active Stage-1 schedule paired with its precomputed slot loads. */

@@ -19,7 +19,7 @@ public:
     num_workers_ = num_workers;
   }
 
-  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
+  auto operator==(const Params&) const noexcept -> bool = default;
 
 private:
   // Time limit (in seconds) for solving each independent time slot.

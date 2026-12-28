@@ -33,7 +33,7 @@ private:
   Vector<std::string> students_;
   Vector<std::string> eligible_rooms_;
   bool is_single_room_ = false;
-};  // class ExamSection
+};
 
 /**
  * Atomic examination unit in the Examination Timetabling Problem.
@@ -66,6 +66,6 @@ private:
   // --- Core Operational Constraints ---
   Vector<ExamSection> sections_;
   Vector<Timestamp> eligible_timestamps_;
-};  // class Exam
+};
 
 }  // namespace cetp

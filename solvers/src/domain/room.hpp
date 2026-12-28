@@ -35,6 +35,6 @@ private:
   std::string code_;
   int capacity_ = 0;
   std::string campus_;
-};  // class Room
+};
 
 }  // namespace cetp

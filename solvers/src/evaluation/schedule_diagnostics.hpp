@@ -24,8 +24,7 @@ struct ScheduleDiagnostics {
            && ineligible_slot_assignments == 0;
   }
 
-  friend auto operator==(const ScheduleDiagnostics&, const ScheduleDiagnostics&) noexcept
-      -> bool = default;
+  auto operator==(const ScheduleDiagnostics&) const noexcept -> bool = default;
 };
 
 /**

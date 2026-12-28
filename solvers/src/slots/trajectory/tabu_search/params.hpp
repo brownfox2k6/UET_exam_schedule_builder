@@ -30,7 +30,7 @@ public:
     candidate_list_size_ = candidate_list_size;
   }
 
-  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
+  auto operator==(const Params&) const noexcept -> bool = default;
 
 private:
   static constexpr BoundsConstraint TENURE_BOUNDS{

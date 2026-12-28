@@ -22,7 +22,7 @@ public:
     time_limit_ = time_limit;
   }
 
-  friend auto operator==(const SearchBudget&, const SearchBudget&) noexcept -> bool = default;
+  auto operator==(const SearchBudget&) const noexcept -> bool = default;
 
 private:
   std::optional<double> time_limit_;

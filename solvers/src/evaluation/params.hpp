@@ -40,7 +40,7 @@ public:
     high_load_threshold_ = high_load_threshold;
   }
 
-  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
+  auto operator==(const Params&) const noexcept -> bool = default;
 
 private:
   // Base for the exponential decay of time-gap penalties (base ^ -delta_days).

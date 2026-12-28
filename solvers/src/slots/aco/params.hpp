@@ -92,7 +92,7 @@ public:
     }
   }
 
-  friend auto operator==(const Params&, const Params&) noexcept -> bool = default;
+  auto operator==(const Params&) const noexcept -> bool = default;
 
 private:
   static constexpr double MAX_EXPONENT = 10.0;

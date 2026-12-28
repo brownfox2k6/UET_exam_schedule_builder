@@ -15,7 +15,7 @@ struct ProgressPoint {
   double elapsed_seconds = 0.0;
   double penalty = INF;
 
-  friend auto operator==(const ProgressPoint&, const ProgressPoint&) noexcept -> bool = default;
+  auto operator==(const ProgressPoint&) const noexcept -> bool = default;
 };
 
 /** Progress callback; returning `false` requests early cancellation. */
@@ -36,7 +36,7 @@ struct SlotResult {
   /** Returns true if a feasible schedule was found. */
   [[nodiscard]] auto is_found() const noexcept -> bool { return !std::isinf(penalty); }
 
-  friend auto operator==(const SlotResult&, const SlotResult&) -> bool = default;
-};  // struct SlotResult
+  auto operator==(const SlotResult&) const -> bool = default;
+};
 
 }  // namespace cetp::slots

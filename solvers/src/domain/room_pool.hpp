@@ -27,8 +27,8 @@ struct SlotLoad {
     return *this;
   }
 
-  [[nodiscard]] friend constexpr auto operator-(SlotLoad load) noexcept -> SlotLoad {
-    return {.min_seats = -load.min_seats, .min_rooms = -load.min_rooms};
+  [[nodiscard]] constexpr auto operator-() const noexcept -> SlotLoad {
+    return {.min_seats = -min_seats, .min_rooms = -min_rooms};
   }
 
   [[nodiscard]] friend constexpr auto operator+(SlotLoad left, SlotLoad right) noexcept
@@ -43,7 +43,7 @@ struct SlotLoad {
     return left;
   }
 
-  friend constexpr auto operator==(SlotLoad, SlotLoad) noexcept -> bool = default;
+  constexpr auto operator==(const SlotLoad&) const noexcept -> bool = default;
 };
 
 /** Stage-1 upper bound for a room pool (pool 0 represents all rooms globally). */
