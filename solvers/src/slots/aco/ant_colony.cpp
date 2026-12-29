@@ -23,6 +23,7 @@
 #include "slots/core/slot_state.hpp"
 #include "slots/trajectory/trajectory_intensifier.hpp"
 #include "utils/limits.hpp"
+#include "utils/math.hpp"
 #include "utils/matrix.hpp"
 #include "utils/random.hpp"
 #include "utils/span.hpp"
@@ -33,6 +34,28 @@ namespace {
 
 // Dedicated RNG stream ID disjoint from ant worker stream IDs `[0, num_ants)`.
 constexpr int INTENSIFIER_STREAM_ID = -1;
+
+// Conservative natural-log bounds inside IEEE-754 double range (~[-708, 709]) so direct
+// multiplication of `tau^alpha * (epsilon + delta_tilde)^-beta` cannot overflow or underflow.
+constexpr double DIRECT_WEIGHT_MIN_LOG = -500.0;
+constexpr double DIRECT_WEIGHT_MAX_LOG = 500.0;
+
+[[nodiscard]] auto can_use_direct_weights(const Params& params) noexcept -> bool {
+  const auto in_range = [](double log_value) noexcept -> bool {
+    return log_value >= DIRECT_WEIGHT_MIN_LOG && log_value <= DIRECT_WEIGHT_MAX_LOG;
+  };
+  const double alpha_log_min =
+      params.alpha() > 0.0 ? params.alpha() * std::log(params.tau_min()) : 0.0;
+  const double alpha_log_max =
+      params.alpha() > 0.0 ? params.alpha() * std::log(params.tau_max()) : 0.0;
+  const double beta_log_min =
+      params.beta() > 0.0 ? -params.beta() * std::log(1.0 + params.heuristic_smoothing()) : 0.0;
+  const double beta_log_max =
+      params.beta() > 0.0 ? -params.beta() * std::log(params.heuristic_smoothing()) : 0.0;
+  return in_range(alpha_log_min) && in_range(alpha_log_max) && in_range(beta_log_min)
+         && in_range(beta_log_max) && in_range(alpha_log_min + beta_log_min)
+         && in_range(alpha_log_max + beta_log_max);
+}
 
 struct DeltaRange {
   double min_delta = +INF;
@@ -61,7 +84,8 @@ public:
 
   void run_retries(
       const Params& params,
-      const Matrix<double>& alpha_log_pheromone,
+      const Matrix<double>& pheromone_weights,
+      bool use_direct_weights,
       const SearchRun& search_run,
       std::atomic<bool>& budget_expired
   ) {
@@ -72,7 +96,7 @@ public:
         budget_expired.store(true, std::memory_order_relaxed);
         break;
       }
-      has_feasible_schedule = construct(params, alpha_log_pheromone);
+      has_feasible_schedule = construct(params, pheromone_weights, use_direct_weights);
     }
     is_feasible_ = has_feasible_schedule;
   }
@@ -106,61 +130,64 @@ private:
     return range;
   }
 
-  [[nodiscard]] auto compute_log_weights(
-      ExamId exam,
-      Span<const SlotId> feasible_slots,
-      DeltaRange range,
-      const Params& params,
-      const Matrix<double>& alpha_log_pheromone
-  ) noexcept -> double {
-    const double alpha = params.alpha();
-    const double beta = params.beta();
-    const double smoothing = params.heuristic_smoothing();
-    const double delta_span = range.max_delta - range.min_delta;
-    const double inverse_delta_span = (delta_span > 0.0) ? (1.0 / delta_span) : 0.0;
-
-    auto max_log_weight = -INF;
-    for (SlotId slot : feasible_slots) {
-      const double normalized_delta =
-          (delta_span > 0.0) ? (slot_delta_penalties_[slot] - range.min_delta) * inverse_delta_span
-                             : 0.0;
-
-      double log_weight = 0.0;
-      if (alpha > 0.0) {
-        log_weight += alpha_log_pheromone[exam, slot];
-      }
-      if (beta > 0.0) {
-        log_weight -= beta * std::log(smoothing + normalized_delta);
-      }
-      slot_weights_[slot] = log_weight;
-      max_log_weight = std::max(max_log_weight, log_weight);
-    }
-    return max_log_weight;
-  }
-
-  // Evaluates each feasible slot using cached `proximity_delta[exam, slot]` plus exact O(|pools|)
-  // high-load penalty delta, min-max normalizes deltas to `[0, 1]`, and scores in log-space
-  // (`alpha * log(tau) - beta * log(epsilon + delta_tilde)`) with log-sum-exp stabilization.
+  // Scores each feasible slot from its min-max normalized penalty delta in `[0, 1]`,
+  // storing selection weights in `slot_weights_` and returning their sum.
   [[nodiscard]] auto score_feasible_slots(
       ExamId exam,
       Span<const SlotId> feasible_slots,
       const Params& params,
-      const Matrix<double>& alpha_log_pheromone
+      const Matrix<double>& pheromone_weights,
+      bool use_direct_weights
   ) noexcept -> double {
     const DeltaRange range = compute_slot_deltas(exam, feasible_slots);
-    const double max_log_weight =
-        compute_log_weights(exam, feasible_slots, range, params, alpha_log_pheromone);
+    const double alpha = params.alpha();
+    const double beta = params.beta();
+    const double smoothing = params.heuristic_smoothing();
+    const double delta_span = range.max_delta - range.min_delta;
+    const double inverse_delta_span = delta_span > 0.0 ? 1.0 / delta_span : 0.0;
+    const auto normalized_delta = [&](SlotId slot) noexcept -> double {
+      return delta_span > 0.0 ? (slot_delta_penalties_[slot] - range.min_delta) * inverse_delta_span
+                              : 0.0;
+    };
 
+    // Fast path: evaluate tau^alpha / (epsilon + delta_tilde)^beta directly within safe bounds.
+    if (use_direct_weights) {
+      double total_weight = 0.0;
+      for (SlotId slot : feasible_slots) {
+        const double pheromone_weight = alpha > 0.0 ? pheromone_weights[exam, slot] : 1.0;
+        const double weight =
+            beta > 0.0 ? pheromone_weight / power(smoothing + normalized_delta(slot), beta)
+                       : pheromone_weight;
+        slot_weights_[slot] = weight;
+        total_weight += weight;
+      }
+      return total_weight;
+    }
+
+    // Fallback: evaluate in log-space with log-sum-exp stabilization to avoid overflow/underflow.
+    auto max_log_weight = -INF;
+    for (SlotId slot : feasible_slots) {
+      double log_weight = alpha > 0.0 ? pheromone_weights[exam, slot] : 0.0;
+      if (beta > 0.0) {
+        log_weight -= beta * std::log(smoothing + normalized_delta(slot));
+      }
+      slot_weights_[slot] = log_weight;
+      max_log_weight = std::max(max_log_weight, log_weight);
+    }
     double total_weight = 0.0;
     for (SlotId slot : feasible_slots) {
-      slot_weights_[slot] = std::exp(slot_weights_[slot] - max_log_weight);
-      total_weight += slot_weights_[slot];
+      const double weight = std::exp(slot_weights_[slot] - max_log_weight);
+      slot_weights_[slot] = weight;
+      total_weight += weight;
     }
     return total_weight;
   }
 
-  [[nodiscard]] auto construct(const Params& params, const Matrix<double>& alpha_log_pheromone)
-      -> bool {
+  [[nodiscard]] auto construct(
+      const Params& params,
+      const Matrix<double>& pheromone_weights,
+      bool use_direct_weights
+  ) -> bool {
     state_.reset();
     for (int step = 0; step < state_.problem().exams.count(); ++step) {
       const ExamId exam = state_.select_next_exam();
@@ -169,20 +196,21 @@ private:
       }
       state_.collect_feasible_slots(exam, feasible_slots_);
       assert(!feasible_slots_.empty());
-      const double total_weight =
-          score_feasible_slots(exam, feasible_slots_, params, alpha_log_pheromone);
+      const double total_weight = score_feasible_slots(
+          exam, feasible_slots_, params, pheromone_weights, use_direct_weights
+      );
       const SlotId slot = sample_slot(feasible_slots_, total_weight);
       state_.assign(exam, slot, slot_delta_penalties_[slot]);
     }
     return true;
   }
 
-  ConstructiveState state_;
-  Vector<double> slot_weights_;
-  Vector<double> slot_delta_penalties_;
-  Vector<SlotId> feasible_slots_;
-  bool is_feasible_ = false;
-  std::mt19937 random_engine_;
+  ConstructiveState state_;              // Per-ant Stage-1 constructive state and caches
+  Vector<double> slot_weights_;          // Scratch per-slot selection weights (log or direct)
+  Vector<double> slot_delta_penalties_;  // Scratch per-slot delta penalties for the active exam
+  Vector<SlotId> feasible_slots_;        // Scratch feasible slots for the active exam
+  bool is_feasible_ = false;             // True if the latest iteration built a complete schedule
+  std::mt19937 random_engine_;           // Independent per-ant RNG stream
 };
 
 class AntColony {
@@ -191,13 +219,14 @@ public:
       : problem_(evaluator.problem()),
         params_(params),
         pheromone_(problem_->exams.count(), problem_->slots.count(), params_.tau_max()),
+        use_direct_weights_(can_use_direct_weights(params_)),
         intensifier_seed_engine_(make_random_engine(base_seed, INTENSIFIER_STREAM_ID)) {
     if (params_.alpha() > 0.0) {
-      alpha_log_pheromone_ = Matrix<double>(
-          problem_->exams.count(),
-          problem_->slots.count(),
-          params_.alpha() * std::log(params_.tau_max())
-      );
+      const double initial_weight = use_direct_weights_
+                                        ? power(params_.tau_max(), params_.alpha())
+                                        : params_.alpha() * std::log(params_.tau_max());
+      pheromone_weights_ =
+          Matrix<double>(problem_->exams.count(), problem_->slots.count(), initial_weight);
     }
     if (params_.has_intensifier()) {
       intensifier_.emplace(*problem_);
@@ -244,7 +273,8 @@ private:
         const double updated = (retention * pheromone_[exam, slot]) + deposit;
         pheromone_[exam, slot] = updated;
         if (alpha > 0.0) {
-          alpha_log_pheromone_[exam, slot] = alpha * std::log(updated);
+          pheromone_weights_[exam, slot] =
+              use_direct_weights_ ? power(updated, alpha) : alpha * std::log(updated);
         }
       }
     }
@@ -256,7 +286,9 @@ private:
 
 #pragma omp parallel for schedule(dynamic) if (num_threads > 1) num_threads(num_threads)
     for (int ant = 0; ant < params_.num_ants(); ++ant) {
-      workers_[ant].run_retries(params_, alpha_log_pheromone_, search_run, budget_expired);
+      workers_[ant].run_retries(
+          params_, pheromone_weights_, use_direct_weights_, search_run, budget_expired
+      );
     }
 
     if (budget_expired.load(std::memory_order_relaxed)) {
@@ -283,8 +315,8 @@ private:
       }
     });
     if (search_run.is_stopped_early()) {
-      // Advance the iteration count and notify the progress callback of the final incumbent
-      // improvement before stopping.
+      // Advance the iteration count and notify the progress callback
+      // of the final incumbent improvement before stopping.
       if (improved) {
         std::ignore = search_run.step_iteration(true);
       }
@@ -295,11 +327,12 @@ private:
 
   const ProblemData* problem_ = nullptr;
   Params params_;
-  Matrix<double> pheromone_;
-  Matrix<double> alpha_log_pheromone_;
-  Vector<AntWorker> workers_;
-  std::optional<TrajectoryIntensifier> intensifier_;
-  std::mt19937 intensifier_seed_engine_;
+  Matrix<double> pheromone_;                          // Raw MMAS pheromone levels tau[exam, slot]
+  Matrix<double> pheromone_weights_;                  // Precomputed tau^alpha or alpha*log(tau)
+  bool use_direct_weights_ = false;                   // True if direct weights stay in safe bounds
+  Vector<AntWorker> workers_;                         // Reusable per-ant workers (OpenMP pool)
+  std::optional<TrajectoryIntensifier> intensifier_;  // Optional local search on iteration best
+  std::mt19937 intensifier_seed_engine_;              // Dedicated RNG stream for intensifier seeds
 };
 
 }  // namespace

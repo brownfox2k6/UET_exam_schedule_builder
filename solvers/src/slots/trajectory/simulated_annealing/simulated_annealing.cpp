@@ -27,7 +27,7 @@ public:
     }
   }
 
-  [[nodiscard]] auto accept(const AcceptanceStep& step, std::mt19937& random_engine) const noexcept
+  [[nodiscard]] auto accept(const AcceptanceStep& step, std::mt19937& random_engine) noexcept
       -> bool {
     if (step.delta <= 0.0) {
       return true;
@@ -43,18 +43,23 @@ public:
   }
 
 private:
-  [[nodiscard]] auto current_temperature(double budget_progress) const noexcept -> double {
+  [[nodiscard]] auto current_temperature(double budget_progress) noexcept -> double {
     if (!uses_horizon_cooling_) {
       return temperature_;
     }
-    const double log_temperature =
-        std::lerp(log_initial_temperature_, log_min_temperature_, budget_progress);
-    return std::max(min_temperature_, std::exp(log_temperature));
+    if (budget_progress != last_budget_progress_) {
+      last_budget_progress_ = budget_progress;
+      const double log_temperature =
+          std::lerp(log_initial_temperature_, log_min_temperature_, budget_progress);
+      temperature_ = std::max(min_temperature_, std::exp(log_temperature));
+    }
+    return temperature_;
   }
 
   double min_temperature_ = 0.0;
   double log_initial_temperature_ = 0.0;
   double log_min_temperature_ = 0.0;
+  double last_budget_progress_ = -1.0;
   bool uses_horizon_cooling_ = false;
   double cooling_rate_ = Params::DEFAULT_COOLING_RATE;
   double temperature_ = 0.0;

@@ -67,9 +67,12 @@ struct ScoredSlot {
     scored_slots.push_back({.delta = state.delta_penalty(exam, slot), .slot = slot});
   }
 
-  // Shuffle first and sort strictly by `delta` so equal-cost ties vary uniformly across runs.
+  // Shuffle first and partition strictly by `delta` so equal-cost ties vary uniformly across runs
+  // without the heap buffer allocated by `std::stable_sort`.
   std::ranges::shuffle(scored_slots, random_engine);
-  std::ranges::stable_sort(scored_slots, {}, &ScoredSlot::delta);
+  std::ranges::nth_element(
+      scored_slots, scored_slots.begin() + candidate_list_size, {}, &ScoredSlot::delta
+  );
   return scored_slots[random_int(random_engine, 0, candidate_list_size)];
 }
 

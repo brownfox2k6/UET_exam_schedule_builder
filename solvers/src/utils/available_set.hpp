@@ -22,21 +22,18 @@ class AvailableSet {
 public:
   AvailableSet(const JaggedArray<int>& initial_options, int num_options)
       : options_(initial_options),
-        positions_(initial_options.num_rows(), num_options),
+        positions_(initial_options.num_rows(), num_options, -1),
         active_ends_(initial_options.offsets().size()) {
-    reset();
-  }
-
-  /** Resets all items to their initial available option sets. */
-  void reset() noexcept {
-    positions_.fill(-1);
-    std::ranges::copy(options_.offsets(), active_ends_.begin());
     for (int item = 0; item < options_.num_rows(); ++item) {
       for (const auto [index, option] : enumerate(options_[item])) {
         positions_[item, option] = index;
       }
     }
+    reset();
   }
+
+  /** Resets all items to full availability in O(items) while preserving current row order. */
+  void reset() noexcept { std::ranges::copy(options_.offsets(), active_ends_.begin()); }
 
   /** Returns the number of currently available options for `item`. */
   [[nodiscard]] auto available_count(int item) const noexcept -> int {
